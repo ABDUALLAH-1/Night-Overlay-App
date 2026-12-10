@@ -1,0 +1,68 @@
+@font-face {
+    font-family: Roboto;
+    src: url(fonts/roboto/Roboto-Regular.woff);
+}
+
+:root { --accent: #3d65e8; --s: 1; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: transparent; color: #fff; font-family: Roboto, Arial, sans-serif; overflow: hidden; }
+
+/* ---------- the badge (original layout, 700 x 700 box, scaled to fit the window) ---------- */
+#stage { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; visibility: hidden; }
+#stage.show { visibility: visible; }
+#badge-wrap { width: 700px; height: 700px; transform: scale(var(--s)); }
+#badge-container { position: relative; width: 700px; height: 700px; opacity: 0; }
+
+#background-img { position: absolute; width: 130px; height: 130px; top: 210px; left: 165px; object-fit: cover; }
+#badge-img { position: absolute; width: 100%; height: 100%; }
+#info-container { position: absolute; top: 280px; right: 237px; width: 400px; height: 100px; color: rgb(0, 0, 0); text-align: center; }
+#name, #rank { margin: 0; padding: 0; position: absolute; left: 27%; top: 96px; transform: translateX(-50%); font-family: Arial; font-size: 25px; font-weight: bold; white-space: nowrap; }
+#name { top: 120px; }
+
+/* wallet opens, light sweeps over the metal, blue glow behind it */
+#stage.show #badge-container { animation: badgeIn .75s cubic-bezier(.2, .85, .25, 1) both; }
+#stage.leaving #badge-container { animation: badgeOut .38s ease-in both; }
+@keyframes badgeIn {
+    0% { opacity: 0; transform: perspective(1400px) translateY(70px) rotateX(58deg) scale(.88); }
+    60% { opacity: 1; }
+    100% { opacity: 1; transform: perspective(1400px) translateY(0) rotateX(0) scale(1); }
+}
+@keyframes badgeOut { to { opacity: 0; transform: perspective(1400px) translateY(50px) rotateX(-40deg) scale(.92); } }
+
+#shine {
+    position: absolute; inset: 0; pointer-events: none; background-size: 260% 100%; background-position: 0% 0;
+    background-image: linear-gradient(115deg, transparent 42%, rgba(255, 255, 255, .7) 50%, transparent 58%);
+    -webkit-mask: url(img/badge.png) center / 100% 100% no-repeat; mask: url(img/badge.png) center / 100% 100% no-repeat;
+}
+#stage.show #shine { animation: shine 1.5s ease-in-out .8s 2; }
+@keyframes shine { to { background-position: 100% 0; } }
+
+#glow {
+    position: absolute; left: 50%; top: 50%; width: 820px; height: 560px; max-width: 120vw; transform: translate(-50%, -50%);
+    background: radial-gradient(closest-side, rgba(61, 101, 232, .6), transparent); filter: blur(34px); opacity: 0;
+}
+#stage.show #glow { animation: glow 2.4s ease-out both; }
+#stage.leaving #glow { animation: none; opacity: 0; transition: opacity .38s; }
+@keyframes glow { 0% { opacity: 0; } 30% { opacity: .95; } 100% { opacity: .65; } }
+
+#progress { position: absolute; left: 50%; bottom: 112px; width: min(320px, 80vw); transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; opacity: 0; transition: opacity .3s; }
+#stage.show #progress { opacity: 1; }
+#stage.leaving #progress { opacity: 0; }
+#progress .bar { height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+#progress i { display: block; height: 100%; width: 100%; background: var(--accent); box-shadow: 0 0 10px var(--accent); transform-origin: left; transform: scaleX(0); }
+#stage.show #progress i { animation: fill linear both; }
+@keyframes fill { to { transform: scaleX(1); } }
+
+/* ---------- control (stand-in for using the badge item) ---------- */
+#dock { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 10; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 6px; background: linear-gradient(180deg, #1E1E1E 0%, #222 80%); box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
+#dock[hidden] { display: none; }
+#dock .who { display: flex; flex-direction: column; margin-right: 8px; line-height: 1.25; }
+#dock .who b { font-size: 14px; }
+#dock .who span { font-size: 12px; opacity: .65; }
+button { font: inherit; font-size: 14px; font-weight: 600; color: #fff; cursor: pointer; padding: 9px 14px; border: 0; border-radius: 4px; background: var(--accent); transition: .2s; }
+button.alt { background: linear-gradient(180deg, #454747 0%, #252526 80%); }
+button:hover { filter: brightness(1.18); }
+
+#toast { position: fixed; top: 24px; left: 50%; z-index: 40; max-width: 92vw; padding: 9px 18px; font-size: 14px; font-weight: 500; border-radius: 4px; border-left: 3px solid var(--accent); background: linear-gradient(180deg, #1E1E1E 0%, #222 80%); box-shadow: 0 6px 20px rgba(0, 0, 0, .4); opacity: 0; transform: translate(-50%, -12px); pointer-events: none; transition: .3s; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+#toast.error { border-left-color: #c24b3b; }

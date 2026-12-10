@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#3d65e8">
+    <title>NightBadge • NightOS</title>
+    <script src="./api-shim.js"></script>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div id="stage">
+        <div id="glow"></div>
+        <div id="badge-wrap">
+            <div id="badge-container">
+                <img id="background-img" src="img/none.png" alt="">
+                <img id="badge-img" src="img/badge.png" alt="">
+                <div id="shine"></div>
+                <div id="info-container">
+                    <p id="rank"></p>
+                    <p id="name"></p>
+                </div>
+            </div>
+        </div>
+        <div id="progress"><span id="progress-label"></span><div class="bar"><i></i></div></div>
+    </div>
+
+    <div id="dock" hidden>
+        <div class="who"><b id="who-name"></b><span id="who-rank"></span></div>
+        <button id="btn-show" type="button">Show badge</button>
+    </div>
+
+    <div id="toast"></div>
+    <script src="script.js"></script>
+</body>
+</html>

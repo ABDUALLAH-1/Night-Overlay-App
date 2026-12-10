@@ -1,0 +1,128 @@
+/* ===== theme: our blue ===== */
+:root {
+  --accent: 61, 101, 232;
+  --title-blue: rgb(61, 101, 232);
+  --title-blue-shadow: rgba(61, 101, 232, .5);
+  --af: grayscale(1) contrast(1.22) brightness(.96) drop-shadow(0 0 2.6vh rgba(var(--accent), .6));
+}
+
+/* ===== the skull is gone: the left section is now the avatar stage ===== */
+.deathscreen { overflow: hidden; }
+.deathscreen__left .skull-image { display: none; }
+.deathscreen__right { position: relative; z-index: 3; }
+
+/* heartbeat glow behind everything (speeds up in the last 30 seconds) */
+.deathscreen::before {
+  content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 28% 50%, rgba(var(--accent), .34), transparent 62%);
+  animation: heartbeat 1.15s ease-in-out infinite;
+}
+.deathscreen.urgent::before { animation-duration: .62s; }
+@keyframes heartbeat {
+  0%, 100% { opacity: .22; transform: scale(.96); }
+  12% { opacity: .95; transform: scale(1.04); }
+  24% { opacity: .34; transform: scale(.985); }
+  36% { opacity: .72; transform: scale(1.02); }
+  62% { opacity: .22; }
+}
+
+/* ===== avatar stage ===== */
+.avatar-stage {
+  position: absolute; top: 0; left: 0; width: 64vw; height: 100vh; z-index: 1; overflow: hidden; pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 56%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 56%, transparent 100%);
+}
+.avatar-wrap {
+  position: absolute; top: 50%; left: 24vw; height: 112vh; aspect-ratio: 1 / 1;
+  transform: translate(-50%, -50%); animation: drift 11s ease-in-out infinite alternate;
+}
+@keyframes drift {
+  from { transform: translate(-50%, -50%) scale(1); }
+  to { transform: translate(-48.6%, -51.4%) scale(1.045); }
+}
+.avatar-img, .avatar-sil {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; filter: var(--af);
+  -webkit-user-drag: none;
+}
+.avatar-sil { display: grid; place-items: center; }
+.avatar-sil svg { width: 62%; }
+.avatar-stage[data-state="loading"] .avatar-sil { opacity: .35; animation: sil 1.4s ease-in-out infinite alternate; }
+.avatar-stage[data-state="none"] .avatar-sil { opacity: .85; animation: avatarIn 1.2s .15s both; }
+@keyframes sil { to { opacity: .12; } }
+
+/* signal turning on: flicker + blur, then it settles; every few seconds it glitches */
+.avatar-stage[data-state="ready"] .avatar-img.main { animation: avatarIn 1.3s .1s both, jitter 5.5s steps(1, end) 1.5s infinite; }
+@keyframes avatarIn {
+  0% { opacity: 0; filter: grayscale(1) contrast(3.5) brightness(4.5) blur(2.2vh); }
+  22% { opacity: 1; filter: grayscale(1) contrast(3) brightness(3) blur(1.4vh); }
+  34% { opacity: .15; }
+  48% { opacity: 1; filter: grayscale(1) contrast(2) brightness(1.8) blur(.6vh); }
+  58% { opacity: .5; }
+  100% { opacity: 1; filter: var(--af); }
+}
+@keyframes jitter {
+  0%, 86%, 100% { transform: none; }
+  87% { transform: translateX(.8vh) skewX(2deg); }
+  89% { transform: translateX(-1vh); }
+  91% { transform: translateX(.4vh) skewX(-3deg); }
+  93% { transform: none; }
+}
+/* blue ghost copies that slice and slide during the glitch */
+.avatar-img.g { mix-blend-mode: screen; opacity: 0; filter: grayscale(1) sepia(1) hue-rotate(185deg) saturate(9) brightness(1.15); }
+.avatar-stage[data-state="ready"] .avatar-img.g1 { animation: glitchA 5.5s steps(1, end) 1.5s infinite; }
+.avatar-stage[data-state="ready"] .avatar-img.g2 { animation: glitchB 5.5s steps(1, end) 1.5s infinite; }
+@keyframes glitchA {
+  0%, 86%, 94%, 100% { opacity: 0; transform: none; clip-path: inset(0); }
+  87% { opacity: .9; transform: translateX(-1.6vh); clip-path: inset(10% 0 70% 0); }
+  89% { opacity: .9; transform: translateX(1.2vh); clip-path: inset(52% 0 24% 0); }
+  91% { opacity: .75; transform: translateX(-.7vh); clip-path: inset(76% 0 8% 0); }
+}
+@keyframes glitchB {
+  0%, 87%, 95%, 100% { opacity: 0; transform: none; clip-path: inset(0); }
+  88% { opacity: .85; transform: translateX(1.8vh); clip-path: inset(34% 0 48% 0); }
+  90% { opacity: .85; transform: translateX(-1.4vh); clip-path: inset(0 0 86% 0); }
+  92% { opacity: .7; transform: translateX(.9vh); clip-path: inset(62% 0 18% 0); }
+}
+
+.avatar-scan {
+  position: absolute; inset: 0; mix-blend-mode: multiply;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .3) 0 1px, transparent 1px 4px);
+}
+.avatar-band {
+  position: absolute; left: 0; right: 0; top: -30vh; height: 26vh;
+  background: linear-gradient(180deg, transparent, rgba(var(--accent), .26), transparent);
+  animation: band 4.8s linear infinite;
+}
+@keyframes band { to { transform: translateY(165vh); } }
+.avatar-vig { position: absolute; inset: 0; background: radial-gradient(ellipse at 30% 50%, transparent 36%, rgba(4, 5, 9, .88) 100%); }
+
+/* ===== text + timer ===== */
+.deathscreen__right .header { animation: slideIn .9s .3s both cubic-bezier(.2, .8, .2, 1); }
+.deathscreen__right .timer-button { animation: rise .9s .55s both cubic-bezier(.2, .8, .2, 1); }
+@keyframes slideIn { from { opacity: 0; transform: translateX(-6vw); } to { opacity: 1; transform: none; } }
+@keyframes rise { from { opacity: 0; transform: translateY(5vh); } to { opacity: 1; transform: none; } }
+
+.deathscreen__right .header__title span { display: inline-block; animation: flick 5.5s steps(1, end) 1.5s infinite; }
+@keyframes flick {
+  0%, 86%, 94%, 100% { opacity: 1; transform: none; }
+  87% { opacity: .5; transform: translateX(.5vh) skewX(-9deg); }
+  89% { opacity: 1; transform: translateX(-.6vh); }
+  91% { opacity: .65; transform: translateX(.3vh) skewX(6deg); }
+}
+
+.timer-bg { box-shadow: inset 0 0 2vh rgba(var(--accent), .2), 0 0 1.4vh rgba(var(--accent), .14); }
+.timer__colon-text { animation: blink 1s steps(1, end) infinite; }
+@keyframes blink { 50% { opacity: .15; } }
+.timer.tick .timer-bg:nth-child(5) { animation: tick .32s ease-out; }
+@keyframes tick { 0% { transform: scale(1.06); border-color: rgb(var(--accent)); } 100% { transform: scale(1); } }
+
+.deathscreen.urgent .timer-text { color: rgb(var(--accent)); text-shadow: 0 0 1.8vh rgba(var(--accent), .95); }
+.deathscreen.urgent .timer-bg { border-color: rgba(var(--accent), .75); animation: urgentPulse .62s ease-in-out infinite alternate; }
+@keyframes urgentPulse { to { box-shadow: inset 0 0 3vh rgba(var(--accent), .5), 0 0 3vh rgba(var(--accent), .55); } }
+
+.deathscreen__right .timer-button .button__wrapper--death:not(.disabled) { animation: attn 1.7s ease-in-out infinite; }
+@keyframes attn { 0%, 100% { box-shadow: 0 0 0 0 rgba(var(--accent), 0); } 50% { box-shadow: 0 0 0 .9vh rgba(var(--accent), .22); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar-wrap, .avatar-band, .deathscreen::before { animation: none !important; }
+}

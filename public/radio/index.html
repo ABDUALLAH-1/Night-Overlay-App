@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script src="../vendor/livekit-client.umd.js"></script>
+    <script src="./radio-bridge.js"></script>
+    <meta name="theme-color" content="#3d65e8" />
+    <link rel="stylesheet" href="./assets/index-B4I8M5tD.css">
+    <style>
+      html, body {
+        background: transparent !important;
+        background-color: transparent !important;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        width: 100%;
+        height: 100%;
+      }
+      #root,
+      .radio-runtime {
+        position: static !important;
+        width: 100% !important;
+        height: 100% !important;
+        overflow: visible !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        background: transparent !important;
+        background-color: transparent !important;
+      }
+      /* Hide external members roster, minimized participants widget, and participants action row */
+      .radio-members-widget,
+      .radio-members-minimized,
+      .radio-members-action-row {
+        display: none !important;
+      }
+      /* Center walkie-talkie device inside iframe */
+      .radio-overlay {
+        position: static !important;
+        inset: auto !important;
+        right: auto !important;
+        bottom: auto !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        height: 100% !important;
+        transform: none !important;
+        transform-origin: initial !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+      }
+      .radio-frame {
+        transform: none !important;
+        margin: 0 auto !important;
+        height: 100% !important;
+        width: auto !important;
+        max-width: 100% !important;
+        aspect-ratio: 815 / 1087 !important;
+      }
+      /* Clean spacing for volume panel and connect/disconnect buttons */
+      .radio-main-screen {
+        gap: clamp(3px, 1.1cqh, 7px) !important;
+      }
+      .radio-volume-panel {
+        height: auto !important;
+        min-height: 13.5cqh !important;
+        flex: 0 0 auto !important;
+        padding: clamp(4px, 2cqw, 8px) clamp(6px, 3cqw, 12px) !important;
+      }
+      .radio-volume-control {
+        margin-top: clamp(2px, 1.2cqw, 5px) !important;
+      }
+      .radio-actions {
+        height: auto !important;
+        min-height: 8.5cqh !important;
+        flex: 0 0 auto !important;
+        margin-top: clamp(4px, 1.2cqh, 8px) !important;
+      }
+      .radio-button {
+        padding-block: clamp(5px, 1.6cqh, 9px) !important;
+      }
+    </style>
+    <title>NightRadio • NightOS</title>
+    <script type="module" src="./assets/index-CJh_noHA.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

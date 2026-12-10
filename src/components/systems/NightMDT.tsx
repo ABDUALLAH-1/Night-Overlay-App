@@ -1,0 +1,134 @@
+import { useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { X } from 'lucide-react';
+import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
+import { Button } from '@/components/ui/button';
+
+interface NightMDTProps {
+  isOpen: boolean;
+  onClose: () => void;
+  serverPort?: number;
+  onIssueFine?: (data: {
+    citizenId: string;
+    amount: number;
+    reason: string;
+    officerName?: string;
+    department?: string;
+  }) => void;
+}
+
+/**
+ * NightMDT (Mobile Data Terminal) for Night Town RP
+ * Clean, borderless police terminal interface without redundant title bars or portal navigation.
+ */
+export function NightMDT({ isOpen, onClose, onIssueFine }: NightMDTProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useRegisterWidgetRect('mdt-window', isOpen, containerRef);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handler = (e: KeyboardEvent) => {
+      const activeTag = document.activeElement?.tagName;
+      const isInputActive =
+        activeTag === 'INPUT' ||
+        activeTag === 'TEXTAREA' ||
+        (document.activeElement as HTMLElement)?.isContentEditable;
+      if (isInputActive) return;
+
+      if (e.key === 'Escape' || e.key.toLowerCase() === 'x' || e.key === 'F11') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+
+    window.addEventListener('keydown', handler, { capture: true });
+    return () => window.removeEventListener('keydown', handler, { capture: true });
+  }, [isOpen, onClose]);
+
+  // The terminal is same-origin and may ask its parent to close it. Accept the
+  // FiveM-style `closeUI` message plus a namespaced variant; unknown payloads
+  // are ignored so the SSE/UI messages keep working.
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (!data || typeof data !== 'object') return;
+      if (data.action === 'closeUI' || data.type === 'closeUI' || data.action === 'mdt:close') {
+        onClose();
+        return;
+      }
+
+      // Fines & Citations created in MDT
+      if (
+        data.action === 'citation:create' ||
+        data.action === 'fine:create' ||
+        data.action === 'ticket:issue' ||
+        data.type === 'citation:create' ||
+        data.type === 'fine:create' ||
+        data.type === 'ticket:issue'
+      ) {
+        const citizenId = String(data.citizenId || data.target || data.playerId || '');
+        if (citizenId) {
+          onIssueFine?.({
+            citizenId,
+            amount: Number(data.amount || data.fine || 150),
+            reason: String(data.reason || data.title || 'Traffic / Penal Code Violation'),
+            officerName: data.officerName || 'LCPD Officer',
+            department: data.department || 'Liberty County Police Department (LCPD)',
+          });
+        }
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [isOpen, onClose, onIssueFine]);
+
+  if (!isOpen) return null;
+
+  return (
+    <AnimatePresence>
+      <div
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+        className="fixed inset-0 z-[7500] bg-black/60 backdrop-blur-sm flex items-center justify-center pointer-events-auto select-none p-4 font-sans"
+      >
+        <motion.div
+          ref={containerRef}
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.96 }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
+          className="relative w-[1180px] max-w-[96vw] h-[760px] max-h-[92vh] bg-card border border-border text-card-foreground rounded-lg overflow-hidden shadow-2xl flex flex-col"
+        >
+          {/* Minimal Floating Close Button */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onClose}
+            className="absolute top-2.5 right-2.5 z-50 size-7 rounded-md bg-card/80 backdrop-blur border border-border text-muted-foreground hover:text-foreground hover:bg-card shadow-sm"
+            title="Close NightMDT (X or Esc)"
+          >
+            <X className="size-3.5" />
+          </Button>
+
+          {/* Iframe directly loading NightMDT without any portal wrapper */}
+          <div className="relative w-full h-full bg-[#080a0e] overflow-hidden">
+            <iframe
+              src="./mdt/index.html#/mdt"
+              className="w-full h-full border-none"
+              title="NightMDT • NightOS"
+              allowTransparency={true}
+              style={{ background: '#080a0e', backgroundColor: '#080a0e' }}
+            />
+          </div>
+        </motion.div>
+      </div>
+    </AnimatePresence>
+  );
+}

@@ -1,0 +1,403 @@
+/* ==========================================================================
+   NightPoliceHub Styles — 1:1 Pixel-Perfect Native Layout
+   ========================================================================== */
+
+:root {
+  --Comander-Bg: linear-gradient(270deg, rgba(16, 15, 15, 0.566) 86%, rgba(61, 101, 232, 1) 100%);
+  --Dispatch-Bg: linear-gradient(270deg, rgba(16, 15, 15, 0.566) 86%, #683B8F 100%);
+  --Break-Bg: linear-gradient(270deg, rgba(16, 15, 15, 0.566) 86%, #8f4c3b 100%);
+  --Duty-Bg: linear-gradient(270deg, rgba(16, 15, 15, 0.566) 86%, #558B47 100%);
+  --Commander-Color: #3d65e8;
+  --Dispatch-Color: #683B8F;
+  --Break-Color: #8f4c3b;
+  --Duty-Color: #35642a;
+}
+
+.Police-Cointer {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  font-family: 'Poppins', system-ui, sans-serif;
+  color: #ffffffde;
+  user-select: none;
+}
+
+.Police-Header {
+  background: linear-gradient(180deg, #1e1e1e, #101010 80%);
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  border-radius: 4px;
+  margin-bottom: 3.5px;
+  height: 38px;
+  min-height: 38px;
+  font-size: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.Police-Header-Text {
+  font-weight: 500;
+  color: #fff;
+  letter-spacing: 0.02em;
+}
+
+.Police-Header-Option {
+  background: linear-gradient(180deg, #454747, #252526 80%);
+  border: none;
+  height: 28px;
+  width: 36px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 5px;
+  overflow: hidden;
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  outline: none;
+  transition: background 0.2s ease;
+  color: #fff;
+}
+
+.Police-Header-Option-Text-Count {
+  position: relative;
+  z-index: 1;
+  font-weight: 700;
+  transition: transform 0.3s ease;
+}
+
+.Police-Header-Option-Hover-Icon {
+  font-size: 14px;
+  transform: translateY(30px);
+  position: absolute;
+  z-index: 2;
+  transition: transform 0.3s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.Police-Header-Option:hover .Police-Header-Option-Hover-Icon {
+  transform: translateY(0);
+}
+
+.Police-Header-Option:hover .Police-Header-Option-Text-Count {
+  transform: translateY(-30px);
+}
+
+.Police-Header-Option.Checked {
+  background: #3d65e8;
+}
+
+.Police-Header-Option.Checked .Police-Header-Option-Text-Count {
+  transform: translateY(-30px);
+}
+
+.Police-Header-Option.Checked .Police-Header-Option-Hover-Icon {
+  transform: translateY(0);
+}
+
+.Police-Header-Option:hover {
+  background: #3d65e8;
+}
+
+/* ==========================================================================
+   OFFICER ROSTER
+   ========================================================================== */
+.Police-Officers {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  flex: 1;
+  gap: 4px;
+  animation: PoliceOptions 0.4s ease;
+}
+
+.Police-Officers::-webkit-scrollbar {
+  display: none;
+}
+
+.Police-Officer {
+  background-color: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  transition: all 0.25s ease;
+}
+
+.Police-Officer.Self {
+  box-shadow: inset 3px 0 #3d65e8;
+}
+
+.Police-Officer.Empty {
+  justify-content: center;
+  min-height: 48px;
+  background: rgba(0, 0, 0, 0.35);
+  opacity: 0.6;
+  font-weight: 400;
+  font-size: 13px;
+}
+
+.Police-Officer-Text {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.Police-Officer-Callisign {
+  white-space: nowrap;
+  font-weight: 700;
+  font-size: 12px;
+  color: #fff;
+  letter-spacing: 0.04em;
+}
+
+.Police-Officer-Name_Grade {
+  position: relative;
+  overflow: hidden;
+  white-space: nowrap;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  height: 22px;
+  flex: 1;
+}
+
+.Police-Officer-Name {
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: transform 0.3s ease;
+  line-height: 22px;
+}
+
+.Police-Officer-Grade {
+  position: absolute;
+  font-size: 11px;
+  font-weight: 600;
+  color: #3d65e8;
+  transform: translateY(24px);
+  transition: transform 0.3s ease;
+  line-height: 22px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.Police-Officer:hover .Police-Officer-Name {
+  transform: translateY(-24px);
+}
+
+.Police-Officer:hover .Police-Officer-Grade {
+  transform: translateY(0);
+}
+
+.Police-Officer-Radio {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* Status variants */
+.Police-Officer.Commander {
+  background: var(--Comander-Bg);
+}
+.Police-Officer.Commander:hover {
+  color: var(--Commander-Color);
+}
+
+.Police-Officer.Dispatch {
+  background: var(--Dispatch-Bg);
+}
+.Police-Officer.Dispatch:hover {
+  color: var(--Dispatch-Color);
+}
+
+.Police-Officer.Break {
+  background: var(--Break-Bg);
+}
+.Police-Officer.Break:hover {
+  color: var(--Break-Color);
+}
+
+.Police-Officer.Duty {
+  background: var(--Duty-Bg);
+}
+.Police-Officer.Duty:hover {
+  color: var(--Duty-Color);
+}
+
+/* ==========================================================================
+   OPTIONS LIST
+   ========================================================================== */
+.Police-Options {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  animation: PoliceOptions 0.3s ease;
+}
+
+.Police-Option {
+  background: linear-gradient(180deg, #1e1e1e, #222 80%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px;
+  width: 100%;
+  height: 38px;
+  cursor: pointer;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  transition: all 0.2s ease;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.Police-Option:hover {
+  color: #3d65e8;
+  border-color: rgba(61, 101, 232, 0.4);
+  background: linear-gradient(180deg, #252525, #292929 80%);
+  transform: translateX(2px);
+}
+
+@keyframes PoliceOptions {
+  0% {
+    margin-top: 15px;
+    opacity: 0.2;
+  }
+  100% {
+    margin-top: 0;
+    opacity: 1;
+  }
+}
+
+/* ==========================================================================
+   DIALOG MODAL
+   ========================================================================== */
+.Dialog-Backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(2px);
+}
+
+.Dialog {
+  width: min(340px, 92vw);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #1e1e1e, #222 80%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.7);
+  color: #fff;
+}
+
+.Dialog h4 {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.Dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.Dialog input,
+.Dialog select {
+  font-family: inherit;
+  font-size: 13.5px;
+  color: #fff;
+  outline: none;
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  transition: border-color 0.2s;
+}
+
+.Dialog input:focus,
+.Dialog select:focus {
+  border-color: #3d65e8;
+}
+
+.Dialog-Actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.Dialog button {
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #fff;
+  cursor: pointer;
+  padding: 7px 16px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #454747, #252526 80%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: all 0.15s ease;
+}
+
+.Dialog button:hover {
+  filter: brightness(1.2);
+}
+
+.Dialog button.Primary {
+  background: #3d65e8;
+  border-color: #3d65e8;
+}
+
+/* ==========================================================================
+   TOAST NOTIFICATION
+   ========================================================================== */
+.Police-Toast {
+  position: absolute;
+  top: -46px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  padding: 8px 16px;
+  font-size: 12.5px;
+  font-weight: 500;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #1e1e1e, #222 80%);
+  border-left: 3px solid #3d65e8;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  pointer-events: none;
+  color: #fff;
+}
+
+.Police-Toast.error {
+  border-left-color: #8f4c3b;
+}

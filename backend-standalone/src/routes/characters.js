@@ -1,0 +1,470 @@
+// ============================================================
+// Night Town API - Characters & Inventory Routes
+// Authenticated character loading & creation matching Electron MongoDB schema
+// ============================================================
+
+const express = require('express');
+const { getDb } = require('../db');
+const { requireAuth } = require('../middleware/auth');
+const { protectedLimiter } = require('../middleware/rateLimiter');
+const logger = require('../logger');
+
+const router = express.Router();
+
+/**
+ * Builds standard starter inventory (24 slots) matching electron/db.ts
+ */
+function buildStarterInventory(citizenId, characterName, dateOfBirth, gender, deviceId, imei, phoneNumber, iban, pin, isPolice = false) {
+  const items = [
+    {
+      id: `item_phone_${citizenId}`,
+      name: 'phone',
+      label: 'NightPhone 15 Pro',
+      count: 1,
+      icon: '📱',
+      weight: 0.3,
+      description: 'Smart personal communication device with live GPS & Secure OS',
+      useTime: 500,
+      metadata: {
+        deviceId,
+        imei,
+        phoneNumber,
+        ownerCitizenId: citizenId,
+        label: `${characterName}'s Phone`,
+      },
+    },
+    {
+      id: `item_radio_${citizenId}`,
+      name: 'radio',
+      label: 'NightRadio',
+      count: 1,
+      icon: '📻',
+      weight: 0.8,
+      description: 'Secure tactical comms frequency tuner',
+      useTime: 1000,
+      metadata: {
+        frequency: '100.0',
+        channel: '1',
+      },
+    },
+    {
+      id: `item_card_${citizenId}`,
+      name: 'bank_card',
+      label: 'NightTown Visa Debit',
+      count: 1,
+      icon: '💳',
+      weight: 0.05,
+      description: 'Personal Debit Card for ATM and Point of Sale transactions',
+      useTime: 300,
+      metadata: {
+        cardNumber: `4532-8819-${Math.floor(1000 + Math.random() * 9000)}-${citizenId.padStart(4, '0')}`,
+        iban,
+        accountHolder: characterName,
+        cardPin: pin,
+      },
+    },
+    {
+      id: isPolice ? `item_badge_${citizenId}` : `item_id_${citizenId}`,
+      name: isPolice ? 'police_badge' : 'id_card',
+      label: isPolice ? 'Official Police Badge' : 'Night Town ID Card',
+      count: 1,
+      icon: isPolice ? '🛡️' : '🪪',
+      weight: 0.1,
+      description: isPolice ? 'Law Enforcement Officer Badge & Warrant Card' : 'Department of Motor Vehicles ID',
+      useTime: 400,
+      metadata: isPolice
+        ? {
+            badgeNumber: citizenId,
+            officerName: characterName,
+            department: 'Liberty County Police Department',
+            rank: 'Officer',
+            callsign: `1-A-${citizenId}`,
+            issueDate: new Date().toISOString().split('T')[0],
+          }
+        : {
+            citizenId,
+            holderName: characterName,
+            dateOfBirth,
+            gender,
+          },
+    },
+    {
+      id: `item_water_${citizenId}`,
+      name: 'water',
+      label: 'Water Bottle',
+      count: 3,
+      icon: '💧',
+      weight: 0.5,
+      description: 'Restores hydration (+25%)',
+      useTime: 2000,
+    },
+    {
+      id: `item_burger_${citizenId}`,
+      name: 'burger',
+      label: 'Burger',
+      count: 2,
+      icon: '🍔',
+      weight: 0.3,
+      description: 'Restores hunger (+30%)',
+      useTime: 2500,
+    },
+    ...Array(18).fill(null),
+  ];
+
+  return items;
+}
+
+/**
+ * GET /api/player/:robloxId/characters
+ * Protected: only the owning Roblox account may fetch its characters
+ */
+router.get('/api/player/:robloxId/characters', protectedLimiter, requireAuth, async (req, res) => {
+  const db = getDb();
+  if (!db) {
+    return res.status(503).json({ error: 'database_unavailable' });
+  }
+
+  const requestedRobloxId = String(req.params.robloxId).trim();
+  if (req.robloxUser.id !== requestedRobloxId) {
+    return res.status(403).json({
+      error: 'forbidden',
+      message: 'You are not authorized to view another player\'s characters.',
+    });
+  }
+
+  try {
+    const chars = await db
+      .collection('characters')
+      .find({ robloxId: requestedRobloxId })
+      .sort({ personaType: 1, createdAt: 1 })
+      .toArray();
+
+    const fullCharacters = await Promise.all(
+      chars.map(async (char) => {
+        // Query inventory with backwards-compatible fallback (citizenId OR characterCitizenId)
+        const invDoc = await db.collection('inventories').findOne({
+          $or: [{ citizenId: char.citizenId }, { characterCitizenId: char.citizenId }],
+        });
+
+        const vehDocs = await db.collection('vehicles').find({ ownerCitizenId: char.citizenId }).toArray();
+
+        return {
+          id: char._id ? char._id.toString() : char.id,
+          name: char.name || `${char.firstName} ${char.lastName}`,
+          firstName: char.firstName || char.name?.split(' ')[0] || '',
+          lastName: char.lastName || char.name?.split(' ').slice(1).join(' ') || '',
+          citizenId: char.citizenId,
+          personaType: char.personaType || (char.slot === 1 ? 'main' : 'secondary'),
+          dateOfBirth: char.dateOfBirth || '2000-01-01',
+          gender: char.gender || 'male',
+          phone: char.phoneNumber || char.phone || `555-0${char.citizenId}`,
+          cash: char.cash ?? 500,
+          bank: char.bank ?? 5000,
+          crypto: char.crypto ?? 0,
+          iban: char.iban || `OK${String(char.citizenId).padStart(6, '0')}`,
+          pin: char.pin || char.bankPin || '1234',
+          bankPin: char.bankPin || char.pin || '1234',
+          job: char.job || {
+            name: char.jobName || 'unemployed',
+            label: char.jobLabel || 'Civilian',
+            grade: char.jobGrade ?? 1,
+            gradeName: char.jobGradeName || 'Citizen',
+            isDuty: false,
+          },
+          inventory: invDoc?.items || invDoc?.slots || [],
+          vehicles: vehDocs || [],
+          metadata: {
+            health: char.health ?? char.metadata?.health ?? 100,
+            armor: char.armor ?? char.metadata?.armor ?? 0,
+            hunger: char.metadata?.hunger ?? 100,
+            thirst: char.metadata?.thirst ?? 100,
+          },
+        };
+      })
+    );
+
+    res.json({ characters: fullCharacters });
+  } catch (err) {
+    logger.error('[Characters] Fetch failed:', { error: err.message }, req.id);
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+/**
+ * POST /api/player/:robloxId/characters
+ * Protected: creates new character with full schema setup
+ */
+router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, async (req, res) => {
+  const db = getDb();
+  if (!db) {
+    return res.status(503).json({ error: 'database_unavailable' });
+  }
+
+  const requestedRobloxId = String(req.params.robloxId).trim();
+  if (req.robloxUser.id !== requestedRobloxId) {
+    return res.status(403).json({
+      error: 'forbidden',
+      message: 'You are not authorized to create characters for another player.',
+    });
+  }
+
+  try {
+    const existing = await db.collection('characters').find({ robloxId: requestedRobloxId }).toArray();
+    if (existing.length >= 2) {
+      return res.status(403).json({
+        error: 'max_characters_reached',
+        message: 'Maximum 2 characters allowed per Roblox account.',
+      });
+    }
+
+    const {
+      name,
+      firstName: rawFirst,
+      lastName: rawLast,
+      dateOfBirth = '2000-01-01',
+      gender = 'male',
+      personaType: requestedPersona,
+      job,
+      pin: requestedPin,
+    } = req.body ?? {};
+
+    const firstName = String(rawFirst || (name ? name.split(' ')[0] : 'John')).trim();
+    const lastName = String(rawLast || (name ? name.split(' ').slice(1).join(' ') : 'Doe')).trim();
+    const fullName = name ? String(name).trim() : `${firstName} ${lastName}`;
+
+    const existingPersonaTypes = existing.map((c) => c.personaType);
+    let personaType = requestedPersona === 'secondary' ? 'secondary' : 'main';
+    if (existingPersonaTypes.includes('main')) {
+      personaType = 'secondary';
+    }
+
+    // Generate unique 3-digit citizenId (or 4 if full)
+    let citizenId = '';
+    for (let attempts = 0; attempts < 50; attempts++) {
+      const candidate = String(Math.floor(100 + Math.random() * 900));
+      const found = await db.collection('characters').findOne({ citizenId: candidate });
+      if (!found) {
+        citizenId = candidate;
+        break;
+      }
+    }
+    if (!citizenId) {
+      citizenId = String(Math.floor(1000 + Math.random() * 9000));
+    }
+
+    const pin = typeof requestedPin === 'string' && /^\d{4}$/.test(requestedPin) ? requestedPin : '1234';
+    const iban = `OK${citizenId.padStart(6, '0')}`;
+    const deviceId = `dev_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const imei = `35${Math.floor(1000000000000 + Math.random() * 9000000000000)}`;
+    const phoneNumber = `555-0${citizenId}`;
+
+    const isPolice = Boolean(
+      job && (typeof job === 'string' ? job.toLowerCase().includes('police') : job.name?.toLowerCase().includes('police'))
+    );
+
+    const starterInventory = buildStarterInventory(
+      citizenId,
+      fullName,
+      dateOfBirth,
+      gender,
+      deviceId,
+      imei,
+      phoneNumber,
+      iban,
+      pin,
+      isPolice
+    );
+
+    const newChar = {
+      id: `char_${Date.now()}`,
+      name: fullName,
+      firstName,
+      lastName,
+      citizenId,
+      personaType,
+      dateOfBirth,
+      gender,
+      phone: phoneNumber,
+      phoneNumber,
+      cash: 500,
+      bank: 5000,
+      crypto: 0,
+      iban,
+      pin,
+      bankPin: pin,
+      shirtId: '',
+      pantsId: '',
+      headId: '',
+      hairId: '',
+      acc1: '',
+      job: job || {
+        name: 'unemployed',
+        label: 'Civilian',
+        grade: 0,
+        gradeName: 'Citizen',
+        isDuty: false,
+      },
+      metadata: {
+        health: 100,
+        armor: 0,
+        hunger: 100,
+        thirst: 100,
+      },
+      inventory: starterInventory,
+      vehicles: [],
+      robloxId: requestedRobloxId,
+      createdAt: new Date(),
+    };
+
+    // 1. Insert character
+    await db.collection('characters').insertOne(newChar);
+
+    // 2. Initialize inventory in inventories collection with BOTH citizenId and characterCitizenId
+    await db.collection('inventories').updateOne(
+      { citizenId },
+      {
+        $set: {
+          citizenId,
+          characterCitizenId: citizenId,
+          items: starterInventory,
+          updatedAt: new Date(),
+        },
+      },
+      { upsert: true }
+    );
+
+    // 3. Initialize phone record in devices
+    await db.collection('devices').updateOne(
+      { _id: deviceId },
+      {
+        $setOnInsert: {
+          _id: deviceId,
+          deviceId,
+          imei,
+          phoneNumber,
+          originalOwnerCitizenId: citizenId,
+          passcode: pin,
+          createdAt: new Date(),
+        },
+      },
+      { upsert: true }
+    );
+
+    // 4. Initialize bank account in bank_accounts
+    await db.collection('bank_accounts').updateOne(
+      { _id: iban },
+      {
+        $setOnInsert: {
+          _id: iban,
+          iban,
+          citizenId,
+          pin,
+          balance: 5000,
+          createdAt: new Date(),
+        },
+      },
+      { upsert: true }
+    );
+
+    logger.info(`[Characters] Created new character #${citizenId} for roblox:${requestedRobloxId}`, {}, req.id);
+    res.json({ success: true, character: newChar });
+  } catch (err) {
+    logger.error('[Characters] Create failed:', { error: err.message }, req.id);
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+/**
+ * DELETE /api/player/character/:citizenId
+ */
+router.delete('/api/player/character/:citizenId', protectedLimiter, requireAuth, async (req, res) => {
+  const db = getDb();
+  if (!db) return res.status(503).json({ error: 'database_unavailable' });
+
+  const citizenId = String(req.params.citizenId).trim();
+  try {
+    await db.collection('characters').deleteOne({ citizenId });
+    await db.collection('inventories').deleteOne({ $or: [{ citizenId }, { characterCitizenId: citizenId }] });
+    await db.collection('vehicles').deleteMany({ ownerCitizenId: citizenId });
+    await db.collection('avatar_baselines').deleteOne({ citizenId });
+
+    logger.info(`[Characters] Deleted character #${citizenId}`, {}, req.id);
+    res.json({ success: true });
+  } catch (err) {
+    logger.error('[Characters] Delete failed:', { error: err.message }, req.id);
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+/**
+ * PUT /api/player/character/:citizenId
+ */
+router.put('/api/player/character/:citizenId', protectedLimiter, requireAuth, async (req, res) => {
+  const db = getDb();
+  if (!db) return res.status(503).json({ error: 'database_unavailable' });
+
+  const citizenId = String(req.params.citizenId).trim();
+  const updates = req.body || {};
+
+  try {
+    delete updates._id;
+    delete updates.citizenId;
+
+    await db.collection('characters').updateOne(
+      { citizenId },
+      { $set: { ...updates, updatedAt: new Date() } }
+    );
+
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+/**
+ * POST /api/player/character/:citizenId/money
+ */
+router.post('/api/player/character/:citizenId/money', protectedLimiter, requireAuth, async (req, res) => {
+  const db = getDb();
+  if (!db) return res.status(503).json({ error: 'database_unavailable' });
+
+  const citizenId = String(req.params.citizenId).trim();
+  const { cash, bank } = req.body || {};
+
+  try {
+    const setObj = {};
+    if (typeof cash === 'number') setObj.cash = cash;
+    if (typeof bank === 'number') setObj.bank = bank;
+
+    await db.collection('characters').updateOne({ citizenId }, { $set: setObj });
+    res.json({ success: true, cash, bank });
+  } catch (err) {
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+/**
+ * POST /api/player/character/:citizenId/inventory
+ */
+router.post('/api/player/character/:citizenId/inventory', protectedLimiter, requireAuth, async (req, res) => {
+  const db = getDb();
+  if (!db) return res.status(503).json({ error: 'database_unavailable' });
+
+  const citizenId = String(req.params.citizenId).trim();
+  const { items } = req.body || {};
+
+  try {
+    if (Array.isArray(items)) {
+      await db.collection('inventories').updateOne(
+        { citizenId },
+        { $set: { citizenId, characterCitizenId: citizenId, items, updatedAt: new Date() } },
+        { upsert: true }
+      );
+    }
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+module.exports = router;

@@ -1,0 +1,665 @@
+@import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap');
+
+.atm-wrapper {
+  height: 913px;
+  width: 737px;
+  position: relative;
+  background: url('/atm/assets/images/background.png') no-repeat center center;
+  border-radius: 16px;
+  box-shadow: 0 25px 70px -15px rgba(0, 0, 0, 0.95);
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: 'Tajawal', sans-serif;
+  color: #fff;
+  transform-origin: center center;
+}
+
+/* Top Close Button */
+.atm-close-btn {
+  position: absolute;
+  top: -15px;
+  right: -15px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #111420;
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  color: #fff;
+  font-size: 16px;
+  font-family: sans-serif;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.7);
+  transition: all 0.2s ease;
+}
+
+.atm-close-btn:hover {
+  background: #e11d48;
+  border-color: #f43f5e;
+  transform: scale(1.1);
+}
+
+/* Mechanical PIN Pad */
+.atm-code-pad {
+  height: 447px;
+  width: 455px;
+  background: url('/atm/assets/images/code_background.png') no-repeat center center;
+  position: absolute;
+  top: 200px;
+  left: 125px;
+  box-shadow: 0px 0px 58px 9px rgba(0, 0, 0, 0.75);
+  z-index: 100;
+  border-radius: 12px;
+}
+
+.atm-code-pad h1 {
+  position: absolute;
+  top: 60px;
+  left: 83px;
+  width: 290px;
+  height: 69px;
+  line-height: 69px;
+  color: #333;
+  letter-spacing: 50px;
+  font-family: monospace;
+  font-size: 38px;
+  text-align: left;
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
+}
+
+.atm-keypad-small {
+  position: absolute;
+  top: 176px;
+  left: 21px;
+  width: 232px;
+  height: 254px;
+  display: grid;
+  grid-template-columns: 68px 68px 68px;
+  grid-template-rows: 53px 53px 53px 53px;
+  gap: 14px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.atm-keypad-btn {
+  width: 68px;
+  height: 53px;
+  box-sizing: border-box;
+  background: url('/atm/assets/images/button.png') no-repeat center center;
+  background-size: 100% 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  font-weight: bold;
+  color: #333;
+  cursor: pointer;
+  padding: 0;
+  margin: 0;
+  user-select: none;
+  transition: transform 0.05s ease;
+}
+
+.atm-keypad-btn:active {
+  background: url('/atm/assets/images/button_active.png') no-repeat center center;
+  background-size: 100% 100%;
+  transform: scale(0.96);
+}
+
+.atm-keypad-large {
+  position: absolute;
+  top: 176px;
+  left: 291px;
+  width: 145px;
+  height: 254px;
+  display: grid;
+  grid-template-rows: 53px 53px 53px 53px;
+  gap: 14px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.atm-keypad-action-btn {
+  width: 145px;
+  height: 53px;
+  box-sizing: border-box;
+  cursor: pointer;
+  padding: 0;
+  margin: 0;
+  user-select: none;
+  transition: transform 0.05s ease;
+}
+
+.atm-btn-cancel {
+  grid-row: 1;
+  background: url('/atm/assets/images/button_cancel.png') no-repeat center center;
+  background-size: 100% 100%;
+}
+.atm-btn-cancel:active {
+  background: url('/atm/assets/images/button_cancel_active.png') no-repeat center center;
+  background-size: 100% 100%;
+  transform: scale(0.96);
+}
+
+.atm-btn-wrong {
+  grid-row: 2;
+  background: url('/atm/assets/images/button_wrong.png') no-repeat center center;
+  background-size: 100% 100%;
+}
+.atm-btn-wrong:active {
+  background: url('/atm/assets/images/button_wrong_active.png') no-repeat center center;
+  background-size: 100% 100%;
+  transform: scale(0.96);
+}
+
+.atm-btn-done {
+  grid-row: 4;
+  background: url('/atm/assets/images/button_done.png') no-repeat center center;
+  background-size: 100% 100%;
+}
+.atm-btn-done:active {
+  background: url('/atm/assets/images/button_done_active.png') no-repeat center center;
+  background-size: 100% 100%;
+  transform: scale(0.96);
+}
+
+/* Screen Viewport */
+.atm-screen-viewport {
+  position: absolute;
+  top: 356px;
+  left: 94px;
+  width: 393px;
+  height: 284px;
+  background-color: #202128;
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.92);
+  z-index: 20;
+}
+
+/* View 1: Insert Card */
+.atm-view-insert-card {
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle at 50% 25%, #1e293b 0%, #0f172a 100%);
+  cursor: pointer;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-sizing: border-box;
+}
+
+.atm-insert-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding-bottom: 8px;
+}
+
+.atm-insert-logo {
+  height: 22px;
+  width: auto;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.4));
+}
+
+.atm-insert-status-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: #34d399;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(16, 185, 129, 0.12);
+  padding: 3px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(16, 185, 129, 0.25);
+}
+
+.atm-pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px #34d399;
+  animation: atm-pulse-ring 1.8s infinite;
+}
+
+@keyframes atm-pulse-ring {
+  0% { transform: scale(0.9); opacity: 0.8; }
+  50% { transform: scale(1.3); opacity: 1; }
+  100% { transform: scale(0.9); opacity: 0.8; }
+}
+
+.atm-insert-card-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-top: 4px;
+}
+
+.atm-card-chip-box {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.3) 0%, rgba(37, 99, 235, 0.1) 100%);
+  border: 1.5px solid rgba(37, 99, 235, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 8px;
+  box-shadow: 0 8px 24px rgba(37, 99, 235, 0.35);
+  color: #60a5fa;
+  font-size: 24px;
+}
+
+.atm-insert-main-title {
+  font-size: 20px;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: 0.3px;
+  margin: 0 0 2px 0;
+}
+
+.atm-insert-en-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  color: #94a3b8;
+  margin: 0 0 10px 0;
+}
+
+.atm-insert-instruction-box {
+  background: rgba(37, 99, 235, 0.15);
+  border: 1px dashed rgba(37, 99, 235, 0.5);
+  border-radius: 12px;
+  padding: 6px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.atm-ar-hint {
+  font-size: 13px;
+  font-weight: 700;
+  color: #bfdbfe;
+}
+
+.atm-en-hint {
+  font-size: 10px;
+  font-weight: 500;
+  color: #93c5fd;
+}
+
+.atm-insert-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 8px;
+}
+
+.atm-visa-badge {
+  height: 14px;
+  width: auto;
+  opacity: 0.75;
+}
+
+.atm-secure-badge {
+  font-size: 10px;
+  font-weight: 600;
+  color: #64748b;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* View 2: PIN Screen */
+.atm-view-screen-pin {
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle at 50% 25%, #1e293b 0%, #0f172a 100%);
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-sizing: border-box;
+}
+
+.atm-pin-screen-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding-bottom: 8px;
+}
+
+.atm-pin-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: #93c5fd;
+  background: rgba(37, 99, 235, 0.2);
+  padding: 3px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(37, 99, 235, 0.4);
+}
+
+.atm-pin-screen-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.atm-pin-lock-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(37, 99, 235, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #60a5fa;
+  font-size: 18px;
+  margin-bottom: 6px;
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.3);
+}
+
+.atm-pin-screen-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: #fff;
+  margin: 0 0 2px 0;
+}
+
+.atm-pin-screen-sub {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  color: #94a3b8;
+  margin: 0 0 14px 0;
+}
+
+.atm-screen-dots {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.atm-screen-dots .dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background-color: #334155;
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  transition: all 0.2s ease;
+}
+
+.atm-screen-dots .dot.active {
+  background-color: #2563eb;
+  border-color: #60a5fa;
+  box-shadow: 0 0 14px rgba(37, 99, 235, 0.9);
+  transform: scale(1.15);
+}
+
+.atm-screen-dots .dot.correct {
+  background-color: #1ebc62 !important;
+  border-color: #4ade80 !important;
+  box-shadow: 0 0 14px rgba(30, 188, 98, 0.95) !important;
+}
+
+.atm-screen-dots .dot.wrong {
+  background-color: #ef4444 !important;
+  border-color: #f87171 !important;
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.95) !important;
+  animation: atm-dot-shake 0.4s ease;
+}
+
+@keyframes atm-dot-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+
+.atm-pin-keypad-hint {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 500;
+  margin: 0;
+}
+
+.atm-pin-feedback {
+  font-size: 11px;
+  font-weight: 600;
+  min-height: 16px;
+  margin-top: 4px;
+}
+
+/* View 3: Native Banking Screen */
+.atm-view-banking {
+  width: 100%;
+  height: 100%;
+  background-color: #1a1c23;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 14px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.atm-banking-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+.atm-banking-user-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.atm-banking-user-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.atm-banking-citizen-id {
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.atm-banking-balances {
+  display: flex;
+  gap: 14px;
+  text-align: right;
+}
+
+.atm-balance-pill {
+  display: flex;
+  flex-direction: column;
+}
+
+.atm-balance-label {
+  font-size: 9px;
+  color: #94a3b8;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.atm-balance-value {
+  font-size: 13px;
+  font-weight: 800;
+  color: #38bdf8;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.atm-cash-value {
+  color: #4ade80;
+}
+
+/* Banking Action Grid */
+.atm-actions-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.atm-action-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  font-family: 'Tajawal', sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.atm-action-btn:hover {
+  background: rgba(37, 99, 235, 0.25);
+  border-color: #2563eb;
+  transform: translateY(-1px);
+}
+
+.atm-action-btn.active {
+  background: #2563eb;
+  border-color: #60a5fa;
+}
+
+.atm-banking-modal-box {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.atm-modal-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.atm-amount-input {
+  width: 100%;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 6px 10px;
+  color: #fff;
+  font-size: 13px;
+  font-family: 'JetBrains Mono', monospace;
+  box-sizing: border-box;
+}
+
+.atm-amount-input:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.3);
+}
+
+.atm-submit-btn {
+  background: #2563eb;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.atm-submit-btn:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.atm-submit-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Card Slot & Dispense Elements */
+.atm-hardware-card-slot {
+  position: absolute;
+  top: 408px;
+  left: 552px;
+  height: 112px;
+  width: 149px;
+  cursor: pointer;
+  z-index: 25;
+}
+
+.atm-hardware-card {
+  position: absolute;
+  bottom: -160px;
+  left: 575px;
+  width: 94px;
+  height: 150px;
+  background: url('/atm/assets/images/card.png') no-repeat center center;
+  background-size: contain;
+  transition: bottom 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 15;
+  cursor: pointer;
+}
+
+.atm-hardware-card.inserted {
+  bottom: 375px !important;
+}
+
+.atm-hardware-money {
+  position: absolute;
+  height: 145px;
+  width: 306px;
+  top: 648px;
+  left: 124px;
+  pointer-events: none;
+  z-index: 200;
+}
+
+.atm-hardware-receipt {
+  position: absolute;
+  height: 145px;
+  width: 173px;
+  top: 264px;
+  left: 532px;
+  pointer-events: none;
+  z-index: 200;
+}
+
+.atm-cardflash {
+  position: absolute;
+  height: 112px;
+  width: 149px;
+  top: 408px;
+  left: 552px;
+  cursor: pointer;
+  z-index: 10;
+}

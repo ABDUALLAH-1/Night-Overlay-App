@@ -1,0 +1,11 @@
+[env]
+CC = "C:/Users/EL10_gazy/w64devkit/bin/gcc.exe"
+RC = "C:/Users/EL10_gazy/.cargo/bin/rc.exe"
+
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
+rustflags = [
+    "-L", "native=C:/Users/EL10_gazy/.xwin/crt/lib/x86_64",
+    "-L", "native=C:/Users/EL10_gazy/.xwin/sdk/lib/um/x86_64",
+    "-L", "native=C:/Users/EL10_gazy/.xwin/sdk/lib/ucrt/x86_64"
+]

@@ -1,0 +1,1 @@
+import{d as o,c as t,e as n,b5 as s,a1 as r,w as c,a2 as p}from"./sky-index-BTqWejI-.js";const f=o({inheritAttrs:!1,__name:"SkyToolbarPane",props:{component:{default:"div"}},setup(a){return(e,l)=>(t(),n(s,r({component:a.component},e.$attrs,{class:"sky-toolbar-pane"}),{default:c(()=>[p(e.$slots,"default")]),_:3},16,["component"]))}});export{f as _};

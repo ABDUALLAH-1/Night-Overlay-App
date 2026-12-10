@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>NightATM • NightBanking</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    
+    <!-- Bootstrap 5, Simple-DataTables & Icons for Okok Banking -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/simple-datatables@latest/dist/style.css" rel="stylesheet">
+    
+    <!-- Okok Banking Original Styles -->
+    <link href="styles.css" rel="stylesheet">
+    <!-- ATM Physical Frame & Shell Styles -->
+    <link href="assets/css/style.css" rel="stylesheet">
+
+    <!-- Libraries -->
+    <script src="assets/js/jquery.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-MrcW6ZMFYlzcLA8Nl+NtUVF0sA7MsXsP1UyJoMp4YLEuNSfAP+JcXn/tWtIaxVXM" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/simple-datatables@latest" crossorigin="anonymous"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/howler/2.2.4/howler.core.min.js"></script>
+  </head>
+  <body>
+    <div id="wrapper">
+      <!-- Top Close Button -->
+      <button id="atm-close-btn" type="button" title="Close ATM">✕</button>
+
+      <!-- Mechanical PIN Pad (Original jsfour keypad overlaying the ATM) -->
+      <div id="code">
+        <h1></h1>
+        <ul id="small">
+          <li id="b1">1</li>
+          <li id="b2">2</li>
+          <li id="b3">3</li>
+          <li id="b4">4</li>
+          <li id="b5">5</li>
+          <li id="b6">6</li>
+          <li id="b7">7</li>
+          <li id="b8">8</li>
+          <li id="b9">9</li>
+          <li>-</li>
+          <li id="b0">0</li>
+          <li>+</li>
+        </ul>
+        <ul id="large">
+          <li id="cancel"></li>
+          <li id="wrong"></li>
+          <li id="done"></li>
+        </ul>
+      </div>
+
+      <!-- The Real Screen Rectangle: Exact Cyan Bezel Bounds (top: 356px, left: 94px, width: 393px, height: 284px) -->
+      <div id="screen-viewport">
+        <!-- 1. Dedicated "Insert Card" Screen (Initial / Idle State) -->
+        <div id="view-insert-card" class="screen-view active">
+          <div class="insert-header">
+            <img src="logo.png" class="insert-logo" alt="Okok Bank">
+            <div class="insert-status-pill"><span class="pulse-dot"></span> متصل ONLINE</div>
+          </div>
+
+          <div class="insert-card-content">
+            <div class="card-chip-icon-box">
+              <i class="fa-solid fa-credit-card floating-card-icon"></i>
+            </div>
+            <h2 class="insert-main-title">أدخل بطاقتك البنكية</h2>
+            <p class="insert-en-title">PLEASE INSERT YOUR DEBIT CARD</p>
+            <div class="insert-instruction-box">
+              <span class="ar-hint">اضغط على الشاشة أو البطاقة بالأسفل للبدء</span>
+              <span class="en-hint">Click screen or debit card below to insert</span>
+            </div>
+            <div class="insert-arrow-guide">
+              <i class="fa-solid fa-arrow-down-long bounce-arrow"></i>
+            </div>
+          </div>
+
+          <div class="insert-footer">
+            <img src="visa_white.svg" class="visa-badge" alt="Visa">
+            <span class="secure-badge"><i class="fa-solid fa-shield-halved"></i> تشفير آمن 256-BIT</span>
+          </div>
+        </div>
+
+        <!-- 2. Security PIN Entry Screen View -->
+        <div id="view-screen-pin" class="screen-view">
+          <div class="pin-screen-header">
+            <img src="logo.png" class="pin-screen-logo" alt="Okok Bank">
+            <span class="pin-badge"><i class="fa-solid fa-shield"></i> SECURITY PIN</span>
+          </div>
+          <div class="pin-screen-center">
+            <div class="pin-lock-icon"><i class="fa-solid fa-lock"></i></div>
+            <h3 class="pin-screen-title">أدخل الرقم السري للبطاقة</h3>
+            <p class="pin-screen-sub">ENTER YOUR 4-DIGIT PIN CODE</p>
+            <div class="dots d-flex justify-content-center" id="screen-dots">
+              <div class="dot" id="sdot-1"></div>
+              <div class="dot" id="sdot-2"></div>
+              <div class="dot" id="sdot-3"></div>
+              <div class="dot" id="sdot-4"></div>
+            </div>
+            <p class="pin-keypad-hint">استخدم لوحة المفاتيح أو الأزرار بالأسفل</p>
+            <p class="pin-feedback-msg" id="screen-pin-feedback"></p>
+          </div>
+        </div>
+
+        <!-- 3. Authentic Okok Banking System (Scaled to Fit 100% of Screen) -->
+        <div id="okok-scale-wrapper">
+          <!-- EXACT ORIGINAL OKOK BANKING .main_card DOM -->
+          <div class="card main_card">
+            <div class="card-body main_card-body" style="height: 720px;">
+              <div class="row h-100" id="menu">
+                <div class="col-md-2 d-flex flex-column" style="border-right: 1px solid rgba(62, 63, 75); width: 177px;">
+                  <img src="logo.png" class="logo">
+                  <hr>
+                  <span class="sidebar-title">Personal</span>
+                  <div id="sidebar"></div>
+                  <p class="sidebar-item mt-auto logout"><i class="fas fa-sign-out-alt"></i> <span class="ms-1">Logout</span></p>
+                </div>
+                <div class="col-md-10" style="width: 82%; display: flex; flex-direction: column;">
+                  <div class="d-flex justify-content-between align-items-center">
+                    <span class="selected-page" style="margin-left: 15px;"><span id="page-title">Overview</span></span>
+                    <div>
+                      <span class="username align-middle">
+                        <span id="playerName">Arthur James</span> <span id="avatar"><img src="avatar_male.png" class="avatar"></span>
+                      </span>
+                      <div style="font-size: 14px; margin-top: -12px; font-weight: 500; position: absolute; right: 7.2%;">
+                        <span>Wallet: <span id="wallet_money">5,000</span> EUR</span>
+                      </div>
+                    </div>
+                  </div>
+                  <hr>
+                  <div class="row" id="page_info"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- EXACT ORIGINAL OKOK MODALS -->
+          <!-- Deposit Modal -->
+          <div class="modal fade" id="depositModal" tabindex="-1">
+            <div class="modal-dialog modal-dialog-centered" style="width: 400px;">
+              <div class="modal-content myinvoices_modal-content">
+                <div class="modal-body p-4 text-center">
+                  <span style="font-weight: 600; font-size: 30px;">Deposit Money</span>
+                  <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" id="closeDepositMoneyModal"></button>
+                  <div class="d-flex justify-content-center flex-column" style="margin-top: 10px;">
+                    <input type="number" id="deposit_value" class="form-control flex-grow-1 text-center" placeholder="Amount" onkeyup="checkIfEmpty()">
+                    <button type="button" id="depositMoney" class="btn btn-blue flex-grow-1" style="border-radius: 10px; flex-basis: 100%; margin-top: 18px;" data-bs-toggle="modal" data-bs-target="#depositModal" disabled><i class="bi bi-upload"></i> Deposit</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Withdraw Modal -->
+          <div class="modal fade" id="withdrawModal" tabindex="-1">
+            <div class="modal-dialog modal-dialog-centered" style="width: 400px;">
+              <div class="modal-content myinvoices_modal-content">
+                <div class="modal-body p-4 text-center">
+                  <span style="font-weight: 600; font-size: 30px;">Withdraw Money</span>
+                  <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" id="closeWithdrawMoneyModal"></button>
+                  <div class="d-flex justify-content-center flex-column" style="margin-top: 10px;">
+                    <input type="number" id="withdraw_value" class="form-control flex-grow-1 text-center" placeholder="Amount" onkeyup="checkIfEmpty()">
+                    <button type="button" id="withdrawMoney" class="btn btn-blue flex-grow-1" style="border-radius: 10px; flex-basis: 100%; margin-top: 18px;" data-bs-toggle="modal" data-bs-target="#withdrawModal" disabled><i class="bi bi-download"></i> Withdraw</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Transfer Modal -->
+          <div class="modal fade" id="transferModal" tabindex="-1">
+            <div class="modal-dialog modal-dialog-centered" style="width: 400px;">
+              <div class="modal-content myinvoices_modal-content">
+                <div class="modal-body p-4 text-center">
+                  <span style="font-weight: 600; font-size: 30px;">Transfer Money</span>
+                  <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" id="closeTransferMoneyModal"></button>
+                  <div class="d-flex justify-content-center flex-column" style="margin-top: 10px;">
+                    <input type="number" id="transfer_value" class="form-control flex-grow-1 text-center" placeholder="Amount" onkeyup="checkIfEmpty()">
+                    <input type="text" id="transfer_iban" class="form-control flex-grow-1 text-center" placeholder="IBAN" style="margin-top: 18px; text-transform: uppercase;" onkeyup="checkIfEmpty()">
+                    <button type="button" id="transferMoney" class="btn btn-blue flex-grow-1" style="border-radius: 10px; flex-basis: 100%; margin-top: 18px;" data-bs-toggle="modal" data-bs-target="#transferModal" disabled><i class="fas fa-exchange-alt"></i> Transfer</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ATM Hardware Elements (Physical frame buttons, card slot, money dispense) -->
+      <div id="bank">
+        <div id="card-button" title="Insert Card Slot"></div>
+        <div id="code-button"></div>
+        <div id="card" title="Click to insert card"></div>
+        <img id="money" src="assets/images/money.gif" alt="Cash Dispense"/>
+        <img id="receipt" src="assets/images/receipt.gif" alt="Receipt Dispense"/>
+        <img id="cardflash" src="assets/images/cardflash.gif" alt="Card Slot"/>
+      </div>
+    </div>
+
+    <!-- Okok Banking original scripts.js -->
+    <script src="scripts.js" type="text/javascript"></script>
+    <!-- ATM orchestration & bridge script -->
+    <script src="assets/js/init.js" type="text/javascript"></script>
+  </body>
+</html>

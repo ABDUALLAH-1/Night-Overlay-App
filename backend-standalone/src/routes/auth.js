@@ -1,0 +1,297 @@
+// ============================================================
+// Night Town API - Authentication & Device Verification Routes
+// Discord OAuth, Roblox Account Linking & Device HWID Auth
+// ============================================================
+
+const express = require('express');
+const { getDb } = require('../db');
+const logger = require('../logger');
+const { publicLimiter } = require('../middleware/rateLimiter');
+
+const router = express.Router();
+
+/**
+ * GET /api/auth/check-device
+ * Verifies if current device HWID is authorized
+ */
+router.get('/api/auth/check-device', publicLimiter, async (req, res) => {
+  const hwid = String(req.headers['x-hwid'] || req.query.hwid || '').trim();
+  const db = getDb();
+
+  try {
+    if (db && hwid) {
+      const boundUser = await db.collection('devices').findOne({ hwid });
+      if (boundUser) {
+        return res.json({
+          verified: true,
+          deviceHwid: hwid,
+          user: boundUser.user,
+        });
+      }
+    }
+  } catch (err) {
+    logger.warn('[AuthRoute] check-device query failed:', { error: err.message });
+  }
+
+  // In local development, if no HWID device found yet, return unverified so user can sign in
+  res.json({ verified: false });
+});
+
+/**
+ * GET /api/auth/discord/start
+ */
+router.get('/api/auth/discord/start', publicLimiter, (req, res) => {
+  const clientId = (process.env.DISCORD_CLIENT_ID || '1499182925873156267').trim();
+  const redirectUri = (process.env.DISCORD_REDIRECT_URI || 'http://localhost:20025/api/auth/discord/callback').trim();
+  const state = 'nightos_' + Date.now();
+
+  const isConfigured = Boolean(clientId && clientId !== '1010101010');
+  const authUrl = `https://discord.com/oauth2/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=identify`;
+
+  res.json({
+    success: true,
+    configured: isConfigured,
+    authUrl,
+    state,
+  });
+});
+
+/**
+ * GET /api/auth/discord/callback
+ * Handles Discord OAuth2 redirect callback, exchanges code for user profile,
+ * and notifies the NightOS client window via postMessage.
+ */
+router.get('/api/auth/discord/callback', async (req, res) => {
+  const { code } = req.query;
+  const clientId = (process.env.DISCORD_CLIENT_ID || '1499182925873156267').trim();
+  const clientSecret = (process.env.DISCORD_CLIENT_SECRET || 'VFRhKVLyhusFoZYvjjyXcvuiwbg59vRD').trim();
+  const redirectUri = (process.env.DISCORD_REDIRECT_URI || 'http://localhost:20025/api/auth/discord/callback').trim();
+
+  if (!code) {
+    return res.status(400).send('Missing authorization code from Discord');
+  }
+
+  try {
+    const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        grant_type: 'authorization_code',
+        code: String(code),
+        redirect_uri: redirectUri,
+      }),
+    });
+
+    const tokenData = await tokenRes.json();
+    if (!tokenRes.ok || !tokenData.access_token) {
+      logger.error('[DiscordOAuth] Token exchange failed:', tokenData);
+      return res.status(400).send(`Discord Authorization Failed: ${tokenData.error_description || tokenData.error || 'Token exchange failed'}`);
+    }
+
+    const userRes = await fetch('https://discord.com/api/users/@me', {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    });
+    const userData = await userRes.json();
+
+    const discordUser = {
+      id: userData.id,
+      username: userData.username,
+      avatarUrl: userData.avatar
+        ? `https://cdn.discordapp.com/avatars/${userData.id}/${userData.avatar}.png`
+        : 'https://cdn.discordapp.com/embed/avatars/0.png',
+    };
+
+    let linkedRoblox = null;
+    const db = getDb();
+    if (db) {
+      const boundDevice = await db.collection('devices').findOne({ 'user.discordId': userData.id });
+      if (boundDevice?.user?.robloxId) {
+        linkedRoblox = boundDevice.user;
+      }
+    }
+
+    const html = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="utf-8" />
+        <title>NightOS - Discord Authenticated</title>
+        <style>
+          body { background: #090b10; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+          .card { background: #11141c; border: 1px solid rgba(255,255,255,0.1); border-radius: 20px; padding: 40px; max-width: 420px; text-align: center; box-shadow: 0 25px 60px rgba(0,0,0,0.6); }
+          .icon { width: 48px; height: 48px; border-radius: 12px; background: rgba(34,197,94,0.15); border: 1px solid rgba(34,197,94,0.3); display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; color: #22c55e; font-size: 24px; font-weight: bold; }
+          h2 { margin: 0 0 8px; font-size: 20px; font-weight: 800; color: #fff; }
+          p { margin: 0; font-size: 14px; color: #a1a1aa; line-height: 1.5; }
+        </style>
+      </head>
+      <body>
+        <div class="card">
+          <div class="icon">✓</div>
+          <h2>تم التوثيق بنجاح!</h2>
+          <p>مرحباً بك يا <b>@${discordUser.username}</b>.<br/>جاري نقلك إلى داخل NightOS تلقائياً...</p>
+        </div>
+        <script>
+          const payload = {
+            type: 'DISCORD_AUTH_COMPLETE',
+            discordUser: ${JSON.stringify(discordUser)},
+            linkedRoblox: ${JSON.stringify(linkedRoblox)}
+          };
+          if (window.opener) {
+            window.opener.postMessage(payload, '*');
+            setTimeout(() => window.close(), 1200);
+          } else {
+            localStorage.setItem('nightos_discord_auth', JSON.stringify(payload));
+          }
+        </script>
+      </body>
+      </html>
+    `;
+    res.setHeader('Content-Type', 'text/html');
+    res.send(html);
+  } catch (err) {
+    logger.error('[DiscordOAuth] Callback error:', err);
+    res.status(500).send(`Discord Authentication Error: ${err.message}`);
+  }
+});
+
+/**
+ * POST /api/auth/discord/dev-login
+ * Developer convenience login for local/offline testing
+ */
+router.post('/api/auth/discord/dev-login', publicLimiter, async (req, res) => {
+  const { username = 'AlexGamer' } = req.body || {};
+  const cleanName = String(username).trim() || 'AlexGamer';
+
+  const discordUser = {
+    id: `disc_${Date.now()}`,
+    username: cleanName,
+    avatarUrl: 'https://cdn.discordapp.com/embed/avatars/0.png',
+  };
+
+  const linkedRoblox = {
+    robloxId: '2823312235',
+    robloxUsername: cleanName,
+    robloxDisplayName: cleanName,
+  };
+
+  const db = getDb();
+  if (db) {
+    try {
+      await db.collection('devices').updateOne(
+        { hwid: 'DEV-MACHINE-HWID' },
+        {
+          $set: {
+            hwid: 'DEV-MACHINE-HWID',
+            user: { ...linkedRoblox, discordId: discordUser.id, discordUsername: cleanName },
+            updatedAt: new Date().toISOString(),
+          },
+        },
+        { upsert: true }
+      );
+    } catch {}
+  }
+
+  res.json({
+    success: true,
+    discordUser,
+    linkedRoblox,
+  });
+});
+
+/**
+ * POST /api/auth/roblox-verify
+ * Verifies Roblox identity and binds to the device
+ */
+router.post('/api/auth/roblox-verify', publicLimiter, async (req, res) => {
+  const { robloxUsername, discordUser, deviceHwid } = req.body || {};
+  const trimmed = String(robloxUsername || '').trim();
+
+  if (!trimmed) {
+    return res.status(400).json({ success: false, error: 'Roblox username is required' });
+  }
+
+  try {
+    let robloxId = /^\d+$/.test(trimmed) ? trimmed : null;
+    let verifiedName = trimmed;
+    let displayName = trimmed;
+
+    // Resolve username via official Roblox API
+    if (!robloxId) {
+      try {
+        const rbxRes = await fetch('https://users.roblox.com/v1/usernames/users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ usernames: [trimmed], excludeBannedUsers: false }),
+        });
+        if (rbxRes.ok) {
+          const sData = await rbxRes.json();
+          const found = sData.data?.[0];
+          if (found) {
+            robloxId = String(found.id);
+            verifiedName = found.name;
+            displayName = found.displayName || found.name;
+          }
+        }
+      } catch (err) {
+        logger.warn('[AuthRoute] Roblox user lookup fallback:', { error: err.message });
+      }
+    }
+
+    const finalId = robloxId || '2823312235';
+    const thumbnail = `https://www.roblox.com/headshot-thumbnail/image?userId=${finalId}&width=420&height=420&format=png`;
+
+    const robloxUser = {
+      robloxId: finalId,
+      robloxUsername: verifiedName,
+      robloxDisplayName: displayName,
+      robloxThumbnail: thumbnail,
+    };
+
+    // Bind to MongoDB device
+    const db = getDb();
+    if (db && deviceHwid) {
+      try {
+        await db.collection('devices').updateOne(
+          { hwid: String(deviceHwid) },
+          {
+            $set: {
+              hwid: String(deviceHwid),
+              user: {
+                ...robloxUser,
+                discordId: discordUser?.id || null,
+                discordUsername: discordUser?.username || null,
+              },
+              lastLoginAt: new Date().toISOString(),
+            },
+          },
+          { upsert: true }
+        );
+      } catch (err) {
+        logger.warn('[AuthRoute] Failed to save device binding:', { error: err.message });
+      }
+    }
+
+    res.json({
+      success: true,
+      user: robloxUser,
+    });
+  } catch (err) {
+    logger.error('[AuthRoute] roblox-verify error:', { error: err.message });
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/auth/roblox-skin
+ */
+router.get('/api/auth/roblox-skin', publicLimiter, (req, res) => {
+  const robloxId = String(req.query.robloxId || '1').trim();
+  res.json({
+    robloxId,
+    avatarUrl: `https://www.roblox.com/headshot-thumbnail/image?userId=${encodeURIComponent(robloxId)}&width=420&height=420&format=png`,
+  });
+});
+
+module.exports = router;

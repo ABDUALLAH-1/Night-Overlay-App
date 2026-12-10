@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NightPhone • NightOS</title>
+    <link rel="stylesheet" href="./assets/sky-index-Bo-PhxYn.css">
+    <style>
+      html, body {
+        background: transparent !important;
+        background-color: transparent !important;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        width: 100%;
+        height: 100%;
+      }
+      #app {
+        background: transparent !important;
+        background-color: transparent !important;
+        min-height: 0 !important;
+        width: 100%;
+        height: 100%;
+      }
+      .phone-stage {
+        padding: 0 !important;
+        margin: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+        place-items: center !important;
+      }
+      .phone-stage--browser-preview {
+        padding: 0 !important;
+        margin: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+        place-items: center !important;
+      }
+      .phone-stage--browser-preview .phone-resolution-wrapper {
+        margin: 0 !important;
+      }
+      .phone-stage--browser-preview .phone-device {
+        margin: 0 !important;
+      }
+      /* Suppress any dev buttons, preview badges, or development overlays */
+      [class*="dev-button"],
+      [class*="dev-badge"],
+      [id*="dev-button"],
+      .development-button,
+      .preview-badge,
+      .setup-assistant__development-skip {
+        display: none !important;
+        visibility: hidden !important;
+      }
+    </style>
+    <script>
+      // Fast NUI responder so setup wizard, device:save, camera, and apps never hang
+      window.addEventListener('message', function(ev) {
+        if (!ev.data) return;
+
+        if (ev.data.type === 'NUI_CALL') {
+          var id = ev.data.id;
+          var data = ev.data.data || {};
+          var action = ev.data.action || data.action || '';
+
+          // Forward camera capture requests to parent NightOS overlay
+          if (action === 'takePhoto' || action === 'takePicture' || (typeof action === 'string' && action.indexOf('camera') !== -1)) {
+            if (window.parent && window.parent !== window) {
+              window.parent.postMessage({
+                type: 'camera:takePhoto',
+                action: 'camera:takePhoto',
+                id: id,
+                data: data
+              }, '*');
+              return;
+            }
+          }
+
+          // Forward fine and invoice payment requests to parent NightOS overlay
+          if (
+            action === 'billing:pay' ||
+            action === 'fine:pay' ||
+            action === 'invoices:pay' ||
+            action === 'payInvoice' ||
+            action === 'payFine' ||
+            (typeof action === 'string' && action.toLowerCase().indexOf('pay') !== -1)
+          ) {
+            if (window.parent && window.parent !== window) {
+              window.parent.postMessage({
+                type: 'fine:pay',
+                action: 'fine:pay',
+                id: id,
+                fineId: data.id || data.fineId || data.invoiceId || data.citationId,
+                amount: data.amount,
+                data: data
+              }, '*');
+              return;
+            }
+          }
+
+          var revision = (typeof data.revision === 'number' ? data.revision : 0) + 1;
+          window.postMessage({
+            type: 'NUI_RESPONSE',
+            id: id,
+            response: {
+              success: true,
+              ok: true,
+              data: {
+                revision: revision,
+                saved: true
+              }
+            }
+          }, '*');
+        }
+      });
+    </script>
+    <script type="module" src="./assets/sky-index-BTqWejI-.js"></script>
+  </head>
+  <body>
+    <div id="app"></div>
+  </body>
+</html>
+
