@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShieldCheck, X, Sparkles, User, Fingerprint, Award } from 'lucide-react';
+import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import type { CharacterData } from '@/types';
 import { useTranslation } from '@/i18n';
 import './badge.css';
@@ -26,6 +27,10 @@ export function NightBadge({
   isPolice = false,
 }: NightBadgeProps) {
   const { language } = useTranslation();
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  // Only the civilian ID card takes clicks (close button); the police badge is pointer-events-none.
+  useRegisterWidgetRect('badge', isOpen && !isPolice, cardRef);
 
   // Auto-dismiss after 5s for Police Badge, 7s for Civilian ID
   useEffect(() => {
@@ -137,6 +142,7 @@ export function NightBadge({
     <AnimatePresence>
       <div className="fixed inset-0 z-[8500] flex items-center justify-center pointer-events-auto bg-black/40 backdrop-blur-[2px]">
         <motion.div
+          ref={cardRef}
           initial={{ opacity: 0, scale: 0.85, y: 30, rotateX: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0, rotateX: 0 }}
           exit={{ opacity: 0, scale: 0.9, y: 20 }}
