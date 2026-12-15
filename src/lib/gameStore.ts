@@ -129,8 +129,18 @@ export const gameStore = {
     notify();
   },
 
-  // Fetch player characters directly from backend API (legacy fallback)
-  syncFromServer: async (robloxId: string, apiBaseUrl = 'https://nightrp.awtadlabs.com'): Promise<boolean> => {
+  // Drop everything tied to the signed-in account (used on logout).
+  resetSession: () => {
+    state = {
+      characters: DEFAULT_CHARACTERS,
+      selectedCharIndex: 0,
+    };
+    notify();
+  },
+
+  // Fetch player characters directly from backend API (legacy fallback).
+  // Relative by default so the local single-origin proxy handles it.
+  syncFromServer: async (robloxId: string, apiBaseUrl = ''): Promise<boolean> => {
     try {
       const response = await fetch(`${apiBaseUrl}/api/player/${robloxId}/characters`);
       if (response.ok) {
@@ -1026,5 +1036,6 @@ export function useGameStore() {
     syncFromMongo: gameStore.syncFromMongo,
     updatePin: gameStore.updatePin,
     transferInventoryItem: gameStore.transferInventoryItem,
+    resetSession: gameStore.resetSession,
   };
 }

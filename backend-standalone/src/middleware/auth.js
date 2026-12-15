@@ -11,8 +11,82 @@ const ROBLOX_USERINFO_URL = 'https://apis.roblox.com/oauth/v1/userinfo';
 const TOKEN_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes cache
 const tokenCache = new Map(); // tokenHash -> { user, expiresAt }
 
+/**
+ * Long-lived desktop device tokens are issued after a device is bound to an
+ * account. They are random 256-bit secrets stored only as SHA-256 hashes, so a
+ * database leak does not expose working credentials.
+ */
+const DEVICE_TOKEN_PREFIX = 'nightos_dt_';
+const DEVICE_TOKEN_BYTES = 32;
+// Kept separate from the in-game `devices` collection, which stores phone
+// hardware records created by characters.js.
+const AUTH_DEVICE_COLLECTION = 'auth_devices';
+
 function hashToken(token) {
   return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+
+function newDeviceToken() {
+  return `${DEVICE_TOKEN_PREFIX}${crypto.randomBytes(DEVICE_TOKEN_BYTES).toString('hex')}`;
+}
+
+function isDeviceToken(token) {
+  return typeof token === 'string' && token.startsWith(DEVICE_TOKEN_PREFIX);
+}
+
+async function verifyDeviceToken(token) {
+  if (!isDeviceToken(token)) return null;
+
+  const db = getDb();
+  if (!db) return null;
+
+  try {
+    const record = await db.collection(AUTH_DEVICE_COLLECTION).findOne({
+      tokenHash: hashToken(token),
+      revoked: { $ne: true },
+    });
+
+    if (!record || !record.user || !record.user.robloxId) return null;
+    if (record.tokenExpiresAt && Date.parse(record.tokenExpiresAt) < Date.now()) return null;
+
+    return {
+      id: String(record.user.robloxId),
+      username: String(record.user.robloxUsername || 'NightOS User'),
+      displayName: String(
+        record.user.robloxDisplayName || record.user.robloxUsername || 'NightOS User'
+      ),
+      deviceHwid: record.hwid || null,
+    };
+  } catch (err) {
+    logger.warn('[Auth] Device token lookup failed:', { error: err.message });
+    return null;
+  }
+}
+
+/**
+ * Rotate and persist a device token for an already-authorized device record.
+ * `record` must originate from the `devices` collection.
+ */
+async function issueDeviceToken(db, hwid, user) {
+  const token = newDeviceToken();
+
+  await db.collection(AUTH_DEVICE_COLLECTION).updateOne(
+    { hwid: String(hwid) },
+    {
+      $set: {
+        hwid: String(hwid),
+        user,
+        tokenHash: hashToken(token),
+        tokenIssuedAt: new Date().toISOString(),
+        tokenExpiresAt: new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString(),
+        lastSeenAt: new Date().toISOString(),
+        revoked: false,
+      },
+    },
+    { upsert: true }
+  );
+
+  return token;
 }
 
 function cleanTokenCache() {
@@ -113,14 +187,45 @@ function extractBearerToken(req) {
   return match ? match[1].trim() : null;
 }
 
+const DEVICE_COOKIE = 'nightos_device';
+
+/**
+ * SSE connections cannot set an Authorization header, so the device token is
+ * also mirrored into an HttpOnly, same-site cookie by the auth routes.
+ */
+function extractCookieToken(req) {
+  const raw = req.headers.cookie;
+  if (!raw || typeof raw !== 'string') return null;
+
+  for (const part of raw.split(';')) {
+    const separator = part.indexOf('=');
+    if (separator === -1) continue;
+    const name = part.slice(0, separator).trim();
+    if (name !== DEVICE_COOKIE) continue;
+    try {
+      return decodeURIComponent(part.slice(separator + 1).trim());
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
+function extractSessionToken(req) {
+  return extractBearerToken(req) || extractCookieToken(req);
+}
+
 /**
  * Middleware: Optional authentication.
  * Resolves user if token provided, but does not block if missing.
  */
 async function optionalAuth(req, res, next) {
-  const token = extractBearerToken(req);
+  const token = extractSessionToken(req);
   if (token) {
-    const user = await verifyRobloxAccessToken(token);
+    const user = isDeviceToken(token)
+      ? await verifyDeviceToken(token)
+      : await verifyRobloxAccessToken(token);
     if (user) {
       req.robloxUser = user;
     }
@@ -152,31 +257,42 @@ async function optionalAuth(req, res, next) {
  * Middleware: Enforces valid Roblox Bearer token or authorized local desktop overlay session.
  */
 async function requireAuth(req, res, next) {
-  const token = extractBearerToken(req);
+  const token = extractSessionToken(req);
   const clientHeader = req.headers['x-nightos-client'];
   const isLocalOrigin = req.ip === '127.0.0.1' || req.ip === '::1' || req.ip === '::ffff:127.0.0.1';
 
   let user = null;
 
-  // 1. Check Bearer Token
+  // 1. Check Bearer Token (device token or Roblox OAuth access token)
   if (token) {
-    user = await verifyRobloxAccessToken(token);
+    user = isDeviceToken(token)
+      ? await verifyDeviceToken(token)
+      : await verifyRobloxAccessToken(token);
     if (!user) {
       return res.status(401).json({
         error: 'invalid_token',
-        message: 'Roblox OAuth token is invalid or expired.',
+        message: 'The provided session token is invalid or expired.',
       });
     }
-  } else if (isLocalOrigin || clientHeader === 'desktop') {
-    // 2. Allow authorized local desktop overlay requests
+  } else if (process.env.NODE_ENV !== 'production' && (isLocalOrigin || clientHeader === 'desktop')) {
+    // Development-only compatibility path for the local overlay. It is
+    // disabled in production: there, every request must present a device or
+    // Roblox OAuth token.
     const targetRobloxId = String(
-      req.params?.robloxId || req.body?.robloxId || req.query?.robloxId || '2823312235'
+      req.params?.robloxId || req.body?.robloxId || req.query?.robloxId || ''
     ).trim();
+
+    if (!targetRobloxId) {
+      return res.status(401).json({
+        error: 'unauthorized',
+        message: 'Authorization Bearer token is required.',
+      });
+    }
 
     user = {
       id: targetRobloxId,
-      username: req.body?.robloxUsername || 'EL10_gazy',
-      displayName: req.body?.robloxDisplayName || 'EL10_gazy',
+      username: req.body?.robloxUsername || 'Developer',
+      displayName: req.body?.robloxDisplayName || 'Developer',
     };
   } else {
     return res.status(401).json({
@@ -246,8 +362,15 @@ function requirePolice(req, res, next) {
 
 module.exports = {
   verifyRobloxAccessToken,
+  verifyDeviceToken,
+  issueDeviceToken,
+  isDeviceToken,
+  hashToken,
+  DEVICE_TOKEN_PREFIX,
+  AUTH_DEVICE_COLLECTION,
   isPoliceJob,
   extractBearerToken,
+  extractSessionToken,
   optionalAuth,
   requireAuth,
   requireCitizen,

@@ -7,8 +7,42 @@ const express = require('express');
 const { getDb } = require('../db');
 const logger = require('../logger');
 const { publicLimiter } = require('../middleware/rateLimiter');
+const {
+  issueDeviceToken,
+  hashToken,
+  isDeviceToken,
+  extractSessionToken,
+  AUTH_DEVICE_COLLECTION,
+} = require('../middleware/auth');
 
 const router = express.Router();
+
+const DEVICE_COOKIE = 'nightos_device';
+const DEVICE_COOKIE_MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000;
+
+function setDeviceCookie(res, token) {
+  if (!token) return;
+  res.cookie(DEVICE_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    // The desktop shell proxies the backend over loopback HTTP; the Rust
+    // proxy rewrites this attribute before the webview sees it.
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: DEVICE_COOKIE_MAX_AGE_MS,
+  });
+}
+
+/** Issue a fresh device token for a bound device record. */
+async function bindDeviceToken(db, hwid, user) {
+  if (!db || !hwid || !user) return null;
+  try {
+    return await issueDeviceToken(db, hwid, user);
+  } catch (err) {
+    logger.warn('[AuthRoute] Failed to issue device token:', { error: err.message });
+    return null;
+  }
+}
 
 /**
  * GET /api/auth/check-device
@@ -20,12 +54,15 @@ router.get('/api/auth/check-device', publicLimiter, async (req, res) => {
 
   try {
     if (db && hwid) {
-      const boundUser = await db.collection('devices').findOne({ hwid });
+      const boundUser = await db.collection(AUTH_DEVICE_COLLECTION).findOne({ hwid });
       if (boundUser) {
+        const token = await bindDeviceToken(db, hwid, boundUser.user);
+        setDeviceCookie(res, token);
         return res.json({
           verified: true,
           deviceHwid: hwid,
           user: boundUser.user,
+          token,
         });
       }
     }
@@ -35,6 +72,34 @@ router.get('/api/auth/check-device', publicLimiter, async (req, res) => {
 
   // In local development, if no HWID device found yet, return unverified so user can sign in
   res.json({ verified: false });
+});
+
+/**
+ * POST /api/auth/logout
+ * Revokes the current device binding. The next launch will require a fresh
+ * sign-in: check-device only auto-issues tokens for bound devices.
+ */
+router.post('/api/auth/logout', async (req, res) => {
+  const token = extractSessionToken(req);
+  const hwid = String(req.headers['x-hwid'] || '').trim();
+  const db = getDb();
+
+  if (db) {
+    const filter = [];
+    if (token && isDeviceToken(token)) filter.push({ tokenHash: hashToken(token) });
+    if (hwid) filter.push({ hwid });
+
+    if (filter.length > 0) {
+      try {
+        await db.collection(AUTH_DEVICE_COLLECTION).deleteMany({ $or: filter });
+      } catch (err) {
+        logger.warn('[AuthRoute] logout failed:', { error: err.message });
+      }
+    }
+  }
+
+  res.clearCookie(DEVICE_COOKIE, { path: '/' });
+  res.json({ success: true });
 });
 
 /**
@@ -64,11 +129,18 @@ router.get('/api/auth/discord/start', publicLimiter, (req, res) => {
 router.get('/api/auth/discord/callback', async (req, res) => {
   const { code } = req.query;
   const clientId = (process.env.DISCORD_CLIENT_ID || '1499182925873156267').trim();
-  const clientSecret = (process.env.DISCORD_CLIENT_SECRET || 'VFRhKVLyhusFoZYvjjyXcvuiwbg59vRD').trim();
+  // Never ship a Discord client secret inside the repository. Set it through
+  // the environment (DISCORD_CLIENT_SECRET) on the backend host.
+  const clientSecret = String(process.env.DISCORD_CLIENT_SECRET || '').trim();
   const redirectUri = (process.env.DISCORD_REDIRECT_URI || 'http://localhost:20025/api/auth/discord/callback').trim();
 
   if (!code) {
     return res.status(400).send('Missing authorization code from Discord');
+  }
+
+  if (!clientSecret) {
+    logger.error('[DiscordOAuth] DISCORD_CLIENT_SECRET is not configured');
+    return res.status(503).send('Discord OAuth is not configured on this server.');
   }
 
   try {
@@ -106,7 +178,7 @@ router.get('/api/auth/discord/callback', async (req, res) => {
     let linkedRoblox = null;
     const db = getDb();
     if (db) {
-      const boundDevice = await db.collection('devices').findOne({ 'user.discordId': userData.id });
+      const boundDevice = await db.collection(AUTH_DEVICE_COLLECTION).findOne({ 'user.discordId': userData.id });
       if (boundDevice?.user?.robloxId) {
         linkedRoblox = boundDevice.user;
       }
@@ -161,7 +233,13 @@ router.get('/api/auth/discord/callback', async (req, res) => {
  * Developer convenience login for local/offline testing
  */
 router.post('/api/auth/discord/dev-login', publicLimiter, async (req, res) => {
-  const { username = 'AlexGamer' } = req.body || {};
+  // Developer convenience endpoint. It must never exist on a production host:
+  // it would hand out an identity without any Discord/Roblox proof.
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(404).json({ error: 'not_found' });
+  }
+
+  const { username = 'AlexGamer', deviceHwid } = req.body || {};
   const cleanName = String(username).trim() || 'AlexGamer';
 
   const discordUser = {
@@ -177,19 +255,19 @@ router.post('/api/auth/discord/dev-login', publicLimiter, async (req, res) => {
   };
 
   const db = getDb();
+  let token = null;
   if (db) {
     try {
-      await db.collection('devices').updateOne(
-        { hwid: 'DEV-MACHINE-HWID' },
+      token = await bindDeviceToken(
+        db,
+        String(deviceHwid || req.headers['x-hwid'] || 'DEV-MACHINE-HWID'),
         {
-          $set: {
-            hwid: 'DEV-MACHINE-HWID',
-            user: { ...linkedRoblox, discordId: discordUser.id, discordUsername: cleanName },
-            updatedAt: new Date().toISOString(),
-          },
-        },
-        { upsert: true }
+          ...linkedRoblox,
+          discordId: discordUser.id,
+          discordUsername: cleanName,
+        }
       );
+      setDeviceCookie(res, token);
     } catch {}
   }
 
@@ -197,6 +275,7 @@ router.post('/api/auth/discord/dev-login', publicLimiter, async (req, res) => {
     success: true,
     discordUser,
     linkedRoblox,
+    token,
   });
 });
 
@@ -249,33 +328,22 @@ router.post('/api/auth/roblox-verify', publicLimiter, async (req, res) => {
       robloxThumbnail: thumbnail,
     };
 
-    // Bind to MongoDB device
+    // Bind to MongoDB device and issue a device token for subsequent API calls.
     const db = getDb();
+    let token = null;
     if (db && deviceHwid) {
-      try {
-        await db.collection('devices').updateOne(
-          { hwid: String(deviceHwid) },
-          {
-            $set: {
-              hwid: String(deviceHwid),
-              user: {
-                ...robloxUser,
-                discordId: discordUser?.id || null,
-                discordUsername: discordUser?.username || null,
-              },
-              lastLoginAt: new Date().toISOString(),
-            },
-          },
-          { upsert: true }
-        );
-      } catch (err) {
-        logger.warn('[AuthRoute] Failed to save device binding:', { error: err.message });
-      }
+      token = await bindDeviceToken(db, String(deviceHwid), {
+        ...robloxUser,
+        discordId: discordUser?.id || null,
+        discordUsername: discordUser?.username || null,
+      });
+      setDeviceCookie(res, token);
     }
 
     res.json({
       success: true,
       user: robloxUser,
+      token,
     });
   } catch (err) {
     logger.error('[AuthRoute] roblox-verify error:', { error: err.message });

@@ -23,6 +23,7 @@ import {
   Check,
   Languages,
   Monitor,
+  LogOut,
 } from 'lucide-react';
 import type { DisplayConfig } from '@/overlayApi';
 import {
@@ -49,9 +50,10 @@ interface NightSettingsProps {
   onClose: () => void;
   robloxSession?: { robloxId?: string; robloxUsername?: string };
   character?: CharacterData | null;
+  onLogout?: () => void;
 }
 
-export function NightSettings({ isOpen, onClose, robloxSession, character }: NightSettingsProps) {
+export function NightSettings({ isOpen, onClose, robloxSession, character, onLogout }: NightSettingsProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { keybinds, preferences } = useSettingsStore();
   const { t, language, setLanguage } = useTranslation();
@@ -681,18 +683,35 @@ export function NightSettings({ isOpen, onClose, robloxSession, character }: Nig
 
           {/* Footer */}
           <footer className="h-14 flex-shrink-0 bg-card border-t border-border px-6 flex items-center justify-between">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                sound.click();
-                settingsStore.resetKeybindsToDefaults();
-              }}
-              className="gap-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/30"
-            >
-              <RotateCcw className="size-3.5" />
-              <span>{t('settings.reset_defaults')}</span>
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  sound.click();
+                  settingsStore.resetKeybindsToDefaults();
+                }}
+                className="gap-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/30"
+              >
+                <RotateCcw className="size-3.5" />
+                <span>{t('settings.reset_defaults')}</span>
+              </Button>
+
+              {onLogout && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    sound.click();
+                    onLogout();
+                  }}
+                  className="gap-2 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                >
+                  <LogOut className="size-3.5" />
+                  <span>{language === 'ar' ? 'تسجيل الخروج' : 'Sign out'}</span>
+                </Button>
+              )}
+            </div>
 
             <Button
               size="sm"

@@ -1,7 +1,7 @@
-use std::sync::Arc;
-use tauri::{AppHandle, State, Emitter, Manager};
 use crate::overlay::displays::{get_displays, DisplayConfig};
 use crate::state::{AppState, GameSessionInfo, WidgetRect};
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Manager, State};
 
 #[tauri::command]
 pub fn set_widget_rects(
@@ -18,26 +18,58 @@ pub fn set_widget_rects(
     Ok(())
 }
 
+/// Toggles the native hit-test engine. This must never touch keyboard/mouse
+/// focus: leaving game mode should not steal focus from the game or the
+/// desktop, which was the old behaviour.
 #[tauri::command]
-pub fn set_game_mode(in_game: bool, app_handle: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+pub fn set_game_mode(
+    in_game: bool,
+    app_handle: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
     *state.is_in_game_mode.write() = in_game;
+
     if !in_game {
+        *state.is_ignoring_mouse.write() = false;
         if let Some(window) = app_handle.get_webview_window("main") {
             #[cfg(target_os = "windows")]
-            {
-                if let Ok(hwnd) = window.hwnd() {
-                    unsafe {
-                        use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, BringWindowToTop};
-                        let h = windows::Win32::Foundation::HWND(hwnd.0 as _);
-                        crate::overlay::clickthrough::set_click_through(hwnd.0 as isize, false);
-                        let _ = BringWindowToTop(h);
-                        let _ = SetForegroundWindow(h);
-                    }
-                }
+            if let Ok(hwnd) = window.hwnd() {
+                crate::overlay::clickthrough::set_click_through(hwnd.0 as isize, false);
             }
-            let _ = window.set_focus();
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = window.set_ignore_cursor_events(false);
+            }
         }
     }
+
+    Ok(())
+}
+
+/// Immediate native click-through toggle, independent of game mode.
+/// `set_game_mode` controls the cursor hit-test loop; this command is the
+/// low-level primitive used by the renderer's pointer handlers.
+#[tauri::command]
+pub fn set_ignore_mouse_events(
+    ignore: bool,
+    app_handle: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    *state.is_ignoring_mouse.write() = ignore;
+
+    if let Some(window) = app_handle.get_webview_window("main") {
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = window.hwnd() {
+            crate::overlay::clickthrough::set_click_through(hwnd.0 as isize, ignore);
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            window
+                .set_ignore_cursor_events(ignore)
+                .map_err(|err| err.to_string())?;
+        }
+    }
+
     Ok(())
 }
 
@@ -69,15 +101,7 @@ pub fn set_player_identity(
 
 #[tauri::command]
 pub fn get_device_hwid() -> String {
-    #[cfg(target_os = "windows")]
-    {
-        // Simple Windows machine GUID or hostname fallback
-        std::env::var("COMPUTERNAME").unwrap_or_else(|_| "NIGHTOS-WIN-HWID".to_string())
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        "NIGHTOS-DEV-HWID".to_string()
-    }
+    crate::device::hwid().to_string()
 }
 
 #[tauri::command]
@@ -92,7 +116,9 @@ pub fn focus_window(app_handle: AppHandle) {
         {
             if let Ok(hwnd) = window.hwnd() {
                 unsafe {
-                    use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, BringWindowToTop};
+                    use windows::Win32::UI::WindowsAndMessaging::{
+                        BringWindowToTop, SetForegroundWindow,
+                    };
                     let h = windows::Win32::Foundation::HWND(hwnd.0 as _);
                     crate::overlay::clickthrough::set_click_through(hwnd.0 as isize, false);
                     let _ = BringWindowToTop(h);
@@ -120,5 +146,3 @@ pub fn force_overlay(state: State<'_, Arc<AppState>>, app_handle: AppHandle) {
     let _ = app_handle.emit("game-session-update", session);
     let _ = app_handle.emit("night:force-overlay", ());
 }
-
-

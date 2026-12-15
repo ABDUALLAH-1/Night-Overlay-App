@@ -1,6 +1,6 @@
 # NightUI — ERLC Desktop Roleplay Overlay
 
-A high-performance, transparent **Windows Desktop Overlay Application** built for **Roblox Emergency Response: Liberty County (ERLC)**. Powered by **Electron 36**, **React 19**, **TypeScript**, **LiveKit Client**, **Web Audio API**, and **Tailwind CSS**.
+A high-performance, transparent **Windows Desktop Overlay Application** built for **Roblox Emergency Response: Liberty County (ERLC)**. Powered by **Tauri 2 (Rust)**, **React 19**, **TypeScript**, **LiveKit Client**, **Web Audio API**, and **Tailwind CSS**.
 
 > 💡 **Desktop Application vs. Web:**  
 > This project is a **Native Windows Desktop Application** (`.exe` / `.msix`), **NOT a website**. It runs as an always-on-top, frameless, transparent desktop window on top of Windows and Roblox, featuring precision OS cursor hit-testing and 100% native roleplay subsystems (zero iframes).

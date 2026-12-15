@@ -13,6 +13,7 @@ import { NightAuth } from '@/screens/NightAuth';
 import { NightCharacters } from '@/screens/NightCharacters';
 import { InGameScreen } from '@/screens/InGameScreen';
 import { authApi } from '@/lib/authApi';
+import { getDeviceToken } from '@/lib/apiClient';
 
 // HUD & Overlay Components
 import { NightHUD } from '@/components/hud/NightHUD';
@@ -91,6 +92,7 @@ export default function App() {
     isPolice,
     syncFromMongo,
     updatePin,
+    resetSession,
   } = useGameStore();
 
   const [robloxSession, setRobloxSession] = useState<{ robloxId?: string; robloxUsername?: string }>(() => {
@@ -101,7 +103,7 @@ export default function App() {
         if (parsed?.robloxId) return parsed;
       }
     } catch {}
-    return { robloxId: '2823312235', robloxUsername: 'AlexGamer11233su' };
+    return {};
   });
   const [isOverlayActive, setIsOverlayActive] = useState<boolean>(() => {
     return typeof window.electronAPI === 'undefined';
@@ -303,19 +305,8 @@ export default function App() {
   }, [syncFromMongo]);
 
   const handleLoadingReady = async () => {
-    // 1. Check local session storage first
-    const localSession = authApi.getStoredSession();
-    if (localSession?.verified && localSession.robloxUser?.robloxId) {
-      setRobloxSession({
-        robloxId: localSession.robloxUser.robloxId,
-        robloxUsername: localSession.robloxUser.robloxUsername,
-      });
-      syncFromMongo(localSession.robloxUser.robloxId);
-      setAppState('SELECT_CHARACTER');
-      return;
-    }
-
-    // 2. Query MongoDB for this device HWID
+    // 1. The backend is the source of truth: check-device rotates the device
+    //    token and refuses devices whose binding was revoked (logout).
     try {
       const res = await authApi.checkDevice();
       if (res.verified && res.user?.robloxId) {
@@ -343,6 +334,19 @@ export default function App() {
       }
     } catch {}
 
+    // 2. Vite web development has no proxy-injected HWID, so keep supporting a
+    //    cached session as long as it still has a device token.
+    const localSession = authApi.getStoredSession();
+    if (localSession?.verified && localSession.robloxUser?.robloxId && getDeviceToken()) {
+      setRobloxSession({
+        robloxId: localSession.robloxUser.robloxId,
+        robloxUsername: localSession.robloxUser.robloxUsername,
+      });
+      syncFromMongo(localSession.robloxUser.robloxId);
+      setAppState('SELECT_CHARACTER');
+      return;
+    }
+
     // 3. Unauthenticated device -> route to Sign In portal
     setAppState('SIGN_IN');
   };
@@ -359,6 +363,26 @@ export default function App() {
     });
     syncFromMongo(identity.robloxId);
     setAppState('SELECT_CHARACTER');
+  };
+
+  const handleLogout = async () => {
+    await authApi.logout();
+    resetSession();
+    setRobloxSession({});
+    setSettingsOpen(false);
+    setPauseMenuOpen(false);
+    setMapOpen(false);
+    setMapEditorOpen(false);
+    setMdtOpen(false);
+    setPoliceHubOpen(false);
+    setPhoneOpen(false);
+    setInventoryOpen(false);
+    setAtmOpen(false);
+    setRadioOpen(false);
+    setBadgeOpen(false);
+    setVehicleShopOpen(false);
+    setDevMenuOpen(false);
+    setAppState('SIGN_IN');
   };
 
   const { x, z, activeZone, activeZoneDetails, nearbyInteractive } = useCoordinates();
@@ -415,19 +439,19 @@ export default function App() {
     atmOpen;
 
   // Active zero-latency click-through engine: active ONLY during in-game mode when no interactive menu is open
-  useMouseClickThrough(!isInteractiveMode);
+  useMouseClickThrough(appState === 'IN_GAME' && !isInteractiveMode);
 
   // Inform Tauri Rust hit-test engine whether we are in active gameplay or interactive menu
   useEffect(() => {
     const api = window.electronAPI;
     if (api?.setInGameMode) {
-      api.setInGameMode(!isInteractiveMode);
+      api.setInGameMode(appState === 'IN_GAME' && !isInteractiveMode);
     }
     if (isInteractiveMode) {
       api?.focusWindow?.();
       window.focus();
     }
-  }, [isInteractiveMode]);
+  }, [isInteractiveMode, appState]);
 
   // ─── Coordinate Engine: Automatic Safe / Red Zone Detection ───
   useEffect(() => {
@@ -1214,6 +1238,9 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         robloxSession={robloxSession}
         character={character}
+        onLogout={() => {
+          void handleLogout();
+        }}
       />
 
       {/* Pre-game settings: identity, keybinds and voice must be reachable

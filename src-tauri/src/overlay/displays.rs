@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RectBounds {
     pub x: i32,
     pub y: i32,
@@ -10,6 +11,7 @@ pub struct RectBounds {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DisplayInfo {
     pub id: i64,
     pub name: String,
@@ -20,6 +22,7 @@ pub struct DisplayInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DisplayConfig {
     pub current_display_id: String,
     pub active_display_id: i64,
@@ -44,7 +47,10 @@ pub fn get_displays(app_handle: &AppHandle) -> DisplayConfig {
 
             displays.push(DisplayInfo {
                 id,
-                name: m.name().map(String::from).unwrap_or_else(|| format!("Display {}", i + 1)),
+                name: m
+                    .name()
+                    .map(String::from)
+                    .unwrap_or_else(|| format!("Display {}", i + 1)),
                 bounds: RectBounds {
                     x: pos.x,
                     y: pos.y,

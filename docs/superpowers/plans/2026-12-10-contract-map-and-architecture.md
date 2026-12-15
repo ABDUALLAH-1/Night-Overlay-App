@@ -131,8 +131,9 @@ Dev فقط:
 | Discord OAuth | `GET /api/auth/discord/callback` | ✅ | ❌ الباك بيعتمد `window.opener.postMessage` — في Tauri الـ opener = `null` |
 | — | `POST /api/auth/roblox-verify` (من `tauriApi.db.registerUser`) | ✅ | ⚠️ بيبعت `{robloxId, robloxUsername}` — يحتاج تحقق من العقد |
 
-**خطر أمني فوري:** `auth.js:67` فيه **Discord client secret مكتوب hardcoded** كـ fallback:
-`VFRhKVLyhusFoZYvjjyXcvuiwbg59vRD` — لازم يتشال ويتغير فوراً من Discord Developer Portal.
+**خطر أمني فوري:** `auth.js:67` كان فيه **Discord client secret مكتوب hardcoded** كـ fallback.
+تم إزالته من الكود في `feat/production-single-origin`، لكن السر القديم **اتكشف** ولازم يتغير فوراً من Discord Developer Portal
+(القيمة نفسها محذوفة من هذا المستند عمداً).
 
 #### Avatar Identity Lock
 
@@ -432,4 +433,31 @@ Dev فقط:
 | iframes | 5 |
 | Avatar contract mismatches | 13 |
 | Missing backend routes | 9+ |
+
+---
+
+## 11. حالة التنفيذ الفعلية (2026-12-11)
+
+### تم
+
+- Task 1.1 → 1.6 مكتملة (السيرفر، النافذة، الصلاحيات، SSE، الأصول، الاختبارات).
+- اختبار proxy حقيقي: `node scripts/proxy-smoke.mjs` — كل الحالات ناجحة.
+- اختبار حي للتطبيق المبني (`--headless-shell`) ضد الباك اند الحقيقي:
+  - health + static + SPA + phone iframe.
+  - `check-device` يصدر توكن جهاز عبر `x-hwid` المحقون.
+  - مسار characters محمي يقبل التوكن.
+  - MDT action + SSE يعملان بكوكي `HttpOnly` نفسه.
+- Phase 2 (جزئي): توكن جهاز بدل `x-nightos-client` المهدرج، تدوير توكن،
+  انتهاء 180 يوم، حماية MDT، تعطيل dev-login في الإنتاج، إزالة الجلسات الوهمية
+  من الفرونت، وإزالة MongoDB من كود Rust.
+- Phase 4 (جزئي): click-through/DPI، فصل focus، Place ID filter، reset watcher.
+
+### متبقٍ / محجوب
+
+- Task 1.0 (نشر الباك اند) — محجوب على استضافة + أسرار.
+- تدوير Discord client secret — إجراء يدوي من المالك.
+- Discord OAuth داخل Tauri (deep link أو كود لصق) — يحتاج redirect URI جديد.
+- التحقق من ملكية Roblox — يحتاج Roblox OAuth.
+- Phase 3 (عقود avatar/DB) — لم تبدأ.
+- release/installer — قيد البناء في بيئة GNU (انظر `docs/PRODUCTION-READINESS.md`).
 | Backend files with no auth | 4 (`avatar`, `police`, `mdt.action`, `mdt.events`) |

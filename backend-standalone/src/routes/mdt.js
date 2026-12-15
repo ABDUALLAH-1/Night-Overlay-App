@@ -66,7 +66,7 @@ router.get('/api/mdt/bolos', protectedLimiter, requireAuth, requireCitizen, requ
  * POST /api/mdt/action
  * Handles interactive queries & actions from the MDT terminal
  */
-router.post('/api/mdt/action', async (req, res) => {
+router.post('/api/mdt/action', protectedLimiter, requireAuth, async (req, res) => {
   const { event, data } = req.body || {};
   const db = getDb();
 
@@ -118,7 +118,7 @@ router.post('/api/mdt/action', async (req, res) => {
  * GET /api/mdt/events
  * Real-time Server-Sent Events (SSE) stream for police dispatch
  */
-router.get('/api/mdt/events', (req, res) => {
+router.get('/api/mdt/events', requireAuth, (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');

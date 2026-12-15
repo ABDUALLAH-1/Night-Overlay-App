@@ -15,8 +15,16 @@ fn to_base64(data: &[u8]) -> String {
 
     for chunk in data.chunks(3) {
         let b0 = chunk[0] as usize;
-        let b1 = if chunk.len() > 1 { chunk[1] as usize } else { 0 };
-        let b2 = if chunk.len() > 2 { chunk[2] as usize } else { 0 };
+        let b1 = if chunk.len() > 1 {
+            chunk[1] as usize
+        } else {
+            0
+        };
+        let b2 = if chunk.len() > 2 {
+            chunk[2] as usize
+        } else {
+            0
+        };
 
         let triple = (b0 << 16) | (b1 << 8) | b2;
 
@@ -70,17 +78,7 @@ pub fn capture_screen_base64() -> Result<String, String> {
 
         let old_obj = SelectObject(hdc_mem, HGDIOBJ(hbm.0));
 
-        let blt_res = BitBlt(
-            hdc_mem,
-            0,
-            0,
-            width,
-            height,
-            hdc_screen,
-            0,
-            0,
-            SRCCOPY,
-        );
+        let blt_res = BitBlt(hdc_mem, 0, 0, width, height, hdc_screen, 0, 0, SRCCOPY);
 
         if let Err(e) = blt_res {
             let _ = SelectObject(hdc_mem, old_obj);

@@ -1,3 +1,5 @@
+import { setDeviceToken } from './apiClient';
+
 export interface DiscordUser {
   id: string;
   username: string;
@@ -57,7 +59,18 @@ export const authApi = {
   clearSession(): void {
     try {
       localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem('night_roblox_session');
     } catch {}
+  },
+
+  async logout(): Promise<void> {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Local credentials are cleared even when the backend is unreachable.
+    }
+    setDeviceToken(null);
+    this.clearSession();
   },
 
   async checkDevice(): Promise<{ verified: boolean; deviceHwid?: string; user?: any }> {
@@ -65,6 +78,7 @@ export const authApi = {
       const res = await fetch('/api/auth/check-device');
       if (res.ok) {
         const data = await res.json();
+        if (data?.token) setDeviceToken(data.token);
         return data;
       }
     } catch {}
@@ -85,32 +99,23 @@ export const authApi = {
 
   async devDiscordLogin(username: string): Promise<{ success: boolean; discordUser: DiscordUser; linkedRoblox: RobloxIdentity | null }> {
     try {
+      const deviceHwid = await window.electronAPI?.auth?.getHwid?.();
       const res = await fetch('/api/auth/discord/dev-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username }),
+        body: JSON.stringify({ username, deviceHwid }),
       });
       if (res.ok) {
-        return await res.json();
+        const data = await res.json();
+        if (data?.token) setDeviceToken(data.token);
+        return data;
       }
     } catch {
-      // Backend standalone not running on 20025, use local dev session fallback
+      // Reported below as a hard failure: a fake local session would leave the
+      // user inside the app without an API token.
     }
 
-    const cleanName = username.trim() || 'AlexGamer';
-    return {
-      success: true,
-      discordUser: {
-        id: `disc_${Date.now()}`,
-        username: cleanName,
-        avatarUrl: 'https://cdn.discordapp.com/embed/avatars/0.png',
-      },
-      linkedRoblox: {
-        robloxId: '2823312235',
-        robloxUsername: cleanName,
-        robloxDisplayName: cleanName,
-      },
-    };
+    throw new Error('NightOS backend is unreachable. Check the server URL and try again.');
   },
 
   async verifyRoblox(
@@ -130,21 +135,16 @@ export const authApi = {
       });
       if (res.ok) {
         const data = await res.json();
-        if (data.success) return data;
+        if (data.success) {
+          if (data.token) setDeviceToken(data.token);
+          return data;
+        }
       }
     } catch {
-      // Backend offline fallback
+      // Reported below as a hard failure.
     }
 
-    const cleanRoblox = robloxUsername.trim() || 'AlexGamer';
-    return {
-      success: true,
-      user: {
-        robloxId: '2823312235',
-        robloxUsername: cleanRoblox,
-        robloxDisplayName: cleanRoblox,
-      },
-    };
+    throw new Error('Roblox verification failed. Check the backend connection.');
   },
 
   async fetchRobloxSkin(robloxId: string): Promise<{ success: boolean; snapshot?: any; thumbnail?: string }> {

@@ -1,7 +1,7 @@
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
-use parking_lot::RwLock;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WidgetRect {
@@ -41,7 +41,6 @@ pub struct AppState {
     pub session: Arc<RwLock<GameSessionInfo>>,
     pub is_in_game_mode: Arc<RwLock<bool>>,
     pub is_ignoring_mouse: Arc<RwLock<bool>>,
-    pub db: Arc<RwLock<Option<mongodb::Database>>>,
 }
 
 impl AppState {
@@ -51,7 +50,6 @@ impl AppState {
             session: Arc::new(RwLock::new(GameSessionInfo::default())),
             is_in_game_mode: Arc::new(RwLock::new(false)),
             is_ignoring_mouse: Arc::new(RwLock::new(false)),
-            db: Arc::new(RwLock::new(None)),
         }
     }
 }

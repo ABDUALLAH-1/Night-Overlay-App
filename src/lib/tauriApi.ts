@@ -73,7 +73,7 @@ export const tauriApi: NightOSOverlayAPI = {
   getVersion: async () => '1.0.0-tauri-v2',
 
   setIgnoreMouseEvents: (ignore: boolean) => {
-    invoke('set_game_mode', { inGame: ignore }).catch(() => {});
+    invoke('set_ignore_mouse_events', { ignore }).catch(() => {});
   },
 
   getGameSession: async (): Promise<GameSessionPayload> => {
@@ -196,8 +196,8 @@ export const tauriApi: NightOSOverlayAPI = {
     getStatus: async () => ({ connected: true, database: 'night_town_rp', error: null }),
     getCharacters: async (robloxId?: string) => {
       try {
-        const id = robloxId || '2823312235';
-        const res = await fetch(`/api/player/${id}/characters`, {
+        if (!robloxId) return [];
+        const res = await fetch(`/api/player/${robloxId}/characters`, {
           headers: { 'x-nightos-client': 'desktop' },
         });
         if (res.ok) {
@@ -211,8 +211,8 @@ export const tauriApi: NightOSOverlayAPI = {
     },
     createCharacter: async (charData: any, robloxId?: string) => {
       try {
-        const id = robloxId || '2823312235';
-        const res = await fetch(`/api/player/${id}/characters`, {
+        if (!robloxId) return null;
+        const res = await fetch(`/api/player/${robloxId}/characters`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
           body: JSON.stringify(charData),

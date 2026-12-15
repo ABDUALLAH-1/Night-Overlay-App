@@ -1,10 +1,14 @@
+use crate::state::AppState;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
-use crate::state::AppState;
 
 #[cfg(target_os = "windows")]
 use windows::Win32::Foundation::*;
+#[cfg(target_os = "windows")]
+use windows::Win32::Graphics::Gdi::ClientToScreen;
+#[cfg(target_os = "windows")]
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 #[cfg(target_os = "windows")]
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -72,13 +76,20 @@ pub fn start_hit_test_engine(app_handle: AppHandle, state: Arc<AppState>) {
                         continue;
                     }
 
-                    let mut win_rect = RECT::default();
-                    if GetWindowRect(HWND(hwnd as _), &mut win_rect).is_err() {
+                    // Widget rects come from `getBoundingClientRect()`, i.e. CSS
+                    // pixels. Convert the screen cursor into the window's client
+                    // space and divide by the DPI scale so hit-testing stays
+                    // correct at 125%/150%/200% scaling.
+                    let mut client_origin = POINT::default();
+                    if !ClientToScreen(HWND(hwnd as _), &mut client_origin).as_bool() {
                         continue;
                     }
 
-                    let local_x = (point.x - win_rect.left) as f64;
-                    let local_y = (point.y - win_rect.top) as f64;
+                    let dpi = GetDpiForWindow(HWND(hwnd as _));
+                    let scale = if dpi == 0 { 1.0 } else { dpi as f64 / 96.0 };
+
+                    let local_x = (point.x - client_origin.x) as f64 / scale;
+                    let local_y = (point.y - client_origin.y) as f64 / scale;
 
                     let rects = state.active_rects.read();
                     let mut is_over_widget = false;
