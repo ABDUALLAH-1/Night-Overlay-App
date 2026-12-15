@@ -6,4 +6,4 @@ export {
   deleteAvatarBaseline,
   logAvatarAudit,
   getAvatarAudits,
-} from '../../backend-standalone/src/services/avatar/store.js';
+} from '../../../backend-standalone/src/services/avatar/store.js';

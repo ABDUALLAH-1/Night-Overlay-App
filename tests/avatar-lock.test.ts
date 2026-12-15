@@ -2,7 +2,7 @@
  * Avatar identity lock self-tests.
  *
  * Run with `npm run test:avatar`. The runner bundles this file with esbuild so
- * the tests exercise the exact same modules the Electron main process uses
+ * the tests exercise the exact same modules the backend (backend-standalone) uses
  * without adding a test framework or a TypeScript loader.
  */
 
@@ -25,12 +25,12 @@ import {
   normalizeRobloxAvatar,
   sanitizeDraft,
   verifyAvatarDraft,
-} from '../electron/avatar/normalize';
-import { buildVerificationResult } from '../electron/avatar/verify';
+} from './helpers/avatar/normalize';
+import { buildVerificationResult } from './helpers/avatar/verify';
 import {
   AvatarStoreError,
   sanitizeDraftForUser,
-} from '../electron/avatar/store';
+} from './helpers/avatar/store';
 
 let passed = 0;
 const failures: Array<{ name: string; error: unknown }> = [];
