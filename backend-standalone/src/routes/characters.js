@@ -8,6 +8,7 @@ const { getDb } = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const { protectedLimiter } = require('../middleware/rateLimiter');
 const logger = require('../logger');
+const { purchaseVehicle } = require('../services/vehiclePurchase');
 
 const router = express.Router();
 
@@ -439,6 +440,30 @@ router.post('/api/player/character/:citizenId/money', protectedLimiter, requireA
     await db.collection('characters').updateOne({ citizenId }, { $set: setObj });
     res.json({ success: true, cash, bank });
   } catch (err) {
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+/**
+ * POST /api/player/character/:citizenId/vehicle/purchase
+ * Protected: price comes from the backend catalogue; funds are checked and
+ * deducted server-side for a character owned by the caller.
+ */
+router.post('/api/player/character/:citizenId/vehicle/purchase', protectedLimiter, requireAuth, async (req, res) => {
+  const db = getDb();
+  if (!db) return res.status(503).json({ error: 'database_unavailable' });
+
+  const citizenId = String(req.params.citizenId).trim();
+  const { model, paymentType } = req.body || {};
+
+  try {
+    const result = await purchaseVehicle(db, { citizenId, robloxId: req.robloxUser.id, model, paymentType });
+    if (result.status === 200) {
+      logger.info(`[Characters] #${citizenId} bought ${model} [${result.body.vehicle.plate}]`, {}, req.id);
+    }
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    logger.error('[Characters] Vehicle purchase failed:', { error: err.message }, req.id);
     res.status(500).json({ error: 'internal_error' });
   }
 });

@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "test": "node test/server.test.js && node test/erlcEngines.test.js"
+    "test": "node test/server.test.js && node test/erlcEngines.test.js && node test/vehiclePurchase.test.js"
   },
   "dependencies": {
     "axios": "^1.20.0",

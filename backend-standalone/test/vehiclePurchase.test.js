@@ -1,0 +1,112 @@
+// ============================================================
+// Night Town API - Vehicle Purchase Unit Tests
+// Verifies catalogue pricing, ownership and balance checks with a mock DB
+// ============================================================
+
+const assert = require('node:assert');
+const { findCatalogueVehicle, purchaseVehicle } = require('../src/services/vehiclePurchase');
+
+function createMockDb({ characters = [], failVehicleInsert = false } = {}) {
+  const store = { characters: characters.map((c) => ({ ...c })), vehicles: [] };
+  const matches = (doc, filter) =>
+    Object.entries(filter).every(([key, cond]) =>
+      cond && typeof cond === 'object' && '$gte' in cond ? doc[key] >= cond.$gte : doc[key] === cond
+    );
+  const applyInc = (doc, inc) => {
+    for (const [key, amount] of Object.entries(inc)) doc[key] += amount;
+  };
+
+  const collections = {
+    characters: {
+      findOne: async (filter) => store.characters.find((d) => matches(d, filter)) || null,
+      findOneAndUpdate: async (filter, update) => {
+        const doc = store.characters.find((d) => matches(d, filter));
+        if (!doc) return null;
+        applyInc(doc, update.$inc);
+        Object.assign(doc, update.$set);
+        return { ...doc };
+      },
+      updateOne: async (filter, update) => {
+        const doc = store.characters.find((d) => matches(d, filter));
+        if (doc) applyInc(doc, update.$inc);
+      },
+    },
+    vehicles: {
+      insertOne: async (doc) => {
+        if (failVehicleInsert) throw new Error('write failed');
+        store.vehicles.push(doc);
+      },
+    },
+  };
+
+  return { store, collection: (name) => collections[name] };
+}
+
+const OWNER = { citizenId: '101', robloxId: 'r1', cash: 1000, bank: 20000 };
+
+async function runTests() {
+  console.log('--- Running Vehicle Purchase Unit Tests ---');
+
+  // Test 1: Catalogue lookup ignores unknown models and prototype keys
+  {
+    assert.strictEqual(findCatalogueVehicle('asea').price, 2000);
+    assert.strictEqual(findCatalogueVehicle('constructor'), null);
+    assert.strictEqual(findCatalogueVehicle(42), null);
+    console.log('✓ Catalogue lookup passed');
+  }
+
+  // Test 2: Successful bank purchase deducts the catalogue price, not a client value
+  {
+    const db = createMockDb({ characters: [OWNER] });
+    const result = await purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'asea', paymentType: 'bank', price: 1 });
+    assert.strictEqual(result.status, 200);
+    assert.strictEqual(result.body.bank, 18000);
+    assert.strictEqual(result.body.cash, 1000);
+    assert.strictEqual(result.body.vehicle.price, 2000);
+    assert.match(result.body.vehicle.plate, /^\d{2}[A-Z]{3}\d{3}$/);
+    assert.strictEqual(db.store.vehicles.length, 1);
+    assert.strictEqual(db.store.vehicles[0].ownerCitizenId, '101');
+    console.log('✓ Bank purchase passed');
+  }
+
+  // Test 3: Insufficient funds leaves balance and garage untouched
+  {
+    const db = createMockDb({ characters: [OWNER] });
+    const result = await purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'asea', paymentType: 'cash' });
+    assert.strictEqual(result.status, 400);
+    assert.strictEqual(result.body.error, 'insufficient_funds');
+    assert.strictEqual(db.store.characters[0].cash, 1000);
+    assert.strictEqual(db.store.vehicles.length, 0);
+    console.log('✓ Insufficient funds passed');
+  }
+
+  // Test 4: Another account's character, unknown model and bad payment type are rejected
+  {
+    const db = createMockDb({ characters: [OWNER] });
+    const foreign = await purchaseVehicle(db, { citizenId: '101', robloxId: 'r2', model: 'asea', paymentType: 'bank' });
+    assert.strictEqual(foreign.status, 403);
+    const unknown = await purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'tank', paymentType: 'bank' });
+    assert.strictEqual(unknown.body.error, 'unknown_vehicle');
+    const payment = await purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'asea', paymentType: 'crypto' });
+    assert.strictEqual(payment.body.error, 'invalid_payment_type');
+    assert.strictEqual(db.store.characters[0].bank, 20000);
+    console.log('✓ Rejections passed');
+  }
+
+  // Test 5: Failed vehicle save refunds the deduction
+  {
+    const db = createMockDb({ characters: [OWNER], failVehicleInsert: true });
+    await assert.rejects(
+      purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'asea', paymentType: 'bank' })
+    );
+    assert.strictEqual(db.store.characters[0].bank, 20000);
+    console.log('✓ Refund on failed save passed');
+  }
+
+  console.log('\nAll 5 vehicle purchase unit tests passed successfully!\n');
+}
+
+runTests().catch((err) => {
+  console.error('Test execution failed:', err);
+  process.exit(1);
+});

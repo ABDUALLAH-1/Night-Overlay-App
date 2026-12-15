@@ -1,0 +1,338 @@
+{
+  "asea": {
+    "label": "Asea Sedan",
+    "price": 2000,
+    "category": "sedan",
+    "available": true
+  },
+  "asterope": {
+    "label": "Asterope",
+    "price": 14000,
+    "category": "sedan",
+    "available": true
+  },
+  "cog55": {
+    "label": "Cognoscenti 55",
+    "price": 15000,
+    "category": "sedan",
+    "available": true
+  },
+  "cog552": {
+    "label": "Cognoscenti 55 Armored",
+    "price": 21000,
+    "category": "sedan",
+    "available": true
+  },
+  "cognoscenti": {
+    "label": "Cognoscenti",
+    "price": 23000,
+    "category": "sedan",
+    "available": true
+  },
+  "emperor": {
+    "label": "Albany Emperor",
+    "price": 25000,
+    "category": "sedan",
+    "available": true
+  },
+  "fugitive": {
+    "label": "Cheval Fugitive",
+    "price": 28000,
+    "category": "sedan",
+    "available": true
+  },
+  "glendale": {
+    "label": "Benefactor Glendale",
+    "price": 30000,
+    "category": "sedan",
+    "available": true
+  },
+  "ingot": {
+    "label": "Vulcar Ingot",
+    "price": 40000,
+    "category": "sedan",
+    "available": true
+  },
+  "boxville": {
+    "label": "Brute Boxville",
+    "price": 12000,
+    "category": "truck",
+    "available": true
+  },
+  "burrito3": {
+    "label": "Declasse Burrito",
+    "price": 15000,
+    "category": "truck",
+    "available": true
+  },
+  "minivan": {
+    "label": "Minivan",
+    "price": 18000,
+    "category": "truck",
+    "available": true
+  },
+  "rumpo": {
+    "label": "Rumpo",
+    "price": 21000,
+    "category": "truck",
+    "available": true
+  },
+  "pony": {
+    "label": "Pony",
+    "price": 25000,
+    "category": "truck",
+    "available": true
+  },
+  "akuma": {
+    "label": "Dinka Akuma",
+    "price": 17500,
+    "category": "motorcyle",
+    "available": true
+  },
+  "bati": {
+    "label": "Pegassi Bati 801",
+    "price": 10000,
+    "category": "motorcyle",
+    "available": true
+  },
+  "chimera": {
+    "label": "Western Chimera",
+    "price": 10000,
+    "category": "motorcyle",
+    "available": true
+  },
+  "carbonrs": {
+    "label": "Nagasaki Carbon RS",
+    "price": 10000,
+    "category": "motorcyle",
+    "available": true
+  },
+  "enduro": {
+    "label": "Enduro",
+    "price": 15000,
+    "category": "motorcyle",
+    "available": true
+  },
+  "fcr": {
+    "label": "Fcr",
+    "price": 15000,
+    "category": "motorcyle",
+    "available": true
+  },
+  "lectro": {
+    "label": "Lectro",
+    "price": 25000,
+    "category": "motorcyle",
+    "available": true
+  },
+  "nightblade": {
+    "label": "Nightblade",
+    "price": 35000,
+    "category": "motorcyle",
+    "available": true
+  },
+  "sanctus": {
+    "label": "Sanctus",
+    "price": 50000,
+    "category": "motorcyle",
+    "available": true
+  },
+  "bmx": {
+    "label": "BMX Bike",
+    "price": 1000,
+    "category": "bike",
+    "available": true
+  },
+  "cruiser": {
+    "label": "Beach Cruiser",
+    "price": 3000,
+    "category": "bike",
+    "available": true
+  },
+  "fixter": {
+    "label": "Fixter Bicycle",
+    "price": 3000,
+    "category": "bike",
+    "available": true
+  },
+  "scorcher": {
+    "label": "Scorcher Mountain Bike",
+    "price": 4000,
+    "category": "bike",
+    "available": true
+  },
+  "tribike": {
+    "label": "Whippet Race Bike",
+    "price": 5000,
+    "category": "bike",
+    "available": true
+  },
+  "tribike2": {
+    "label": "Tribike2",
+    "price": 5000,
+    "category": "bike",
+    "available": true
+  },
+  "tribike3": {
+    "label": "Tribike3",
+    "price": 5000,
+    "category": "bike",
+    "available": true
+  },
+  "duster": {
+    "label": "Western Duster",
+    "price": 95000,
+    "category": "plane",
+    "available": true
+  },
+  "luxor": {
+    "label": "Buckingham Luxor",
+    "price": 85000,
+    "category": "plane",
+    "available": true
+  },
+  "shamal": {
+    "label": "Shamal",
+    "price": 75000,
+    "category": "plane",
+    "available": true
+  },
+  "vestra": {
+    "label": "Vestra",
+    "price": 55000,
+    "category": "plane",
+    "available": true
+  },
+  "buzzard": {
+    "label": "Buzzard",
+    "price": 35000,
+    "category": "helicopter",
+    "available": true
+  },
+  "maverick": {
+    "label": "Buckingham Maverick",
+    "price": 25000,
+    "category": "helicopter",
+    "available": true
+  },
+  "havok": {
+    "label": "Nagasaki Havok",
+    "price": 15000,
+    "category": "helicopter",
+    "available": true
+  },
+  "dinghy": {
+    "label": "Nagasaki Dinghy",
+    "price": 35000,
+    "category": "boat",
+    "available": true
+  },
+  "seashark": {
+    "label": "Speedophile Seashark",
+    "price": 25000,
+    "category": "boat",
+    "available": true
+  },
+  "squalo": {
+    "label": "Shitzu Squalo",
+    "price": 15000,
+    "category": "boat",
+    "available": true
+  },
+  "banshee": {
+    "label": "Banshee",
+    "price": 35000,
+    "category": "sport",
+    "available": true
+  },
+  "bestiagts": {
+    "label": "Bestiagts",
+    "price": 45000,
+    "category": "sport",
+    "available": true
+  },
+  "buffalo": {
+    "label": "Buffalo",
+    "price": 47000,
+    "category": "sport",
+    "available": true
+  },
+  "comet2": {
+    "label": "Comet2",
+    "price": 52000,
+    "category": "sport",
+    "available": true
+  },
+  "coquette": {
+    "label": "Coquette",
+    "price": 55000,
+    "category": "sport",
+    "available": true
+  },
+  "deveste": {
+    "label": "Principe Deveste Eight",
+    "price": 70000,
+    "category": "sport",
+    "available": true
+  },
+  "elegy": {
+    "label": "Elegy",
+    "price": 52000,
+    "category": "sport",
+    "available": true
+  },
+  "flashgt": {
+    "label": "Flashgt",
+    "price": 65000,
+    "category": "sport",
+    "available": true
+  },
+  "baller": {
+    "label": "Gallivanter Baller",
+    "price": 35000,
+    "category": "suv",
+    "available": true
+  },
+  "contender": {
+    "label": "Contender",
+    "price": 45000,
+    "category": "suv",
+    "available": true
+  },
+  "dubsta": {
+    "label": "Benefactor Dubsta",
+    "price": 47000,
+    "category": "suv",
+    "available": true
+  },
+  "fq2": {
+    "label": "Fathom FQ 2",
+    "price": 52000,
+    "category": "suv",
+    "available": true
+  },
+  "granger": {
+    "label": "Declasse Granger",
+    "price": 55000,
+    "category": "suv",
+    "available": true
+  },
+  "landstalker": {
+    "label": "Dundreary Landstalker",
+    "price": 70000,
+    "category": "suv",
+    "available": true
+  },
+  "patriot": {
+    "label": "Mammoth Patriot",
+    "price": 52000,
+    "category": "suv",
+    "available": true
+  },
+  "toros": {
+    "label": "Pegassi Toros",
+    "price": 65000,
+    "category": "suv",
+    "available": true
+  }
+}
