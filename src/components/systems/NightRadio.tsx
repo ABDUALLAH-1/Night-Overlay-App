@@ -17,7 +17,9 @@ interface NightRadioProps {
 export function NightRadio({ isOpen, onClose, pttActive = false }: NightRadioProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const dragLayerRef = useRef<HTMLDivElement>(null);
   const dragState = useRef<{ startX: number; startY: number; posX: number; posY: number } | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   const [position, setPosition] = useState(() => ({
     x: Math.max(20, (typeof window !== 'undefined' ? window.innerWidth : 1920) - 430),
@@ -25,6 +27,10 @@ export function NightRadio({ isOpen, onClose, pttActive = false }: NightRadioPro
   }));
 
   useRegisterWidgetRect('radio', isOpen, containerRef, `${position.x}-${position.y}`);
+  // The radio rect only moves on mouse-up, so a fast drag would leave it and fall
+  // through to the game; a full-viewport layer keeps the mouse (and the iframe
+  // from swallowing mousemove/mouseup) until the drag ends.
+  useRegisterWidgetRect('radio-drag', isOpen && isDragging, dragLayerRef);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -62,6 +68,7 @@ export function NightRadio({ isOpen, onClose, pttActive = false }: NightRadioPro
       posX: position.x,
       posY: position.y,
     };
+    setIsDragging(true);
 
     const handleMouseMove = (ev: MouseEvent) => {
       if (!dragState.current || !containerRef.current) return;
@@ -83,6 +90,7 @@ export function NightRadio({ isOpen, onClose, pttActive = false }: NightRadioPro
         });
       }
       dragState.current = null;
+      setIsDragging(false);
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
@@ -92,50 +100,55 @@ export function NightRadio({ isOpen, onClose, pttActive = false }: NightRadioPro
   };
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          ref={containerRef}
-          initial={{ opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.9 }}
-          transition={{ type: 'spring', damping: 24, stiffness: 300 }}
-          className="fixed z-[6500] pointer-events-auto select-none"
-          data-interactive="true"
-          style={{
-            left: `${position.x}px`,
-            top: `${position.y}px`,
-            width: '360px',
-            height: '480px',
-            background: 'transparent',
-            backgroundColor: 'transparent',
-          }}
-        >
-          {/* Drag handle (top of the radio) */}
-          <div
-            onMouseDown={handleMouseDown}
-            className="absolute top-0 left-0 right-0 h-12 cursor-grab active:cursor-grabbing z-10"
-            style={{ background: 'transparent' }}
-            title="Drag NightRadio"
-          />
-
-          {/* Radio iframe — transparent background, content provides its own frame */}
-          <iframe
-            ref={iframeRef}
-            src="./radio/index.html"
-            className="w-full h-full border-none"
-            title="NightRadio • NightOS"
-            allowTransparency={true}
-            style={{ background: 'transparent', backgroundColor: 'transparent' }}
-            onLoad={() => {
-              iframeRef.current?.contentWindow?.postMessage(
-                { type: 'radio:ptt', active: pttActive },
-                '*'
-              );
-            }}
-          />
-        </motion.div>
+    <>
+      {isOpen && isDragging && (
+        <div ref={dragLayerRef} className="fixed inset-0 z-[6501] pointer-events-auto cursor-grabbing" />
       )}
-    </AnimatePresence>
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            ref={containerRef}
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.9 }}
+            transition={{ type: 'spring', damping: 24, stiffness: 300 }}
+            className="fixed z-[6500] pointer-events-auto select-none"
+            data-interactive="true"
+            style={{
+              left: `${position.x}px`,
+              top: `${position.y}px`,
+              width: '360px',
+              height: '480px',
+              background: 'transparent',
+              backgroundColor: 'transparent',
+            }}
+          >
+            {/* Drag handle (top of the radio) */}
+            <div
+              onMouseDown={handleMouseDown}
+              className="absolute top-0 left-0 right-0 h-12 cursor-grab active:cursor-grabbing z-10"
+              style={{ background: 'transparent' }}
+              title="Drag NightRadio"
+            />
+
+            {/* Radio iframe — transparent background, content provides its own frame */}
+            <iframe
+              ref={iframeRef}
+              src="./radio/index.html"
+              className="w-full h-full border-none"
+              title="NightRadio • NightOS"
+              allowTransparency={true}
+              style={{ background: 'transparent', backgroundColor: 'transparent' }}
+              onLoad={() => {
+                iframeRef.current?.contentWindow?.postMessage(
+                  { type: 'radio:ptt', active: pttActive },
+                  '*'
+                );
+              }}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
   );
 }
