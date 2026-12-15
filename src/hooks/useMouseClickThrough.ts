@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { isTauriEnvironment } from '@/lib/tauriApi';
 
 /**
  * useMouseClickThrough Hook
@@ -9,11 +10,15 @@ import { useEffect, useRef } from 'react';
  * - Inside any interactive widget/button/input/frame: sets setIgnoreMouseEvents(false)
  * - In empty transparent overlay space: sets setIgnoreMouseEvents(true, { forward: true })
  * - Direct clicks to the underlying game (Roblox) are never dropped or blocked.
+ *
+ * Inert under Tauri: the Rust hit-test loop owns click-through there, and a
+ * second owner toggling the same window flag makes the two fight.
  */
 export function useMouseClickThrough(isInGame: boolean) {
   const isIgnoringRef = useRef(false);
 
   useEffect(() => {
+    if (isTauriEnvironment) return;
     const api = window.electronAPI;
     if (!api?.setIgnoreMouseEvents) return;
 

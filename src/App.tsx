@@ -438,7 +438,7 @@ export default function App() {
     devMenuOpen ||
     atmOpen;
 
-  // Active zero-latency click-through engine: active ONLY during in-game mode when no interactive menu is open
+  // Web-preview click-through: active ONLY during in-game mode when no interactive menu is open (inert under Tauri)
   useMouseClickThrough(appState === 'IN_GAME' && !isInteractiveMode);
 
   // Inform Tauri Rust hit-test engine whether we are in active gameplay or interactive menu
