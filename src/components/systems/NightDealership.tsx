@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { soundManager } from '@/lib/soundManager';
+import { useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
 import type { CharacterData } from '@/types';
 
 interface NightDealershipProps {
@@ -26,13 +27,12 @@ export function NightDealership({
 
   useRegisterWidgetRect('vehicleshop', isOpen, containerRef);
 
-  useEffect(() => {
-    const handleMessage = (e: MessageEvent) => {
-      if (!e.data || typeof e.data !== 'object') return;
-      if (e.data.action === 'close') {
+  const handleMessage = useCallback(
+    (data: FrameMessage) => {
+      if (data.action === 'close') {
         onClose();
-      } else if (e.data.action === 'buy') {
-        const { type, vehicle, price } = e.data;
+      } else if (data.action === 'buy') {
+        const { type, vehicle, price } = data;
         if (character) {
           const balance = type === 'cash' ? character.cash : character.bank;
           if (balance < price) {
@@ -42,15 +42,15 @@ export function NightDealership({
         }
         soundManager.play('./atm/assets/sounds/money.ogg');
         toast.success(`Vehicle ${vehicle.toUpperCase()} purchased successfully! Delivered to garage.`);
-        onBuy?.(e.data);
-      } else if (e.data.action === 'testDrive') {
-        toast.info(`Test Drive preview initiated for ${e.data.vehicle?.toUpperCase() || 'vehicle'}`);
+        onBuy?.({ type, vehicle, price });
+      } else if (data.action === 'testDrive') {
+        toast.info(`Test Drive preview initiated for ${data.vehicle?.toUpperCase() || 'vehicle'}`);
       }
-    };
+    },
+    [onClose, onBuy, character]
+  );
 
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [onClose, onBuy, character]);
+  useFrameMessages(iframeRef, isOpen, handleMessage);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {

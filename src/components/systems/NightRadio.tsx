@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
+import { postToFrame } from '@/lib/frameBridge';
 
 interface NightRadioProps {
   isOpen: boolean;
@@ -53,10 +54,7 @@ export function NightRadio({ isOpen, onClose, pttActive = false }: NightRadioPro
   // state because the iframe may finish loading after the key was pressed.
   useEffect(() => {
     if (!isOpen) return;
-    iframeRef.current?.contentWindow?.postMessage(
-      { type: 'radio:ptt', active: pttActive },
-      '*'
-    );
+    postToFrame(iframeRef.current, { type: 'radio:ptt', active: pttActive });
   }, [isOpen, pttActive]);
 
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -140,10 +138,7 @@ export function NightRadio({ isOpen, onClose, pttActive = false }: NightRadioPro
               allowTransparency={true}
               style={{ background: 'transparent', backgroundColor: 'transparent' }}
               onLoad={() => {
-                iframeRef.current?.contentWindow?.postMessage(
-                  { type: 'radio:ptt', active: pttActive },
-                  '*'
-                );
+                postToFrame(iframeRef.current, { type: 'radio:ptt', active: pttActive });
               }}
             />
           </motion.div>

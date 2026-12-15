@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
+import { useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
 import { Button } from '@/components/ui/button';
 
 interface NightMDTProps {
@@ -23,6 +24,7 @@ interface NightMDTProps {
  */
 export function NightMDT({ isOpen, onClose, onIssueFine }: NightMDTProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
 
   useRegisterWidgetRect('mdt-window', isOpen, containerRef);
 
@@ -50,12 +52,8 @@ export function NightMDT({ isOpen, onClose, onIssueFine }: NightMDTProps) {
   // The terminal is same-origin and may ask its parent to close it. Accept the
   // FiveM-style `closeUI` message plus a namespaced variant; unknown payloads
   // are ignored so the SSE/UI messages keep working.
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const onMessage = (event: MessageEvent) => {
-      const data = event.data;
-      if (!data || typeof data !== 'object') return;
+  const onMessage = useCallback(
+    (data: FrameMessage) => {
       if (data.action === 'closeUI' || data.type === 'closeUI' || data.action === 'mdt:close') {
         onClose();
         return;
@@ -81,11 +79,11 @@ export function NightMDT({ isOpen, onClose, onIssueFine }: NightMDTProps) {
           });
         }
       }
-    };
+    },
+    [onClose, onIssueFine]
+  );
 
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [isOpen, onClose, onIssueFine]);
+  useFrameMessages(iframeRef, isOpen, onMessage);
 
   if (!isOpen) return null;
 
@@ -120,6 +118,7 @@ export function NightMDT({ isOpen, onClose, onIssueFine }: NightMDTProps) {
           {/* Iframe directly loading NightMDT without any portal wrapper */}
           <div className="relative w-full h-full bg-[#080a0e] overflow-hidden">
             <iframe
+              ref={iframeRef}
               src="./mdt/index.html#/mdt"
               className="w-full h-full border-none"
               title="NightMDT • NightOS"

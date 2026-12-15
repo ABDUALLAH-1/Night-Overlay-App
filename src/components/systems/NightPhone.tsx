@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { soundManager } from '@/lib/soundManager';
+import { postToFrame, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
 import type { CharacterData, OwnedVehicle } from '@/types';
 
 interface NightPhoneProps {
@@ -163,19 +164,15 @@ export function NightPhone({
   useRegisterWidgetRect('phone', isOpen, containerRef);
 
   const sendOpenData = useCallback(() => {
-    if (!iframeRef.current?.contentWindow) return;
-    iframeRef.current.contentWindow.postMessage(
-      {
-        type: 'OPEN_PHONE',
-        action: 'open',
-        character,
-        contacts: DEFAULT_CONTACTS,
-        apps: DEFAULT_PHONE_APPS,
-        banking: getBankingOverview(character),
-        garage: getGarageOverview(character.vehicles || []),
-      },
-      '*'
-    );
+    postToFrame(iframeRef.current, {
+      type: 'OPEN_PHONE',
+      action: 'open',
+      character,
+      contacts: DEFAULT_CONTACTS,
+      apps: DEFAULT_PHONE_APPS,
+      banking: getBankingOverview(character),
+      garage: getGarageOverview(character.vehicles || []),
+    });
   }, [character]);
 
   useEffect(() => {
@@ -209,10 +206,10 @@ export function NightPhone({
   }, [isOpen, onClose]);
 
   // Handle postMessage events from the Sky Phone Vue app
-  useEffect(() => {
-    const handleMessage = (e: MessageEvent) => {
-      if (!e.data || typeof e.data !== 'object') return;
-      const data = e.data;
+  const handleMessage = useCallback(
+    (data: FrameMessage) => {
+      const respond = (id: unknown, response: Record<string, unknown>) =>
+        postToFrame(iframeRef.current, { type: 'NUI_RESPONSE', id, response });
 
       // Close actions
       if (
@@ -228,28 +225,13 @@ export function NightPhone({
       // Banking
       if (data.action === 'banking:transfer' || data.type === 'banking:transfer') {
         const res = onTransaction?.('transfer', data.amount || 0, data.target || '');
-        if (data.id && iframeRef.current?.contentWindow) {
-          iframeRef.current.contentWindow.postMessage(
-            { type: 'NUI_RESPONSE', id: data.id, response: { success: res?.success ?? true } },
-            '*'
-          );
-        }
+        if (data.id) respond(data.id, { success: res?.success ?? true });
       } else if (data.action === 'banking:withdraw' || data.type === 'banking:withdraw') {
         const res = onTransaction?.('withdraw', data.amount || 0);
-        if (data.id && iframeRef.current?.contentWindow) {
-          iframeRef.current.contentWindow.postMessage(
-            { type: 'NUI_RESPONSE', id: data.id, response: { success: res?.success ?? true } },
-            '*'
-          );
-        }
+        if (data.id) respond(data.id, { success: res?.success ?? true });
       } else if (data.action === 'banking:deposit' || data.type === 'banking:deposit') {
         const res = onTransaction?.('deposit', data.amount || 0);
-        if (data.id && iframeRef.current?.contentWindow) {
-          iframeRef.current.contentWindow.postMessage(
-            { type: 'NUI_RESPONSE', id: data.id, response: { success: res?.success ?? true } },
-            '*'
-          );
-        }
+        if (data.id) respond(data.id, { success: res?.success ?? true });
       }
 
       // Fines & Citations payment (MDT & Invoices Loop)
@@ -267,19 +249,12 @@ export function NightPhone({
       ) {
         const fineId = String(data.fineId || data.invoiceId || data.citationId || data.id || '');
         const res = onPayFine?.(fineId, Number(data.amount || 0));
-        if (data.id && iframeRef.current?.contentWindow) {
-          iframeRef.current.contentWindow.postMessage(
-            {
-              type: 'NUI_RESPONSE',
-              id: data.id,
-              response: {
-                success: res?.success ?? true,
-                ok: res?.success ?? true,
-                error: res?.error,
-              },
-            },
-            '*'
-          );
+        if (data.id) {
+          respond(data.id, {
+            success: res?.success ?? true,
+            ok: res?.success ?? true,
+            error: res?.error,
+          });
         }
         setTimeout(sendOpenData, 120);
       }
@@ -287,12 +262,7 @@ export function NightPhone({
       // Garage Valet
       if (data.action === 'garage:valet' || data.type === 'garage:valet') {
         const res = onValetRequest?.(data.plate || '');
-        if (data.id && iframeRef.current?.contentWindow) {
-          iframeRef.current.contentWindow.postMessage(
-            { type: 'NUI_RESPONSE', id: data.id, response: { success: res?.success ?? true } },
-            '*'
-          );
-        }
+        if (data.id) respond(data.id, { success: res?.success ?? true });
       }
 
       // Calls
@@ -315,24 +285,12 @@ export function NightPhone({
         window.electronAPI
           ?.takeCameraPhoto?.()
           .then((photoUrl) => {
-            if (iframeRef.current?.contentWindow) {
-              iframeRef.current.contentWindow.postMessage(
-                {
-                  type: 'NUI_RESPONSE',
-                  id: data.id,
-                  response: { success: true, ok: true, url: photoUrl, photo: photoUrl, data: { url: photoUrl } },
-                },
-                '*'
-              );
-              iframeRef.current.contentWindow.postMessage(
-                {
-                  type: 'CAMERA_PHOTO_TAKEN',
-                  url: photoUrl,
-                  photo: photoUrl,
-                },
-                '*'
-              );
-            }
+            respond(data.id, { success: true, ok: true, url: photoUrl, photo: photoUrl, data: { url: photoUrl } });
+            postToFrame(iframeRef.current, {
+              type: 'CAMERA_PHOTO_TAKEN',
+              url: photoUrl,
+              photo: photoUrl,
+            });
             toast.success('Photo saved to NightOS Phone Gallery');
           })
           .catch((err) => {
@@ -344,30 +302,18 @@ export function NightPhone({
       // GPS waypoint setting
       if (data.action === 'gps:setWaypoint' || data.type === 'gps:setWaypoint') {
         toast.info(data.label ? `GPS destination set: ${data.label}` : 'GPS waypoint marked on NightOS Map');
-        if (data.id && iframeRef.current?.contentWindow) {
-          iframeRef.current.contentWindow.postMessage(
-            { type: 'NUI_RESPONSE', id: data.id, response: { success: true } },
-            '*'
-          );
-        }
+        if (data.id) respond(data.id, { success: true });
       }
 
       // Universal NUI_CALL responder
-      if (data.type === 'NUI_CALL' && data.id && iframeRef.current?.contentWindow) {
-        iframeRef.current.contentWindow.postMessage(
-          {
-            type: 'NUI_RESPONSE',
-            id: data.id,
-            response: { success: true, ok: true, data: { saved: true } },
-          },
-          '*'
-        );
+      if (data.type === 'NUI_CALL' && data.id) {
+        respond(data.id, { success: true, ok: true, data: { saved: true } });
       }
-    };
+    },
+    [onClose, onTransaction, onValetRequest, onStartCall, onEndCall, onPayFine, sendOpenData]
+  );
 
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [onClose, onTransaction, onValetRequest, onStartCall, onEndCall, onPayFine, sendOpenData]);
+  useFrameMessages(iframeRef, isOpen, handleMessage);
 
   return (
     <AnimatePresence>

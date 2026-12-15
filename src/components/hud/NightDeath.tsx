@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
+import { postToFrame, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
 
 interface NightDeathProps {
   isOpen: boolean;
@@ -33,34 +34,31 @@ export function NightDeath({ isOpen, playerId, avatarUrl, onEvent }: NightDeathP
 
   // Tell the iframe which player to show when it opens
   useEffect(() => {
-    if (isOpen && iframeRef.current?.contentWindow) {
-      iframeRef.current.contentWindow.postMessage(
-        {
-          action: 'showDeathscreen',
-          playerId: playerId || '1',
-          avatarUrl: resolvedAvatar,
-        },
-        '*'
-      );
+    if (isOpen) {
+      postToFrame(iframeRef.current, {
+        action: 'showDeathscreen',
+        playerId: playerId || '1',
+        avatarUrl: resolvedAvatar,
+      });
     }
   }, [isOpen, playerId, resolvedAvatar]);
 
   // Listen for death events from the iframe
-  useEffect(() => {
-    const handleMessage = (e: MessageEvent) => {
-      if (e.data?.source === 'deathscreen') {
-        const event = e.data.event as 'callEmergency' | 'faceDeath' | 'timeExpired';
+  const handleMessage = useCallback(
+    (data: FrameMessage) => {
+      if (data.source === 'deathscreen') {
+        const event = data.event as 'callEmergency' | 'faceDeath' | 'timeExpired';
         if (event === 'callEmergency') {
           onEvent('callEmergency');
         } else if (event === 'faceDeath' || event === 'timeExpired') {
           onEvent(event);
         }
       }
-    };
+    },
+    [onEvent]
+  );
 
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [onEvent]);
+  useFrameMessages(iframeRef, isOpen, handleMessage);
 
   // Block any keyboard closing attempt (ESC or X) while incapacitated
   useEffect(() => {
