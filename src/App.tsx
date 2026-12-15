@@ -424,34 +424,38 @@ export default function App() {
     mapOpen ||
     mapEditorOpen;
 
-  // Active Interactive Mode: Any modal, menu, or Pause Menu that requires mouse and keyboard focus
-  const isInteractiveMode =
+  // Modal mode: menus that take the whole window's mouse and keyboard focus.
+  // Phone, radio and badge are widgets instead: they stay in the rect
+  // hit-test so the player can keep looking around and clicking in the game.
+  const isModalMode =
     isFullScreenModal ||
     pauseMenuOpen ||
-    phoneOpen ||
     inventoryOpen ||
-    badgeOpen ||
     policeHubOpen ||
-    radioOpen ||
     mdtOpen ||
     vehicleShopOpen ||
     devMenuOpen ||
     atmOpen;
 
-  // Web-preview click-through: active ONLY during in-game mode when no interactive menu is open (inert under Tauri)
-  useMouseClickThrough(appState === 'IN_GAME' && !isInteractiveMode);
+  // Web-preview click-through: active ONLY during in-game mode when no modal menu is open (inert under Tauri)
+  useMouseClickThrough(appState === 'IN_GAME' && !isModalMode);
 
-  // Inform Tauri Rust hit-test engine whether we are in active gameplay or interactive menu
+  // Inform Tauri Rust hit-test engine whether we are in active gameplay or a modal menu.
+  // Leaving modal mode hands keyboard focus back to the game.
+  const wasModalRef = useRef(false);
   useEffect(() => {
     const api = window.electronAPI;
     if (api?.setInGameMode) {
-      api.setInGameMode(appState === 'IN_GAME' && !isInteractiveMode);
+      api.setInGameMode(appState === 'IN_GAME' && !isModalMode);
     }
-    if (isInteractiveMode) {
+    if (isModalMode) {
       api?.focusWindow?.();
       window.focus();
+    } else if (wasModalRef.current) {
+      api?.restorePreviousFocus?.();
     }
-  }, [isInteractiveMode, appState]);
+    wasModalRef.current = isModalMode;
+  }, [isModalMode, appState]);
 
   // ─── Coordinate Engine: Automatic Safe / Red Zone Detection ───
   useEffect(() => {
@@ -758,7 +762,7 @@ export default function App() {
   return (
     <div
       className={`w-screen h-screen overflow-hidden text-white font-sans relative ${
-        appState === 'IN_GAME' && !isInteractiveMode
+        appState === 'IN_GAME' && !isModalMode
           ? 'bg-transparent pointer-events-none'
           : (isFullScreenModal ? 'bg-[#05070a] pointer-events-auto' : 'bg-transparent pointer-events-auto')
       }`}

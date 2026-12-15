@@ -134,6 +134,11 @@ export const tauriApi: NightOSOverlayAPI = {
     }
   },
 
+  restorePreviousFocus: () => {
+    if (!isTauriEnvironment) return;
+    invoke('restore_previous_focus').catch(() => {});
+  },
+
   onForceOverlay: (callback: () => void) => {
     const unlistenPromise = listen('night:force-overlay', () => {
       callback();

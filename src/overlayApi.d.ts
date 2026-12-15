@@ -80,6 +80,8 @@ export interface NightOSOverlayAPI {
   quit: () => void;
   /** Request OS window focus */
   focusWindow?: () => void;
+  /** Give focus back to the window that was in front before `focusWindow` (no-op outside Tauri) */
+  restorePreviousFocus?: () => void;
   /** Force the overlay to show / wake up (bypassing Roblox place detection) */
   forceOverlay?: () => void;
   /** Listen for force overlay event from System Tray */
