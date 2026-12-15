@@ -1,1 +1,0 @@
-import{d as s,c as a,q as o,h as n,t as r,aR as c,aS as i}from"./sky-index-Bph7BJ2p.js";const l={class:"sky-section__title"},m=s({inheritAttrs:!1,__name:"SkySection",props:{title:{}},setup(t){return(e,p)=>(a(),o("section",i(e.$attrs,{class:"sky-section"}),[n("h2",l,r(t.title),1),c(e.$slots,"default")],16))}});export{m as _};

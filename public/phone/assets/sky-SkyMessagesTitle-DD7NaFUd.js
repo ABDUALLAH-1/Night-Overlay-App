@@ -1,1 +1,0 @@
-import{a1 as s,c as t,q as a,aR as c}from"./sky-index-Dvz5AiF2.js";const o={},r={class:"sky-messages-title"};function n(e,l){return t(),a("p",r,[c(e.$slots,"default")])}const f=s(o,[["render",n]]);export{f as S};
