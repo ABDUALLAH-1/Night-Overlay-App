@@ -1589,14 +1589,6 @@ export default function App() {
           </div>
         </div>
       )}
-
-      {/* Boot Loading Screen */}
-      {appState === 'LOADING' && (
-        <NightLoadingScreen
-          active={isOverlayActive}
-          onReady={() => setAppState('SELECT_CHARACTER')}
-        />
-      )}
     </div>
   );
 }
