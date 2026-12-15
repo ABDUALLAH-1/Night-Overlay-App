@@ -322,6 +322,14 @@ export const settingsStore = {
   },
 
   /**
+   * Push the current keybinds to the native layer. Changes sync on their own;
+   * this covers the first send at startup.
+   */
+  syncKeybinds(): void {
+    syncWithElectron();
+  },
+
+  /**
    * Update a specific keybind with strict validation rules.
    */
   setKeybind(action: KeybindAction, rawNewKey: string): { success: boolean; message?: string } {

@@ -2,10 +2,10 @@ import { useEffect } from 'react';
 import type { AppState } from '@/types';
 import type { InteractivePoint } from '@/lib/coordinateEngine';
 import { toast } from 'sonner';
-import { settingsStore, normalizeKey } from '@/lib/settingsStore';
+import { settingsStore, normalizeKey, type KeybindAction } from '@/lib/settingsStore';
 import { useTranslation } from '@/i18n';
 
-interface KeybindHandlers {
+export interface KeybindHandlers {
   appState: AppState;
   hasItem: (name: string) => boolean;
   isPolice: () => boolean;
@@ -21,6 +21,107 @@ interface KeybindHandlers {
   setMapOpen?: (val: boolean | ((prev: boolean) => boolean)) => void;
   setSettingsOpen?: (val: boolean | ((prev: boolean) => boolean)) => void;
   setPauseMenuOpen?: (val: boolean | ((prev: boolean) => boolean)) => void;
+}
+
+// Checked in this order, so a legacy duplicate key keeps opening the same system.
+const TOGGLE_SYSTEMS: KeybindAction[] = ['phone', 'inventory', 'radio', 'map', 'policeHub', 'mdt'];
+
+/**
+ * Runs one overlay system (`phone`, `inventory`, `radio`, `map`, `policeHub`,
+ * `mdt`, `closeActive`, `settings`, `interact`) with the roleplay rules.
+ * Shared by the in-window keydown handler and the global `hotkey-toggle` event.
+ * Returns true when the key press was consumed.
+ */
+export function runOverlaySystem(system: string, h: KeybindHandlers, language: string): boolean {
+  // Pause Menu in game; Settings in pre-game menus
+  if (system === 'settings') {
+    if (h.appState === 'IN_GAME' && h.setPauseMenuOpen) {
+      h.setPauseMenuOpen((prev) => !prev);
+    } else {
+      h.setSettingsOpen?.((prev) => !prev);
+    }
+    return true;
+  }
+
+  if (h.appState !== 'IN_GAME') return false;
+
+  switch (system) {
+    case 'closeActive':
+      h.setInventoryOpen(false);
+      h.setPhoneOpen(false);
+      h.setAtmOpen(false);
+      h.setPoliceHubOpen(false);
+      h.setMdtOpen(false);
+      h.setBadgeOpen?.(false);
+      h.setVehicleShopOpen?.(false);
+      h.setMapOpen?.(false);
+      h.setSettingsOpen?.(false);
+      h.setPauseMenuOpen?.(false);
+      return true;
+
+    case 'phone':
+      if (!h.hasItem('phone')) {
+        toast.error('NightInventory', {
+          description: language === 'ar' ? 'لا تمتلك هاتف NightPhone في حقيبتك!' : 'You do not have a NightPhone in your inventory!',
+        });
+        return true;
+      }
+      h.setPhoneOpen((prev) => !prev);
+      return true;
+
+    case 'inventory':
+      h.setInventoryOpen((prev) => !prev);
+      return true;
+
+    case 'radio':
+      if (!h.hasItem('radio')) {
+        toast.error('NightInventory', {
+          description: language === 'ar' ? 'لا تمتلك جهاز NightRadio في حقيبتك!' : 'You do not have a NightRadio in your inventory!',
+        });
+        return true;
+      }
+      h.setRadioOpen((prev) => !prev);
+      return true;
+
+    case 'map':
+      h.setMapOpen?.((prev) => !prev);
+      return true;
+
+    case 'policeHub':
+      if (!h.isPolice()) {
+        toast.error(language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied', {
+          description: language === 'ar' ? 'نظام NightPoliceHub مصرح لقوات الشرطة فقط!' : 'NightPoliceHub is restricted to police officers only!',
+        });
+        return true;
+      }
+      h.setPoliceHubOpen((prev) => !prev);
+      return true;
+
+    case 'mdt':
+      if (!h.isPolice()) {
+        toast.error(language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied', {
+          description: language === 'ar' ? 'حاسوب العمليات (NightMDT) مصرح لقوات الشرطة فقط!' : 'NightMDT Terminal is restricted to police officers only!',
+        });
+        return true;
+      }
+      h.setMdtOpen((prev) => !prev);
+      return true;
+
+    // Coordinate gated: only near an ATM or the dealership
+    case 'interact':
+      if (h.nearbyInteractive?.type === 'atm') {
+        h.setAtmOpen((prev) => !prev);
+        return true;
+      }
+      if (h.nearbyInteractive?.type === 'vehicleshop') {
+        h.setVehicleShopOpen?.((prev) => !prev);
+        return true;
+      }
+      return false;
+
+    default:
+      return false;
+  }
 }
 
 /**
@@ -52,6 +153,24 @@ export function useOverlayKeybinds({
   const { language } = useTranslation();
 
   useEffect(() => {
+    const handlers: KeybindHandlers = {
+      appState,
+      hasItem,
+      isPolice,
+      nearbyInteractive,
+      setAtmOpen,
+      setPhoneOpen,
+      setInventoryOpen,
+      setRadioOpen,
+      setPoliceHubOpen,
+      setMdtOpen,
+      setBadgeOpen,
+      setVehicleShopOpen,
+      setMapOpen,
+      setSettingsOpen,
+      setPauseMenuOpen,
+    };
+
     const handleKey = (e: KeyboardEvent) => {
       if (appState !== 'IN_GAME') return;
 
@@ -63,124 +182,29 @@ export function useOverlayKeybinds({
 
       const pressedKey = normalizeKey(e.key);
 
-      // ─── 0. Pause Menu / Settings (Escape) ───
-      // Escape toggles the 3D Pause Menu in game, or Settings in pre-game menus
+      // ─── 0. Pause Menu / Settings (Escape or the configured key) ───
       const settingsKey = normalizeKey(settingsStore.getKey('settings'));
-      if (e.key === 'Escape' || pressedKey === settingsKey) {
-        if (!isInputActive) {
-          e.preventDefault();
-          if (appState === 'IN_GAME' && setPauseMenuOpen) {
-            setPauseMenuOpen((prev) => !prev);
-          } else {
-            setSettingsOpen?.((prev) => !prev);
-          }
-          return;
-        }
+      if ((e.key === 'Escape' || pressedKey === settingsKey) && !isInputActive) {
+        e.preventDefault();
+        runOverlaySystem('settings', handlers, language);
+        return;
       }
 
-      // ─── 0.1 Close active window with configured close key (Default: 'X') ───
-      const closeKey = normalizeKey(settingsStore.getKey('closeActive'));
-      if (pressedKey === closeKey) {
-        setInventoryOpen(false);
-        setPhoneOpen(false);
-        setAtmOpen(false);
-        setPoliceHubOpen(false);
-        setMdtOpen(false);
-        setBadgeOpen?.(false);
-        setVehicleShopOpen?.(false);
-        setMapOpen?.(false);
-        setSettingsOpen?.(false);
-        setPauseMenuOpen?.(false);
+      // ─── 0.1 Close active window (works while typing, without swallowing the key) ───
+      if (pressedKey === normalizeKey(settingsStore.getKey('closeActive'))) {
+        runOverlaySystem('closeActive', handlers, language);
         return;
       }
 
       // If typing in any input/textarea, do not trigger gameplay keybinds
       if (isInputActive) return;
 
-      // ─── 1. NightPhone ─── Toggle (Default: P)
-      const phoneKey = normalizeKey(settingsStore.getKey('phone'));
-      if (pressedKey === phoneKey) {
+      // ─── 1-7. Systems; [E] is permanently locked to interaction ───
+      const system =
+        TOGGLE_SYSTEMS.find((s) => pressedKey === normalizeKey(settingsStore.getKey(s))) ??
+        (pressedKey === 'e' ? 'interact' : null);
+      if (system && runOverlaySystem(system, handlers, language)) {
         e.preventDefault();
-        if (!hasItem('phone')) {
-          toast.error('NightInventory', {
-            description: language === 'ar' ? 'لا تمتلك هاتف NightPhone في حقيبتك!' : 'You do not have a NightPhone in your inventory!',
-          });
-          return;
-        }
-        setPhoneOpen((prev) => !prev);
-        return;
-      }
-
-      // ─── 2. NightInventory ─── Toggle (Default: Tab)
-      const inventoryKey = normalizeKey(settingsStore.getKey('inventory'));
-      if (pressedKey === inventoryKey) {
-        e.preventDefault();
-        setInventoryOpen((prev) => !prev);
-        return;
-      }
-
-      // ─── 3. NightRadio ─── Toggle (Default: F9)
-      const radioKey = normalizeKey(settingsStore.getKey('radio'));
-      if (pressedKey === radioKey) {
-        e.preventDefault();
-        if (!hasItem('radio')) {
-          toast.error('NightInventory', {
-            description: language === 'ar' ? 'لا تمتلك جهاز NightRadio في حقيبتك!' : 'You do not have a NightRadio in your inventory!',
-          });
-          return;
-        }
-        setRadioOpen((prev) => !prev);
-        return;
-      }
-
-      // ─── 4. NightMap 2D / 3D ─── Toggle (Default: M)
-      const mapKey = normalizeKey(settingsStore.getKey('map'));
-      if (pressedKey === mapKey) {
-        e.preventDefault();
-        setMapOpen?.((prev) => !prev);
-        return;
-      }
-
-      // ─── 5. NightPoliceHub ─── Toggle (Team Restricted, Default: F10)
-      const policeHubKey = normalizeKey(settingsStore.getKey('policeHub'));
-      if (pressedKey === policeHubKey) {
-        e.preventDefault();
-        if (!isPolice()) {
-          toast.error(language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied', {
-            description: language === 'ar' ? 'نظام NightPoliceHub مصرح لقوات الشرطة فقط!' : 'NightPoliceHub is restricted to police officers only!',
-          });
-          return;
-        }
-        setPoliceHubOpen((prev) => !prev);
-        return;
-      }
-
-      // ─── 6. NightMDT ─── Toggle (Team Restricted, Default: F11)
-      const mdtKey = normalizeKey(settingsStore.getKey('mdt'));
-      if (pressedKey === mdtKey) {
-        e.preventDefault();
-        if (!isPolice()) {
-          toast.error(language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied', {
-            description: language === 'ar' ? 'حاسوب العمليات (NightMDT) مصرح لقوات الشرطة فقط!' : 'NightMDT Terminal is restricted to police officers only!',
-          });
-          return;
-        }
-        setMdtOpen((prev) => !prev);
-        return;
-      }
-
-      // ─── 7. Interaction (E) ─── Coordinate Gated for NightATM & NightDealership
-      // STRICT RULE: PERMANENTLY LOCKED TO 'e'
-      if (pressedKey === 'e') {
-        if (!nearbyInteractive) return;
-
-        if (nearbyInteractive.type === 'atm') {
-          e.preventDefault();
-          setAtmOpen((prev) => !prev);
-        } else if (nearbyInteractive.type === 'vehicleshop') {
-          e.preventDefault();
-          setVehicleShopOpen?.((prev) => !prev);
-        }
       }
     };
 
@@ -201,6 +225,7 @@ export function useOverlayKeybinds({
     setVehicleShopOpen,
     setMapOpen,
     setSettingsOpen,
+    setPauseMenuOpen,
     language,
   ]);
 }

@@ -88,6 +88,8 @@ export interface NightOSOverlayAPI {
   onForceOverlay?: (callback: () => void) => () => void;
   /** Dynamically synchronize keybind mappings with native engine */
   updateKeybinds: (binds: Record<string, string>) => void;
+  /** Whether [E] should be a global hotkey (player is near an ATM or the dealership) */
+  setInteractAvailable?: (available: boolean) => void;
 
   // ─── Precision OS-Level Hit-Test Engine ──────────────────────────────
   /** Register an active interactive widget bounding box */

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Loader2, Settings, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
@@ -40,11 +40,12 @@ import { NightMapEditor } from '@/components/dev/NightMapEditor';
 import { Toaster } from '@/components/ui/sonner';
 
 // Hooks & Libraries
-import { useOverlayKeybinds } from '@/hooks/useOverlayKeybinds';
+import { useOverlayKeybinds, runOverlaySystem, type KeybindHandlers } from '@/hooks/useOverlayKeybinds';
 import { useMouseClickThrough } from '@/hooks/useMouseClickThrough';
 import { useVoiceEngine } from '@/hooks/useVoiceEngine';
 import { useGameStore } from '@/lib/gameStore';
 import { soundManager } from '@/lib/soundManager';
+import { settingsStore } from '@/lib/settingsStore';
 import { activateAvatarSession, avatarApi, AvatarApiError } from '@/lib/avatarApi';
 import { coordinateEngine, useCoordinates, type ErlcKillLog } from '@/lib/coordinateEngine';
 import { useTranslation } from '@/i18n';
@@ -608,111 +609,54 @@ export default function App() {
     }).catch((err) => console.warn('[NightOS] Could not persist the shared session:', err));
   }, [appState, character?.citizenId, robloxSession.robloxId, robloxSession.robloxUsername]);
 
-  // Listen for global hotkey:toggle events from Tauri Core with strict roleplay security
+  // One rule set for the in-window keydown handler and the global hotkeys.
+  // Setters are stable, so only the gating inputs rebuild it.
+  const overlayHandlers: KeybindHandlers = useMemo(
+    () => ({
+      appState,
+      hasItem,
+      isPolice,
+      nearbyInteractive,
+      setAtmOpen,
+      setPhoneOpen,
+      setInventoryOpen,
+      setRadioOpen,
+      setPoliceHubOpen,
+      setMdtOpen,
+      setBadgeOpen,
+      setVehicleShopOpen,
+      setMapOpen,
+      setSettingsOpen,
+      setPauseMenuOpen,
+    }),
+    [appState, hasItem, isPolice, nearbyInteractive]
+  );
+
+  // Global hotkeys from the Rust keyboard hook (fired only while the game, not
+  // the overlay, is in front). Same rules as the in-window keydown handler.
   useEffect(() => {
     const api = window.electronAPI;
-    if (api?.onHotkeyToggle) {
-      const unsubscribe = api.onHotkeyToggle((system: string) => {
-        // Settings must stay reachable before spawning: the player needs to
-        // enter their Roblox identity manually when the log watcher cannot
-        // discover it (Roblox not installed / logs disabled).
-        if (system === 'settings') {
-          setSettingsOpen((prev) => !prev);
-          return;
-        }
+    if (!api?.onHotkeyToggle) return;
+    return api.onHotkeyToggle((system: string) => {
+      runOverlaySystem(system, overlayHandlers, language);
+    });
+  }, [overlayHandlers, language]);
 
-        if (appState !== 'IN_GAME') return;
+  // Send keybinds to the native hook once at startup; later edits sync from the store.
+  useEffect(() => {
+    settingsStore.syncKeybinds();
+  }, []);
 
-        if (system === 'phone') {
-          if (!hasItem('phone')) {
-            notify({
-              title: 'NightInventory',
-              description: language === 'ar' ? 'لا تمتلك هاتف NightPhone في حقيبتك!' : 'You do not have a NightPhone in your inventory!',
-              type: 'error',
-            });
-            return;
-          }
-          setPhoneOpen((prev) => !prev);
-        } else if (system === 'radio') {
-          if (!hasItem('radio')) {
-            notify({
-              title: 'NightInventory',
-              description: language === 'ar' ? 'لا تمتلك جهاز NightRadio في حقيبتك!' : 'You do not have a NightRadio in your inventory!',
-              type: 'error',
-            });
-            return;
-          }
-          setRadioOpen((prev) => !prev);
-        } else if (system === 'policeHub') {
-          if (!isPolice()) {
-            notify({
-              title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
-              description: language === 'ar' ? 'نظام NightPoliceHub مصرح لقوات الشرطة فقط!' : 'NightPoliceHub is restricted to police officers only!',
-              type: 'error',
-            });
-            return;
-          }
-          setPoliceHubOpen((prev) => !prev);
-        } else if (system === 'mdt') {
-          if (!isPolice()) {
-            notify({
-              title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
-              description: language === 'ar' ? 'حاسوب العمليات (NightMDT) مصرح لقوات الشرطة فقط!' : 'NightMDT Terminal is restricted to police officers only!',
-              type: 'error',
-            });
-            return;
-          }
-          setMdtOpen((prev) => !prev);
-        } else if (system === 'inventory') {
-          setInventoryOpen((prev) => !prev);
-        } else if (system === 'map') {
-          setMapOpen((prev) => !prev);
-        } else if (system === 'interact') {
-          if (nearbyInteractive?.type === 'atm') {
-            setAtmOpen((prev) => !prev);
-          } else if (nearbyInteractive?.type === 'vehicleshop') {
-            setVehicleShopOpen((prev) => !prev);
-          }
-        } else if (system === 'devMenu') {
-          setDevMenuOpen((prev) => !prev);
-        } else if (system === 'closeActive' || system === 'closeAll') {
-          setPhoneOpen(false);
-          setAtmOpen(false);
-          setInventoryOpen(false);
-          setRadioOpen(false);
-          setPoliceHubOpen(false);
-          setMdtOpen(false);
-          setBadgeOpen(false);
-          setVehicleShopOpen(false);
-          setMapOpen(false);
-          setSettingsOpen(false);
-          setPauseMenuOpen(false);
-        }
-      });
-      return () => {
-        unsubscribe();
-      };
-    }
-  }, [appState, hasItem, isPolice, nearbyInteractive, language]);
+  // [E] is only a global hotkey while it can open something.
+  const canInteract =
+    appState === 'IN_GAME' &&
+    (nearbyInteractive?.type === 'atm' || nearbyInteractive?.type === 'vehicleshop');
+  useEffect(() => {
+    window.electronAPI?.setInteractAvailable?.(canInteract);
+  }, [canInteract]);
 
   // In-app keyboard shortcuts with strict inventory & team enforcement
-  useOverlayKeybinds({
-    appState,
-    hasItem,
-    isPolice,
-    nearbyInteractive,
-    setAtmOpen,
-    setPhoneOpen,
-    setInventoryOpen,
-    setRadioOpen,
-    setPoliceHubOpen,
-    setMdtOpen,
-    setBadgeOpen,
-    setVehicleShopOpen,
-    setMapOpen,
-    setSettingsOpen,
-    setPauseMenuOpen,
-  });
+  useOverlayKeybinds(overlayHandlers);
 
   const saveBaselineFromGate = async (draft: AvatarDraft): Promise<void> => {
     const robloxId = robloxSession.robloxId;

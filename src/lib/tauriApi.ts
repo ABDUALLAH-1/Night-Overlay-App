@@ -13,12 +13,64 @@ import type {
   NightOSOverlayAPI,
   HotkeyIPCEvent,
 } from '@/overlayApi';
+import { normalizeKey } from '@/lib/settingsStore';
 
 export const isTauriEnvironment =
   typeof window !== 'undefined' &&
   ('__TAURI_INTERNALS__' in window || '__TAURI__' in window);
 
 const localWidgetRects = new Map<string, WidgetRect>();
+
+// ─── Global keybinds (see docs/REVIVAL-CONTRACT.md) ───────────────────────
+const VK_TAB = 0x09;
+const VK_CAPSLOCK = 0x14;
+const VK_ESCAPE = 0x1b;
+const VK_E = 0x45;
+const VK_BY_NAME: Record<string, number> = {
+  Tab: VK_TAB,
+  Space: 0x20,
+  CapsLock: VK_CAPSLOCK,
+  Escape: VK_ESCAPE,
+};
+const GLOBAL_SYSTEMS = ['phone', 'inventory', 'radio', 'map', 'policeHub', 'mdt', 'closeActive', 'settings'];
+
+let lastKeybinds: Record<string, string> | null = null;
+let interactAvailable = false;
+
+function keyToVk(key: string | undefined): number | null {
+  const k = normalizeKey(key ?? '');
+  if (/^[a-z]$/.test(k)) return k.toUpperCase().charCodeAt(0);
+  if (/^[0-9]$/.test(k)) return k.charCodeAt(0);
+  const fn = /^F(\d{1,2})$/.exec(k);
+  if (fn) {
+    const n = Number(fn[1]);
+    return n >= 1 && n <= 24 ? 0x6f + n : null;
+  }
+  return VK_BY_NAME[k] ?? null;
+}
+
+const isLetterVk = (vk: number) => vk >= 0x41 && vk <= 0x5a;
+
+// Letters and Tab would fire while the player types in Roblox chat, and a
+// global Escape would open the pause menu with Roblox's own menu. Those keys
+// keep working through the window keydown handlers while the overlay is focused.
+function sendKeybinds() {
+  if (!isTauriEnvironment || !lastKeybinds) return;
+  const binds = lastKeybinds;
+
+  const bindings: { vk: number; system: string }[] = [];
+  for (const system of GLOBAL_SYSTEMS) {
+    const vk = keyToVk(binds[system]);
+    if (vk === null || vk === VK_ESCAPE || vk === VK_TAB || isLetterVk(vk)) continue;
+    bindings.push({ vk, system });
+  }
+  if (interactAvailable) bindings.push({ vk: VK_E, system: 'interact' });
+
+  const radioPttVk = keyToVk(binds.radioPtt);
+  const pttVk = radioPttVk === null || isLetterVk(radioPttVk) ? VK_CAPSLOCK : radioPttVk;
+
+  invoke('set_keybinds', { bindings, pttVk }).catch(() => {});
+}
 
 export const tauriApi: NightOSOverlayAPI = {
   hideOverlay: () => {
@@ -148,8 +200,15 @@ export const tauriApi: NightOSOverlayAPI = {
     };
   },
 
-  updateKeybinds: () => {
-    // Keybinds are handled via native hook in Tauri
+  updateKeybinds: (binds: Record<string, string>) => {
+    lastKeybinds = binds;
+    sendKeybinds();
+  },
+
+  setInteractAvailable: (available: boolean) => {
+    if (available === interactAvailable) return;
+    interactAvailable = available;
+    sendKeybinds();
   },
 
   registerWidgetRect: (rect: WidgetRect) => {
