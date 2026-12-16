@@ -61,7 +61,7 @@ Every query path has an index:
 | `mdt_reports` | `{reportId:1}` unique; `{createdAt:-1}`; `{"suspects.citizenId":1}` |
 | `mdt_bolos` | add `{boloId:1}` unique sparse |
 | `mdt_warrants` | add `{warrantId:1}` unique sparse; `{citizenId:1, status:1}` |
-| `police_officers` | `{robloxId:1, citizenId:1}` unique; `{duty:1}` |
+| `police_officers` | `{robloxId:1, citizenId:1}` unique; `{duty:1}`; `{updatedAt:-1}` |
 | `map_regions`, `map_interactives` | `{regionId:1}` / `{pointId:1}` unique |
 | `avatar_audits` | `{robloxId:1, timestamp:-1}` |
 | `money_transfers` | add `{from:1, createdAt:-1}`, `{to:1, createdAt:-1}` |
@@ -110,11 +110,24 @@ to an existing collection.
 8. **Indexes and validators** (additive) in one schema module.
 9. Map editor routes (dev only).
 
+All nine are done on branch `data-model`.
+
+### Next task (not started)
+
+- Phone apps the bundle has but the server does not store yet: messages,
+  mail, gallery/camera, call history, and the social apps. They answer
+  `not_supported` today.
+- MDT events still unsupported (they answer 501 or an empty read): charges,
+  impound, evidence, court, dispatch, roster, licences, mugshots.
+- A server item catalogue, so item creation is checked as well as item shape.
+- `NightInventory` does not call `useInventoryItem`, so hunger and thirst
+  never change.
+
 ## 6. Migrations
 
 | ID | Change | Approval |
 |---|---|---|
-| **M1** | Salary was credited to `bank_accounts.balance`, which nothing shows. Change the shift engine to `$inc characters.bank`, then add each `bank_accounts` balance **above the 5,000 opening balance** to the matching character's `bank` once, marking the account `migratedAt`/`migratedTo`/`migratedAmount`. Unmatched accounts are reported and left alone. | **Approved** by the owner, 16 Dec 13:18 |
+| **M1** | Salary was credited to `bank_accounts.balance`, which nothing shows. Change the shift engine to `$inc characters.bank`, then add the sum of each account's `CITY_PAYROLL` deposits to the matching character's `bank` once, marking the account `migratedAt`/`migratedTo`/`migratedAmount`. Left alone and reported: unmatched accounts, accounts whose history hit the old 50-entry cap (their sum is short), and citizen IDs that another Roblox account's shift used. | **Approved** by the owner, 16 Dec 13:18 |
 | **M2** | Delete the Electron-era login records from `devices`: documents with `tokenHash` + `hwid` + `user.robloxId` and **none** of the phone fields (`imei`, `phoneNumber`, `originalOwnerCitizenId`, `deviceId`). Any document with both kinds of fields stops the script. | **Approved** by the owner, 16 Dec 13:18 |
 | M3 | Remove the stale `inventory[]` and `vehicles[]` copies embedded in `characters` (never updated after creation; the app reads `inventories`/`vehicles`) | proposed, not approved |
 | M4 | Hash bank PINs (move the ATM PIN check to the server) | proposed, not approved |
