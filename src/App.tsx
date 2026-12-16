@@ -14,6 +14,7 @@ import { NightCharacters } from '@/screens/NightCharacters';
 import { InGameScreen } from '@/screens/InGameScreen';
 import { authApi } from '@/lib/authApi';
 import { getDeviceToken } from '@/lib/apiClient';
+import { isTauriEnvironment } from '@/lib/tauriApi';
 
 // HUD & Overlay Components
 import { NightHUD } from '@/components/hud/NightHUD';
@@ -106,9 +107,8 @@ export default function App() {
     } catch {}
     return {};
   });
-  const [isOverlayActive, setIsOverlayActive] = useState<boolean>(() => {
-    return typeof window.nightosAPI === 'undefined';
-  });
+  // A plain browser (`npm run dev:web`) never gets a Roblox session, so it starts awake.
+  const [isOverlayActive, setIsOverlayActive] = useState<boolean>(() => !isTauriEnvironment);
   const [forceOverlay, setForceOverlay] = useState(false);
   const isAwake = isOverlayActive || forceOverlay;
 

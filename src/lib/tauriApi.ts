@@ -59,8 +59,21 @@ function sendKeybinds() {
   invoke('set_keybinds', { bindings, pttVk }).catch(() => {});
 }
 
+/**
+ * Subscribes to a Rust event. In the browser preview (`npm run dev:web`) there
+ * is no Tauri runtime, so this is a no-op instead of an unhandled rejection.
+ */
+function onTauriEvent<T>(event: string, handler: (payload: T) => void): () => void {
+  if (!isTauriEnvironment) return () => {};
+  const unlistenPromise = listen<T>(event, (e) => handler(e.payload));
+  return () => {
+    unlistenPromise.then((unlisten) => unlisten()).catch(() => {});
+  };
+}
+
 export const tauriApi: NightOSOverlayAPI = {
   hideOverlay: () => {
+    if (!isTauriEnvironment) return;
     try {
       getCurrentWebviewWindow().hide();
     } catch {
@@ -69,6 +82,7 @@ export const tauriApi: NightOSOverlayAPI = {
   },
 
   showOverlay: () => {
+    if (!isTauriEnvironment) return;
     try {
       getCurrentWebviewWindow().show();
     } catch {
@@ -100,14 +114,8 @@ export const tauriApi: NightOSOverlayAPI = {
     return invoke('get_display_config');
   },
 
-  onDisplaysChanged: (callback: (config: DisplayConfig) => void) => {
-    const unlistenPromise = listen<DisplayConfig>('displays-changed', (event) => {
-      callback(event.payload);
-    });
-    return () => {
-      unlistenPromise.then((unlisten) => unlisten());
-    };
-  },
+  onDisplaysChanged: (callback: (config: DisplayConfig) => void) =>
+    onTauriEvent<DisplayConfig>('displays-changed', callback),
 
   getVersion: async () => '1.0.0-tauri-v2',
 
@@ -123,44 +131,22 @@ export const tauriApi: NightOSOverlayAPI = {
     return invoke('get_game_session');
   },
 
-  onGameSessionUpdate: (callback: (session: GameSessionPayload) => void) => {
-    const unlistenPromise = listen<GameSessionPayload>('game-session-update', (event) => {
-      callback(event.payload);
-    });
-    return () => {
-      unlistenPromise.then((unlisten) => unlisten());
-    };
-  },
+  onGameSessionUpdate: (callback: (session: GameSessionPayload) => void) =>
+    onTauriEvent<GameSessionPayload>('game-session-update', callback),
 
-  onHotkeyToggle: (callback: (system: string) => void) => {
-    const unlistenPromise = listen<string>('hotkey-toggle', (event) => {
-      callback(event.payload);
-    });
-    return () => {
-      unlistenPromise.then((unlisten) => unlisten());
-    };
-  },
+  onHotkeyToggle: (callback: (system: string) => void) =>
+    onTauriEvent<string>('hotkey-toggle', callback),
 
-  onVoiceHotkey: (callback: (event: HotkeyIPCEvent) => void) => {
-    const unlistenPromise = listen<boolean>('radio-ptt-state', (event) => {
-      callback({
-        action: event.payload ? 'radio-down' : 'radio-up',
-        timestamp: Date.now(),
-      });
-    });
-    return () => {
-      unlistenPromise.then((unlisten) => unlisten());
-    };
-  },
+  onVoiceHotkey: (callback: (event: HotkeyIPCEvent) => void) =>
+    onTauriEvent<boolean>('radio-ptt-state', (pressed) =>
+      callback({ action: pressed ? 'radio-down' : 'radio-up', timestamp: Date.now() })
+    ),
 
   quit: () => {
-    try {
-      invoke('exit_app').catch(() => {
-        getCurrentWebviewWindow().close();
-      });
-    } catch {
-      // Fallback
-    }
+    if (!isTauriEnvironment) return;
+    invoke('exit_app').catch(() => {
+      getCurrentWebviewWindow().close().catch(() => {});
+    });
   },
 
   forceOverlay: () => {
@@ -168,13 +154,10 @@ export const tauriApi: NightOSOverlayAPI = {
   },
 
   focusWindow: () => {
-    try {
-      invoke('focus_window').catch(() => {
-        getCurrentWebviewWindow().setFocus().catch(() => {});
-      });
-    } catch {
-      // Fallback
-    }
+    if (!isTauriEnvironment) return;
+    invoke('focus_window').catch(() => {
+      getCurrentWebviewWindow().setFocus().catch(() => {});
+    });
   },
 
   restorePreviousFocus: () => {
@@ -182,14 +165,7 @@ export const tauriApi: NightOSOverlayAPI = {
     invoke('restore_previous_focus').catch(() => {});
   },
 
-  onForceOverlay: (callback: () => void) => {
-    const unlistenPromise = listen('night:force-overlay', () => {
-      callback();
-    });
-    return () => {
-      unlistenPromise.then((unlisten) => unlisten());
-    };
-  },
+  onForceOverlay: (callback: () => void) => onTauriEvent('night:force-overlay', () => callback()),
 
   updateKeybinds: (binds: Record<string, string>) => {
     lastKeybinds = binds;
@@ -357,8 +333,7 @@ export const tauriApi: NightOSOverlayAPI = {
 
 // Mount window.nightosAPI & backward-compatible window.electronAPI
 if (isTopLevelWindow) {
-  (window as unknown as { nightosAPI: NightOSOverlayAPI; electronAPI: NightOSOverlayAPI }).nightosAPI = tauriApi;
-  if (isTauriEnvironment || !window.electronAPI) {
-    (window as unknown as { nightosAPI: NightOSOverlayAPI; electronAPI: NightOSOverlayAPI }).electronAPI = tauriApi;
-  }
+  const target = window as unknown as { nightosAPI: NightOSOverlayAPI; electronAPI: NightOSOverlayAPI };
+  target.nightosAPI = tauriApi;
+  if (isTauriEnvironment || !window.electronAPI) target.electronAPI = tauriApi;
 }
