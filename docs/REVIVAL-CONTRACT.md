@@ -8,7 +8,7 @@ Tauri v2 maps camelCase invoke arguments to snake_case Rust parameters.
 | Command | Front-end call | Rust signature | Behaviour |
 |---|---|---|---|
 | `set_keybinds` | `invoke('set_keybinds', { bindings, pttVk })` | `set_keybinds(bindings: Vec<KeyBinding>, ptt_vk: u32, state)` | Replaces the stored global bindings and the push-to-talk virtual key. `KeyBinding = { vk: u32, system: String }` (serde, fields `vk`, `system`). Front end sends it on start and whenever keybinds or `nearbyInteractive` change. |
-| `focus_window` (changed) | unchanged | unchanged | Before focusing the overlay, stores `GetForegroundWindow()` in state if it is non-null and not the overlay HWND. |
+| `focus_window` (changed) | unchanged | unchanged | Before focusing the overlay, stores `GetForegroundWindow()` if it is the Roblox player window, otherwise clears the stored value (unless the overlay is already in front). |
 | `restore_previous_focus` | `invoke('restore_previous_focus')` | `restore_previous_focus(state) -> ()` | If a previous foreground HWND is stored and `IsWindow` is true, `SetForegroundWindow` on it; always clears the stored value. No-op otherwise. Front end calls it when the app leaves modal mode. |
 | `get_diagnostics` | `invoke<Diagnostics>('get_diagnostics')` | `get_diagnostics(app) -> Diagnostics` | `Diagnostics = { version: String, logDir: String, displays: DisplayConfig }` (camelCase). `version` from the package info; `logDir` is the app log directory used by `tauri-plugin-log` (empty string if unknown). |
 
@@ -16,7 +16,7 @@ Tauri v2 maps camelCase invoke arguments to snake_case Rust parameters.
 
 | Event | Payload | When |
 |---|---|---|
-| `hotkey-toggle` | `string` — the `system` of the matching binding | Low-level keyboard hook, key-down only, no auto-repeat (a key must be released before it fires again), only when `session.is_target_active` is true AND the foreground window is not the overlay. The hook never swallows keys: it always calls `CallNextHookEx`. |
+| `hotkey-toggle` | `string` — the `system` of the matching binding | Low-level keyboard hook, key-down only, no auto-repeat (a key must be released before it fires again), only when `session.is_target_active` is true AND the foreground window is the Roblox player (`RobloxPlayerBeta.exe`). The hook never swallows keys: it always calls `CallNextHookEx`. |
 | `radio-ptt-state` | `boolean` | Unchanged event, but driven by `ptt_vk` from `set_keybinds` (default `0x14` CapsLock until the front end sends one). The hard-coded `N` key is removed. Fires regardless of foreground window (existing behaviour). |
 | `displays-changed` | `DisplayConfig` (same shape as `get_display_config`) | When monitor count or any monitor's bounds/scale change; checked about every 2 s in an existing background thread. |
 
@@ -34,4 +34,4 @@ Front-end rules for which keys are sent (lane F owns this):
 
 - `keybinds: RwLock<Vec<KeyBinding>>`, `ptt_vk: AtomicU32` (default `0x14`)
 - `previous_foreground: RwLock<Option<isize>>`
-- `overlay_hwnd: AtomicIsize` (set in `lib.rs` setup; read by the hook so the callback stays fast)
+- Hotkeys and focus memory act only when the foreground window belongs to `RobloxPlayerBeta.exe` (`overlay/roblox.rs`, cached per process id so the hook stays fast)

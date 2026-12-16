@@ -1,7 +1,7 @@
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicIsize, AtomicU32};
+use std::sync::atomic::AtomicU32;
 use std::sync::Arc;
 
 /// CapsLock, used for push-to-talk until the front end sends its own key.
@@ -54,7 +54,6 @@ pub struct AppState {
     pub keybinds: RwLock<Vec<KeyBinding>>,
     pub ptt_vk: AtomicU32,
     pub previous_foreground: RwLock<Option<isize>>,
-    pub overlay_hwnd: AtomicIsize,
 }
 
 impl AppState {
@@ -67,7 +66,6 @@ impl AppState {
             keybinds: RwLock::new(Vec::new()),
             ptt_vk: AtomicU32::new(DEFAULT_PTT_VK),
             previous_foreground: RwLock::new(None),
-            overlay_hwnd: AtomicIsize::new(0),
         }
     }
 }

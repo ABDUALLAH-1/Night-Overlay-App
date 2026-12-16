@@ -152,9 +152,13 @@ pub fn focus_window(app_handle: AppHandle, state: State<'_, Arc<AppState>>) {
                         BringWindowToTop, GetForegroundWindow, SetForegroundWindow,
                     };
                     let h = windows::Win32::Foundation::HWND(hwnd.0 as _);
+                    // Remember the game only: restoring any other app (or
+                    // one saved long ago) would pull it over the game.
                     let previous = GetForegroundWindow();
-                    if !previous.0.is_null() && previous != h {
-                        *state.previous_foreground.write() = Some(previous.0 as isize);
+                    if previous != h {
+                        let raw = previous.0 as isize;
+                        *state.previous_foreground.write() =
+                            crate::overlay::roblox::is_roblox_window(raw).then_some(raw);
                     }
                     crate::overlay::clickthrough::set_click_through(hwnd.0 as isize, false);
                     let _ = BringWindowToTop(h);

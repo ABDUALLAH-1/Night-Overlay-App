@@ -8,7 +8,6 @@ pub mod state;
 pub mod watcher;
 
 use crate::state::AppState;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -59,20 +58,12 @@ pub fn run() {
                 .visible(true)
                 .build()?;
 
-            // Cover the primary monitor's full bounds: a maximized window
-            // stops at the taskbar.
-            if let Ok(Some(monitor)) = window.primary_monitor() {
-                let _ = window.set_position(*monitor.position());
-                let _ = window.set_size(*monitor.size());
-            }
+            overlay::displays::fit_to_primary_monitor(&window);
 
             // 3. Configure Windows native overlay styles.
             #[cfg(target_os = "windows")]
             if let Ok(hwnd) = window.hwnd() {
                 overlay::clickthrough::apply_overlay_styles(hwnd.0 as isize);
-                state_clone
-                    .overlay_hwnd
-                    .store(hwnd.0 as isize, Ordering::Relaxed);
             }
 
             // 4. Start subsystem background engines.

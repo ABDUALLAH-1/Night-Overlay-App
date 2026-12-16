@@ -1,4 +1,4 @@
-use crate::overlay::displays::get_displays;
+use crate::overlay::displays::{fit_main_window, get_displays};
 use crate::state::AppState;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -61,6 +61,7 @@ pub fn start_hit_test_engine(app_handle: AppHandle, state: Arc<AppState>) {
                 last_display_check = Instant::now();
                 let current = get_displays(&app_handle);
                 if current != displays {
+                    fit_main_window(&app_handle);
                     let _ = app_handle.emit("displays-changed", &current);
                     displays = current;
                 }

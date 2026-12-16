@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -68,5 +68,21 @@ pub fn get_displays(app_handle: &AppHandle) -> DisplayConfig {
         current_display_id: "auto".to_string(),
         active_display_id: active_id,
         displays,
+    }
+}
+
+/// Covers the primary monitor's full bounds. A maximized window stops at the
+/// taskbar, so position and size are set explicitly, and again whenever the
+/// monitor layout changes.
+pub fn fit_to_primary_monitor(window: &WebviewWindow) {
+    if let Ok(Some(monitor)) = window.primary_monitor() {
+        let _ = window.set_position(*monitor.position());
+        let _ = window.set_size(*monitor.size());
+    }
+}
+
+pub fn fit_main_window(app_handle: &AppHandle) {
+    if let Some(window) = app_handle.get_webview_window("main") {
+        fit_to_primary_monitor(&window);
     }
 }

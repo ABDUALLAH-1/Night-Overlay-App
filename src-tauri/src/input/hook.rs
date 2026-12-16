@@ -46,9 +46,10 @@ fn on_key_down(context: &HookContext, vk: u32) {
         let _ = context.app_handle.emit("radio-ptt-state", true);
     }
 
-    let overlay = state.overlay_hwnd.load(Ordering::Relaxed);
+    // Only while the game itself is in front: the overlay handles its own
+    // keys when focused, and other apps (browser, chat) must keep theirs.
     let foreground = unsafe { GetForegroundWindow() };
-    if foreground.0 as isize == overlay {
+    if !crate::overlay::roblox::is_roblox_window(foreground.0 as isize) {
         return;
     }
 
