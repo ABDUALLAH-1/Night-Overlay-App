@@ -422,14 +422,22 @@ router.put('/api/player/character/:citizenId', protectedLimiter, requireAuth, as
   const db = getDb();
   if (!db) return res.status(503).json({ error: 'database_unavailable' });
 
-  const updates = req.body || {};
+  const updates = { ...(req.body || {}) };
+
+  // Dotted or operator keys ("job.name", "$set") would reach nested or
+  // protected fields through $set, so only plain top-level keys are accepted.
+  for (const key of Object.keys(updates)) {
+    if (key.includes('.') || key.startsWith('$')) delete updates[key];
+  }
+  if (!clientMaySetJob && 'job' in updates) {
+    return res.status(403).json({ error: 'job_not_editable', message: 'Jobs are assigned by staff.' });
+  }
 
   try {
     // Identity and ownership fields are never client-editable.
     delete updates._id;
     delete updates.citizenId;
     delete updates.robloxId;
-    if (!clientMaySetJob) delete updates.job;
 
     const result = await db.collection('characters').updateOne(
       ownedCitizenFilter(req),

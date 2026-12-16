@@ -297,6 +297,7 @@ router.post('/api/auth/roblox-verify', publicLimiter, async (req, res) => {
     let displayName = trimmed;
 
     // Resolve username via official Roblox API
+    let lookupFailed = false;
     if (!robloxId) {
       try {
         const rbxRes = await fetch('https://users.roblox.com/v1/usernames/users', {
@@ -304,6 +305,7 @@ router.post('/api/auth/roblox-verify', publicLimiter, async (req, res) => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ usernames: [trimmed], excludeBannedUsers: false }),
         });
+        lookupFailed = !rbxRes.ok;
         if (rbxRes.ok) {
           const sData = await rbxRes.json();
           const found = sData.data?.[0];
@@ -314,12 +316,16 @@ router.post('/api/auth/roblox-verify', publicLimiter, async (req, res) => {
           }
         }
       } catch (err) {
-        logger.warn('[AuthRoute] Roblox user lookup fallback:', { error: err.message });
+        lookupFailed = true;
+        logger.warn('[AuthRoute] Roblox user lookup failed:', { error: err.message });
       }
     }
 
     // An unresolved name must not fall back to a shared account: every player
     // whose lookup failed would land in the same characters and money.
+    if (!robloxId && lookupFailed) {
+      return res.status(503).json({ success: false, error: 'Roblox could not be reached. Try again in a moment.' });
+    }
     if (!robloxId) {
       return res.status(404).json({ success: false, error: 'Roblox user not found. Check the username and try again.' });
     }

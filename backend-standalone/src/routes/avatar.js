@@ -230,14 +230,16 @@ const baselineGuards = [protectedLimiter, requireAuth, requireOwnedCitizen];
  * POST /api/avatar/baseline
  */
 router.post('/api/avatar/baseline', ...baselineGuards, async (req, res) => {
-  const { citizenId, userId, draft, characterName } = req.body || {};
+  const { citizenId, draft, characterName } = req.body || {};
   if (!citizenId || !draft) {
     return res.status(400).json({ error: 'missing_parameters' });
   }
 
   try {
     const { store } = await getAvatarServices();
-    const targetUserId = String(userId || draft.userId || '1');
+    // Verification later checks this account's live avatar, so it must be the
+    // signed-in player, never an account named in the request.
+    const targetUserId = String(req.robloxUser.id);
     const profile = await store.saveAvatarBaseline({
       citizenId: String(citizenId),
       userId: targetUserId,
