@@ -46,7 +46,9 @@ export function NightPauseMenu({
     date: 'SUN, NOV 08',
   });
 
+  // The clock only ticks while the menu is visible.
   useEffect(() => {
+    if (!isOpen) return;
     const updateTime = () => {
       const now = new Date();
       const hours = String(now.getHours()).padStart(2, '0');
@@ -64,7 +66,7 @@ export function NightPauseMenu({
     updateTime();
     const interval = setInterval(updateTime, 1000);
     return () => clearInterval(interval);
-  }, []);
+  }, [isOpen]);
 
   // 3D Spatial Mouse Parallax Motion Values
   const mouseX = useMotionValue(0);
