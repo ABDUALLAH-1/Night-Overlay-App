@@ -39,8 +39,10 @@ fn get_latest_log_file(dir: &PathBuf) -> Option<PathBuf> {
         }
     }
 
-    files.sort_by(|a, b| b.1.cmp(&a.1));
-    files.first().map(|f| f.0.clone())
+    files
+        .into_iter()
+        .max_by_key(|(_, modified)| *modified)
+        .map(|(path, _)| path)
 }
 
 pub fn start_log_watcher(app_handle: AppHandle, state: Arc<AppState>) {

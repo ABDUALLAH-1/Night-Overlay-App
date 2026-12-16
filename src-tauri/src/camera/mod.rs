@@ -1,6 +1,6 @@
-/// Native Win32 Screen Capture Camera Engine for NightOS Overlay
-/// Captures the active desktop/game viewport using GDI BitBlt
-/// and formats it as an instant Base64 BMP data URL.
+//! Native Win32 Screen Capture Camera Engine for NightOS Overlay
+//! Captures the active desktop/game viewport using GDI BitBlt
+//! and formats it as an instant Base64 BMP data URL.
 
 #[cfg(target_os = "windows")]
 use windows::Win32::Foundation::*;
@@ -11,7 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 fn to_base64(data: &[u8]) -> String {
     const CHARSET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut result = String::with_capacity((data.len() + 2) / 3 * 4);
+    let mut result = String::with_capacity(data.len().div_ceil(3) * 4);
 
     for chunk in data.chunks(3) {
         let b0 = chunk[0] as usize;

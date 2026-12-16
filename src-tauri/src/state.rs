@@ -22,7 +22,7 @@ pub struct KeyBinding {
     pub system: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameSessionInfo {
     pub place_id: Option<String>,
@@ -33,19 +33,6 @@ pub struct GameSessionInfo {
     pub roblox_username: String,
 }
 
-impl Default for GameSessionInfo {
-    fn default() -> Self {
-        Self {
-            place_id: None,
-            is_in_game: false,
-            game_active: false,
-            is_target_active: false,
-            roblox_id: String::new(),
-            roblox_username: String::new(),
-        }
-    }
-}
-
 pub struct AppState {
     pub active_rects: Arc<RwLock<HashMap<String, WidgetRect>>>,
     pub session: Arc<RwLock<GameSessionInfo>>,
@@ -54,6 +41,12 @@ pub struct AppState {
     pub keybinds: RwLock<Vec<KeyBinding>>,
     pub ptt_vk: AtomicU32,
     pub previous_foreground: RwLock<Option<isize>>,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl AppState {
