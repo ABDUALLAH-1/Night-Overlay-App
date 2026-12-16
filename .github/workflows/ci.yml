@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend-standalone/package-lock.json
+
+      - name: Install front-end dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build front end
+        run: npm run build
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Cargo check
+        working-directory: src-tauri
+        run: cargo check --locked
+
+      - name: Install backend dependencies
+        working-directory: backend-standalone
+        run: npm ci
+
+      - name: Backend tests
+        working-directory: backend-standalone
+        run: npm test
