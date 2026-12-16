@@ -15,9 +15,19 @@ import type {
 } from '@/overlayApi';
 import { normalizeKey } from '@/lib/settingsStore';
 
+// Only the top-level overlay page owns the native bridge. A copy of the app
+// loaded inside an iframe must not drive the window, focus or hit-test.
+const isTopLevelWindow = (() => {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.top === window;
+  } catch {
+    return false;
+  }
+})();
+
 export const isTauriEnvironment =
-  typeof window !== 'undefined' &&
-  ('__TAURI_INTERNALS__' in window || '__TAURI__' in window);
+  isTopLevelWindow && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window);
 
 const localWidgetRects = new Map<string, WidgetRect>();
 
@@ -383,7 +393,7 @@ export const tauriApi: NightOSOverlayAPI = {
 };
 
 // Mount window.nightosAPI & backward-compatible window.electronAPI
-if (typeof window !== 'undefined') {
+if (isTopLevelWindow) {
   (window as unknown as { nightosAPI: NightOSOverlayAPI; electronAPI: NightOSOverlayAPI }).nightosAPI = tauriApi;
   if (isTauriEnvironment || !window.electronAPI) {
     (window as unknown as { nightosAPI: NightOSOverlayAPI; electronAPI: NightOSOverlayAPI }).electronAPI = tauriApi;
