@@ -160,7 +160,7 @@ NightOS Overlay/
 
 ## 3. Voice Communication Engine Architecture
 
-Tailored specifically for **Roblox ER:LC (Emergency Response: Liberty County)** using `livekit-client`, Web Audio API, and `uiohook-napi`.
+Tailored specifically for **Roblox ER:LC (Emergency Response: Liberty County)** using `livekit-client`, Web Audio API, and the Rust keyboard hook (radio PTT).
 
 ### 3.1 Coordinate System & Distance Model
 - **2D Map Plane:** ER:LC API provides 2D coordinates: `LocationX` (horizontal) and `LocationZ` (vertical) on a $3121 \times 3121$ pixel map centered at $(0, 0)$.
