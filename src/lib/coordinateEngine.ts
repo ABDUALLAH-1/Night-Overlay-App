@@ -127,13 +127,6 @@ export function worldStudsToErlcLocation(worldX: number, worldZ: number) {
   };
 }
 
-export function erlcLocationToWorldStuds(lx: number, lz: number) {
-  return {
-    worldX: 4641.842 - 2 * lz,
-    worldZ: -5426.232 + 2 * lx,
-  };
-}
-
 export function pctToErlcLocation(pctX: number, pctY: number): PolygonVertex {
   const mapPxX = (pctX / 100) * 29700;
   const mapPxY = (pctY / 100) * 29700;

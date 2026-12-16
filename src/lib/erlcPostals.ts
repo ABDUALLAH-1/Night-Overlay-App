@@ -168,10 +168,3 @@ export function searchPostals(query: string): ErlcPostal[] {
   );
 }
 
-/**
- * Find postal by exact postal code string
- */
-export function getPostalByCode(code: string): ErlcPostal | undefined {
-  const clean = code.trim();
-  return ERLC_POSTALS.find((p) => p.postal === clean);
-}
