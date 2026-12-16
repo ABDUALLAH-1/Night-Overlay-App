@@ -727,8 +727,31 @@ fn should_fallback_to_index(path: &str, accepts_html: bool) -> bool {
 
 /// Files under any `assets/` folder are hashed build outputs (Vite and the
 /// iframe apps' own bundles), so their content never changes.
+/// Vite's own `assets/` output is always content-hashed. Iframe apps also
+/// keep fixed-name files under `<app>/assets/` (e.g. `atm/assets/js/bank.js`),
+/// so there only names ending in a build hash are immutable.
 fn is_hashed_asset(path: &str) -> bool {
-    path.starts_with("assets/") || path.contains("/assets/")
+    if path.starts_with("assets/") {
+        return true;
+    }
+    path.contains("/assets/") && path.rsplit('/').next().is_some_and(has_content_hash)
+}
+
+/// Matches bundler names like `sky-index-BTqWejI-.js`: an 8-character hash
+/// after the last `-` of the stem. Requiring an uppercase letter or digit
+/// keeps plain words (`police-dispatch.js`) out.
+fn has_content_hash(file_name: &str) -> bool {
+    let Some((stem, _)) = file_name.rsplit_once('.') else {
+        return false;
+    };
+    let bytes = stem.as_bytes();
+    if bytes.len() < 10 || bytes[bytes.len() - 9] != b'-' {
+        return false;
+    }
+    let hash = &bytes[bytes.len() - 8..];
+    hash.iter()
+        .all(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
+        && hash.iter().any(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
 }
 
 #[cfg(not(debug_assertions))]
@@ -866,7 +889,12 @@ mod tests {
     #[test]
     fn nested_assets_are_cached_immutably() {
         assert!(is_hashed_asset("assets/app.js"));
-        assert!(is_hashed_asset("phone/assets/sky-index.js"));
+        assert!(is_hashed_asset("phone/assets/sky-index-BTqWejI-.js"));
+        assert!(is_hashed_asset("phone/assets/sky-index-Bo-PhxYn.css"));
+        assert!(!is_hashed_asset("phone/assets/sky-index.js"));
+        assert!(!is_hashed_asset("atm/assets/js/bank.js"));
+        assert!(!is_hashed_asset("atm/assets/js/police-dispatch.js"));
+        assert!(!is_hashed_asset("vendor/assets/jquery-3.6.0.min.js"));
         assert!(!is_hashed_asset("phone/index.html"));
         assert!(!is_hashed_asset("myassets/app.js"));
     }
