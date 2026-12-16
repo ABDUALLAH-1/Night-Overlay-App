@@ -37,6 +37,9 @@ jobs:
         working-directory: src-tauri
         run: cargo check --locked
 
+      - name: Rust unit tests
+        run: npm run test:rust
+
       - name: Install backend dependencies
         working-directory: backend-standalone
         run: npm ci
