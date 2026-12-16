@@ -10,6 +10,9 @@ const logger = require('../logger');
 const MAX_AMOUNT = 1_000_000_000;
 const VALET_FEE = 250;
 
+// What GET /characters shows for documents stored without these fields.
+const DEFAULT_BALANCES = { cash: 500, bank: 5000 };
+
 // from/to: the balance fields debited and credited for the operation.
 const OPERATIONS = {
   deposit: { from: 'cash', to: 'bank' },
@@ -33,10 +36,29 @@ function balances(doc) {
   return { cash: doc.cash ?? 0, bank: doc.bank ?? 0 };
 }
 
-async function findTransferTarget(characters, target, senderCitizenId) {
+// IBANs are "OK" + the citizen ID padded to six digits. Documents without a
+// stored iban show that derived form, so it must find them too.
+function citizenIdFromIban(iban) {
+  const match = /^OK(\d{1,6})$/.exec(iban);
+  return match ? String(Number(match[1])) : null;
+}
+
+async function findTransferTarget(characters, target) {
   const key = typeof target === 'string' ? target.trim() : '';
-  if (!key || key === senderCitizenId) return null;
-  return characters.findOne({ $or: [{ citizenId: key }, { iban: key.toUpperCase() }] });
+  if (!key) return null;
+  const iban = key.toUpperCase();
+  const candidates = [{ citizenId: key }, { iban }];
+  const derived = citizenIdFromIban(iban);
+  if (derived) candidates.push({ citizenId: derived, iban: { $exists: false } });
+  return characters.findOne({ $or: candidates });
+}
+
+// Older documents may lack cash or bank; give them the balances the app has
+// been showing, so the conditional $inc below sees the same numbers.
+async function backfillBalances(characters, filter) {
+  for (const [field, value] of Object.entries(DEFAULT_BALANCES)) {
+    await characters.updateOne({ ...filter, [field]: { $exists: false } }, { $set: { [field]: value } });
+  }
 }
 
 /**
@@ -60,9 +82,34 @@ async function applyMoneyTransaction(db, { citizenId, robloxId, type, amount, ta
 
   let recipient = null;
   if (type === 'transfer') {
-    recipient = await findTransferTarget(characters, target, citizenId);
-    if (!recipient) return fail(404, 'recipient_not_found', 'No other citizen has that ID or IBAN.');
+    recipient = await findTransferTarget(characters, target);
+    if (!recipient || recipient.citizenId === citizenId) {
+      return fail(404, 'recipient_not_found', 'No other citizen has that ID or IBAN.');
+    }
+    await backfillBalances(characters, { _id: recipient._id });
   }
+  await backfillBalances(characters, owner);
+
+  // A crash between the debit and the credit must leave a trace: the record
+  // stays "pending" until the transfer is settled or refunded.
+  const transfers = db.collection('money_transfers');
+  let transferId = null;
+  if (recipient) {
+    const record = await transfers.insertOne({
+      from: citizenId,
+      to: recipient.citizenId,
+      amount: value,
+      status: 'pending',
+      createdAt: new Date(),
+    });
+    transferId = record.insertedId;
+  }
+  const settle = (status) =>
+    transferId
+      ? transfers.updateOne({ _id: transferId }, { $set: { status, settledAt: new Date() } }).catch((err) =>
+          logger.error('[Money] Could not settle transfer record:', { transferId, status, error: err.message })
+        )
+      : null;
 
   const inc = {};
   if (op.from) inc[op.from] = -value;
@@ -74,7 +121,10 @@ async function applyMoneyTransaction(db, { citizenId, robloxId, type, amount, ta
     { $inc: inc, $set: { updatedAt: new Date() } },
     { returnDocument: 'after' }
   );
-  if (!updated) return fail(400, 'insufficient_funds', `Insufficient ${op.from} balance.`);
+  if (!updated) {
+    await settle('declined');
+    return fail(400, 'insufficient_funds', `Insufficient ${op.from} balance.`);
+  }
 
   if (recipient) {
     try {
@@ -84,8 +134,11 @@ async function applyMoneyTransaction(db, { citizenId, robloxId, type, amount, ta
       );
       if (credited.matchedCount === 0) throw new Error('recipient disappeared');
     } catch (err) {
-      return refundTransfer(characters, owner, value, err);
+      const result = await refundTransfer(characters, owner, value, err);
+      await settle('refunded');
+      return result;
     }
+    await settle('completed');
   }
 
   return { status: 200, body: { success: true, ...balances(updated) } };

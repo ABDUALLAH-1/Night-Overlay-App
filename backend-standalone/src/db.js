@@ -22,6 +22,14 @@ async function ensureIndexes(database) {
     await chars.createIndex({ citizenId: 1 }, { unique: true, background: true });
     await chars.createIndex({ robloxId: 1, personaType: 1 }, { background: true });
     await chars.createIndex({ robloxId: 1 }, { background: true });
+    // Transfers find their recipient by IBAN, so one IBAN must name one citizen.
+    // Kept apart: existing duplicate IBANs must not stop the indexes below.
+    await chars
+      .createIndex({ iban: 1 }, { unique: true, sparse: true, background: true })
+      .catch((err) => logger.warn('[DB] IBAN index not created (duplicate IBANs?):', { error: err.message }));
+
+    const transfers = database.collection('money_transfers');
+    await transfers.createIndex({ status: 1, createdAt: -1 }, { background: true });
 
     const inv = database.collection('inventories');
     await inv.createIndex({ citizenId: 1 }, { unique: true, background: true });

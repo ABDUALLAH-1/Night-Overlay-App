@@ -17,6 +17,9 @@ const { applyMoneyTransaction } = require('../services/moneyTransactions');
 // Development keeps the dev bar's team switcher working.
 const clientMaySetJob = config.env !== 'production';
 
+// Fields PUT /api/player/character/:citizenId may change.
+const CLIENT_EDITABLE_FIELDS = ['metadata', 'job'];
+
 const router = express.Router();
 
 /**
@@ -423,27 +426,22 @@ router.put('/api/player/character/:citizenId', protectedLimiter, requireAuth, as
   const db = getDb();
   if (!db) return res.status(503).json({ error: 'database_unavailable' });
 
-  const updates = { ...(req.body || {}) };
-
-  // Dotted or operator keys ("job.name", "$set") would reach nested or
-  // protected fields through $set, so only plain top-level keys are accepted.
-  for (const key of Object.keys(updates)) {
-    if (key.includes('.') || key.startsWith('$')) delete updates[key];
-  }
-  if (!clientMaySetJob && 'job' in updates) {
+  const body = req.body || {};
+  if (!clientMaySetJob && Object.prototype.hasOwnProperty.call(body, 'job')) {
     return res.status(403).json({ error: 'job_not_editable', message: 'Jobs are assigned by staff.' });
   }
 
-  try {
-    // Identity and ownership fields are never client-editable.
-    delete updates._id;
-    delete updates.citizenId;
-    delete updates.robloxId;
-    // Balances change only through the money transaction route.
-    delete updates.cash;
-    delete updates.bank;
-    delete updates.crypto;
+  // Only fields the client is meant to edit reach $set. Anything else
+  // (balances, IBAN, PIN, identity, dotted paths like "job.name") is ignored.
+  const updates = {};
+  for (const key of CLIENT_EDITABLE_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(body, key)) updates[key] = body[key];
+  }
+  if (Object.keys(updates).length === 0) {
+    return res.status(400).json({ error: 'no_editable_fields' });
+  }
 
+  try {
     const result = await db.collection('characters').updateOne(
       ownedCitizenFilter(req),
       { $set: { ...updates, updatedAt: new Date() } }

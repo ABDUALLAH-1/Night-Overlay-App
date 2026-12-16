@@ -8,8 +8,12 @@ const { applyMoneyTransaction, MAX_AMOUNT, VALET_FEE } = require('../src/service
 
 function createMockDb(characters, { failCredit = false } = {}) {
   const docs = characters.map((c, i) => ({ _id: `id${i}`, ...c }));
-  const fieldMatches = (doc, key, cond) =>
-    cond && typeof cond === 'object' && '$gte' in cond ? doc[key] >= cond.$gte : doc[key] === cond;
+  const transfers = [];
+  const fieldMatches = (doc, key, cond) => {
+    if (cond && typeof cond === 'object' && '$gte' in cond) return doc[key] >= cond.$gte;
+    if (cond && typeof cond === 'object' && '$exists' in cond) return (key in doc) === cond.$exists;
+    return doc[key] === cond;
+  };
   const matches = (doc, filter) =>
     Object.entries(filter).every(([key, cond]) =>
       key === '$or' ? cond.some((sub) => matches(doc, sub)) : fieldMatches(doc, key, cond)
@@ -37,14 +41,31 @@ function createMockDb(characters, { failCredit = false } = {}) {
     },
     updateOne: async (filter, update) => {
       await tick();
-      if (failCredit) throw new Error('credit failed');
+      if (failCredit && update.$inc) throw new Error('credit failed');
       const doc = docs.find((d) => matches(d, filter));
       if (doc) apply(doc, update);
       return { matchedCount: doc ? 1 : 0 };
     },
   };
 
-  return { docs, collection: () => characterCollection };
+  const transferCollection = {
+    insertOne: async (doc) => {
+      const insertedId = `t${transfers.length}`;
+      transfers.push({ _id: insertedId, ...doc });
+      return { insertedId };
+    },
+    updateOne: async (filter, update) => {
+      const doc = transfers.find((t) => t._id === filter._id);
+      if (doc) Object.assign(doc, update.$set);
+      return { matchedCount: doc ? 1 : 0 };
+    },
+  };
+
+  return {
+    docs,
+    transfers,
+    collection: (name) => (name === 'money_transfers' ? transferCollection : characterCollection),
+  };
 }
 
 const ALICE = { citizenId: '101', robloxId: 'r1', cash: 1000, bank: 5000, iban: 'OK000101' };
@@ -110,6 +131,7 @@ async function runTests() {
     const byIban = await run(db, { type: 'transfer', amount: 500, target: 'ok000202' });
     assert.strictEqual(byIban.status, 200);
     assert.strictEqual(db.docs[1].bank, 2100);
+    assert.deepStrictEqual(db.transfers.map((t) => t.status), ['completed', 'completed']);
     assert.strictEqual(total(db.docs[0]) + total(db.docs[1]), 6100);
     console.log('✓ Transfer passed');
   }
@@ -120,6 +142,7 @@ async function runTests() {
     assert.strictEqual((await run(db, { type: 'transfer', amount: 10, target: '101' })).body.error, 'recipient_not_found');
     assert.strictEqual((await run(db, { type: 'transfer', amount: 10, target: '999' })).body.error, 'recipient_not_found');
     assert.strictEqual((await run(db, { type: 'transfer', amount: 10 })).body.error, 'recipient_not_found');
+    assert.strictEqual((await run(db, { type: 'transfer', amount: 10, target: 'ok000101' })).body.error, 'recipient_not_found');
     assert.strictEqual((await run(db, { type: 'transfer', amount: 5001, target: '202' })).body.error, 'insufficient_funds');
     assert.deepStrictEqual([db.docs[0].bank, db.docs[1].bank], [5000, 100]);
     console.log('✓ Transfer refusals passed');
@@ -132,6 +155,7 @@ async function runTests() {
     assert.strictEqual(result.status, 502);
     assert.strictEqual(result.body.bank, 5000);
     assert.deepStrictEqual([db.docs[0].bank, db.docs[1].bank], [5000, 100]);
+    assert.strictEqual(db.transfers[0].status, 'refunded');
     console.log('✓ Refund on failed credit passed');
   }
 
@@ -172,7 +196,20 @@ async function runTests() {
     console.log('✓ Concurrent spending passed');
   }
 
-  console.log('\nAll 10 money transaction unit tests passed successfully!\n');
+  // Test 11: Documents stored without balances or an IBAN use the defaults the app shows
+  {
+    const legacyAlice = { citizenId: '101', robloxId: 'r1' };
+    const legacyBob = { citizenId: '202', robloxId: 'r2' };
+    const db = createMockDb([legacyAlice, legacyBob]);
+    const withdraw = await run(db, { type: 'withdraw', amount: 100 });
+    assert.deepStrictEqual(withdraw.body, { success: true, cash: 600, bank: 4900 });
+    const toDerivedIban = await run(db, { type: 'transfer', amount: 400, target: 'OK000202' });
+    assert.strictEqual(toDerivedIban.status, 200);
+    assert.deepStrictEqual([db.docs[1].cash, db.docs[1].bank], [500, 5400]);
+    console.log('✓ Legacy documents passed');
+  }
+
+  console.log('\nAll 11 money transaction unit tests passed successfully!\n');
 }
 
 runTests().catch((err) => {
