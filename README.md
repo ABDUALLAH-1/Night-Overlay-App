@@ -169,46 +169,75 @@ The full contract is in [`docs/REVIVAL-CONTRACT.md`](docs/REVIVAL-CONTRACT.md). 
 
 ---
 
-## 🛠️ Development & Building Guide
+## 🛠️ Getting Started
 
 ### Prerequisites
-- **Node.js** 22
-- **Rust** stable toolchain (`cargo`) plus the Tauri v2 Windows prerequisites (WebView2)
-- **Windows 10 / 11** (64-bit)
+- **Windows 10 / 11** (64-bit) with the WebView2 runtime (preinstalled on Windows 11).
+- **Node.js 22**.
+- **Rust via rustup** with the GNU toolchain: `rustup toolchain install stable-x86_64-pc-windows-gnu`.
+- **w64devkit** (MinGW `gcc`, `windres`, and NSIS for the installer). The `.bat` scripts expect it at `C:\Users\EL10_gazy\w64devkit`; change the `PATH`/`NSISDIR` lines if yours lives elsewhere.
 
-> ⚠️ **PowerShell Execution Note:** On many Windows systems, running `.ps1` scripts is disabled by default. Always use `npm.cmd` or wrap commands in `cmd /c "..."`.
+> ⚠️ PowerShell often blocks `.ps1` shims: use `npm.cmd` or `cmd /c "npm …"`.
 
-### 1. Run in Development
-```bash
-start-dev.bat
-```
-Starts the local backend on port `20025` (if it is not already running), adds `cargo` and the GNU toolchain to `PATH`, and runs `npm run tauri:dev`. To run only the app:
-```bash
-cmd /c "npm run tauri:dev"
-```
-This starts Vite (`npm run dev:web`, `http://localhost:5173`) and opens the transparent overlay window.
+Two machine-specific facts the scripts already handle:
+- rustup defaults to the MSVC toolchain, which needs Visual Studio. The scripts set `RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu`.
+- `windres` fails on the space in this folder's path. The scripts build into `CARGO_TARGET_DIR=%SystemDrive%\nightos-target`. Set both variables yourself when you run `cargo` or `npm run tauri:*` by hand.
 
-### 2. Lint and Quality Check
+### 1. Install
 ```bash
-cmd /c "npm run lint"
-cd src-tauri && cargo check
+npm ci
+cd backend-standalone && npm ci
 ```
+The backend reads `backend-standalone/.env` (see `.env.example`): `MONGO_URI`, LiveKit and ER:LC keys. Without `MONGO_URI` it still starts, with database features off.
 
-### 3. Front-End Build & Type Checking
-```bash
-cmd /c "npm run build"
-```
-Runs `tsc -b` and `vite build` (React bundle in `dist/`, which the release `.exe` embeds).
+### 2. Run
+| Goal | Command |
+|---|---|
+| Full desktop app (backend on `20025` + Tauri dev window) | `start-dev.bat` |
+| UI only, in any browser | `npm run dev:web`, then open `http://localhost:5173` |
 
-### 4. Tests
-```bash
-cmd /c "npm run test:avatar"
-cd backend-standalone && npm test
-```
-`test:avatar` bundles the pure avatar normalization, classification, verification, enforcement, and store-validation tests with esbuild (no test framework). The backend tests use mocks and need no database.
+In the browser preview there is no Tauri runtime. The app starts awake, Tauri events are no-ops, and `/api` is proxied to `http://127.0.0.1:20025` (override with `VITE_BACKEND_URL`). Use **Fast Login** on the sign-in screen, then press **Ctrl+Shift+D** in game for the dev bar, which opens every panel, switches team, and toggles items. **Ctrl+Shift+M** opens the map editor.
 
-### 5. Package Windows Installer
+### 3. Check
+| Check | Command |
+|---|---|
+| Lint (oxlint) | `npm run lint` |
+| Types + production bundle | `npm run build` |
+| Arabic-strings guard | `node scripts/check-i18n.cjs` |
+| Avatar logic tests | `npm run test:avatar` |
+| Rust unit tests | `npm run test:rust` (writes the Common-Controls manifest the test exe needs) |
+| Rust lint | `cd src-tauri && cargo clippy --all-targets` |
+| Local shell proxy smoke test | `npm run test:proxy` (needs a debug build in `CARGO_TARGET_DIR`) |
+| Backend tests (mocked, no DB) | `cd backend-standalone && npm test` |
+
+CI (`.github/workflows/ci.yml`) runs lint, build, `cargo check`, the Rust tests and the backend tests.
+
+### 4. Build the installer
 ```bash
-cmd /c "npm run tauri:build"
+start-build.bat
 ```
-Builds the front end and the Rust app and produces an NSIS installer under `src-tauri/target/release/bundle/nsis/`. If `windres` fails because of the space in the project path, build from a junction without spaces (see `docs/PRODUCTION-READINESS.md`).
+It produces `release\NightOS-Setup.exe` (NSIS). The release `.exe` embeds `dist/` and serves `public/` itself.
+
+### Where things live
+| Path | What |
+|---|---|
+| `src/App.tsx` | App state machine (loading → sign-in → characters → in game) and which panel is open |
+| `src/components/systems/` | In-game panels (phone, radio, MDT, ATM, inventory, map, settings, …) |
+| `src/components/hud/`, `src/screens/` | HUD pieces and full-screen screens |
+| `src/lib/` | Stores (`gameStore`, `settingsStore`, `coordinateEngine`), API clients, `tauriApi.ts` (the only place that talks to Rust), `frameBridge.ts` (iframe messaging) |
+| `src/hooks/` | Keybinds, click-through rect registration, voice |
+| `public/<app>/` | Prebuilt iframe apps (see `public/VENDOR.md`) |
+| `src-tauri/src/` | Window, tray, keyboard hook, click-through loop, local server/proxy |
+| `backend-standalone/` | Express API (routes in `src/routes/`) |
+| `docs/REVIVAL-CONTRACT.md` | Every Rust command and event the UI uses |
+
+### Adding a panel
+1. Create `src/components/systems/NightThing.tsx` and render it from `App.tsx` with an `isOpen` state and an `onClose`.
+2. **Widget** (stays beside the game, does not take focus, like the phone or radio): call `useRegisterWidgetRect('thing', isOpen, ref)` so clicks inside it reach the overlay while the rest stays click-through. **Modal** (full screen, like the ATM or the MDT): add its open flag to `isModalMode` in `App.tsx`. App then takes keyboard focus while it is open and returns focus to Roblox when it closes.
+3. For a hotkey, add the action to `KeybindAction` and `DEFAULT_KEYBINDS` in `src/lib/settingsStore.ts`, and to `TOGGLE_SYSTEMS` in `src/hooks/useOverlayKeybinds.ts`. Only F-keys work while Roblox has focus (`GLOBAL_HOTKEY_ACTIONS`).
+4. A rarely used, heavy panel can load on demand with `React.lazy`, as the dev bar and map editor do.
+
+### Adding an iframe app
+1. Build it with relative asset paths (for a Vite app, `base: './'`) and copy the output to `public/<name>/`. Record it in `public/VENDOR.md`.
+2. Render `<iframe src="./<name>/index.html" />` in a panel. It is same-origin, so `/api` calls and the device cookie work as they do for the main UI.
+3. Exchange messages with `postToFrame` / `useFrameMessages` from `src/lib/frameBridge.ts`, and use `useFrameCloseKeys` so Escape and the close key work while the iframe has focus.
