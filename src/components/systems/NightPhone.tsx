@@ -319,6 +319,12 @@ export function NightPhone({
       if (data.type === 'NUI_CALL' && data.id) {
         respond(data.id, { success: true, ok: true, data: { saved: true } });
       }
+
+      // The phone OS hides its own UI after a successful `close` call, so the
+      // widget must close too or an empty phone frame stays on screen.
+      if (data.type === 'NUI_CALL' && data.endpoint === 'close') {
+        onClose();
+      }
     },
     [onClose, onTransaction, onValetRequest, onStartCall, onEndCall, onPayFine, sendOpenData]
   );
