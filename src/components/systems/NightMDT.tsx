@@ -6,17 +6,57 @@ import { useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/fr
 import { Button } from '@/components/ui/button';
 import { isPanelKeybind } from '@/lib/settingsStore';
 
+/** A fine the server saved after a citation was given in the MDT. */
+export interface IssuedFine {
+  id: string;
+  amount: number;
+  reason: string;
+  officerName: string;
+  department: string;
+  issuedAt: string;
+  paid: boolean;
+  citizenId?: string;
+}
+
 interface NightMDTProps {
   isOpen: boolean;
   onClose: () => void;
   serverPort?: number;
-  onIssueFine?: (data: {
-    citizenId: string;
-    amount: number;
-    reason: string;
-    officerName?: string;
-    department?: string;
-  }) => void;
+  onFineIssued?: (fine: IssuedFine) => void;
+}
+
+const isText = (value: unknown, max: number): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= max;
+
+// The message comes from the same-origin terminal page; it is still checked
+// field by field before the overlay shows anything from it.
+function toIssuedFine(value: unknown): IssuedFine | null {
+  if (!value || typeof value !== 'object') return null;
+  const fine = value as Record<string, unknown>;
+  if (
+    !isText(fine.id, 60) ||
+    typeof fine.amount !== 'number' ||
+    !Number.isInteger(fine.amount) ||
+    fine.amount < 1 ||
+    !isText(fine.reason, 200) ||
+    !isText(fine.officerName, 80) ||
+    !isText(fine.department, 80) ||
+    !isText(fine.issuedAt, 40) ||
+    typeof fine.paid !== 'boolean' ||
+    (fine.citizenId !== undefined && !isText(fine.citizenId, 12))
+  ) {
+    return null;
+  }
+  return {
+    id: fine.id,
+    amount: fine.amount,
+    reason: fine.reason,
+    officerName: fine.officerName,
+    department: fine.department,
+    issuedAt: fine.issuedAt,
+    paid: fine.paid,
+    ...(fine.citizenId !== undefined ? { citizenId: fine.citizenId as string } : {}),
+  };
 }
 
 const isMdtCloseKey = (e: KeyboardEvent) =>
@@ -29,7 +69,7 @@ const isMdtFrameCloseKey = (e: KeyboardEvent) => isMdtCloseKey(e) || isPanelKeyb
  * NightMDT (Mobile Data Terminal) for Night Town RP
  * Clean, borderless police terminal interface without redundant title bars or portal navigation.
  */
-export function NightMDT({ isOpen, onClose, onIssueFine }: NightMDTProps) {
+export function NightMDT({ isOpen, onClose, onFineIssued }: NightMDTProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
@@ -73,28 +113,12 @@ export function NightMDT({ isOpen, onClose, onIssueFine }: NightMDTProps) {
         return;
       }
 
-      // Fines & Citations created in MDT
-      if (
-        data.action === 'citation:create' ||
-        data.action === 'fine:create' ||
-        data.action === 'ticket:issue' ||
-        data.type === 'citation:create' ||
-        data.type === 'fine:create' ||
-        data.type === 'ticket:issue'
-      ) {
-        const citizenId = String(data.citizenId || data.target || data.playerId || '');
-        if (citizenId) {
-          onIssueFine?.({
-            citizenId,
-            amount: Number(data.amount || data.fine || 150),
-            reason: String(data.reason || data.title || 'Traffic / Penal Code Violation'),
-            officerName: data.officerName || 'LCPD Officer',
-            department: data.department || 'Liberty County Police Department (LCPD)',
-          });
-        }
+      if (data.type === 'fine:issued') {
+        const fine = toIssuedFine(data.fine);
+        if (fine) onFineIssued?.(fine);
       }
     },
-    [onClose, onIssueFine]
+    [onClose, onFineIssued]
   );
 
   useFrameMessages(iframeRef, isOpen, onMessage);

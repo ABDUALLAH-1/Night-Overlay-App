@@ -53,16 +53,34 @@ function valueMatches(value, cond) {
   });
 }
 
+// Dotted paths through arrays ('suspects.citizenId') match any element, as in Mongo.
+function arrayPathValues(doc, path) {
+  return path.split('.').reduce((values, key) => values.flatMap((value) => {
+    if (value == null) return [];
+    return Array.isArray(value) ? value.map((item) => item?.[key]) : [value[key]];
+  }), [doc]);
+}
+
 function matches(doc, filter = {}) {
   return Object.entries(filter).every(([key, cond]) => {
     if (key === '$or') return cond.some((sub) => matches(doc, sub));
     if (key === '$and') return cond.every((sub) => matches(doc, sub));
-    return valueMatches(getPath(doc, key), cond);
+    const value = getPath(doc, key);
+    if (value === undefined && key.includes('.')) {
+      const nested = arrayPathValues(doc, key).filter((v) => v !== undefined);
+      if (nested.length) return nested.some((v) => valueMatches(v, cond));
+    }
+    return valueMatches(value, cond);
   });
 }
 
 function applyUpdate(doc, update, inserting) {
   for (const [path, value] of Object.entries(update.$set || {})) setPath(doc, path, value);
+  for (const path of Object.keys(update.$unset || {})) {
+    const keys = path.split('.');
+    const parent = keys.length === 1 ? doc : getPath(doc, keys.slice(0, -1).join('.'));
+    if (parent && typeof parent === 'object') delete parent[keys[keys.length - 1]];
+  }
   for (const [path, amount] of Object.entries(update.$inc || {})) setPath(doc, path, (getPath(doc, path) ?? 0) + amount);
   for (const [path, value] of Object.entries(update.$push || {})) {
     const list = getPath(doc, path) || [];
@@ -184,6 +202,7 @@ class MemoryCollection {
       const next = structuredClone(doc);
       applyUpdate(next, update, false);
       this.checkUnique(next, doc);
+      for (const key of Object.keys(doc)) if (!(key in next)) delete doc[key];
       Object.assign(doc, next);
       return { matchedCount: 1, modifiedCount: 1, upsertedCount: 0 };
     }

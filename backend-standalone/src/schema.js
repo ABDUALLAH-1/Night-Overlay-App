@@ -40,16 +40,27 @@ const INDEXES = {
   police_shifts: [[{ robloxId: 1, status: 1 }], [{ citizenId: 1 }], [{ clockIn: -1 }]],
   police_officers: [[{ robloxId: 1, citizenId: 1 }, { unique: true }], [{ duty: 1 }], [{ updatedAt: -1 }]],
   mdt_incidents: [[{ incidentId: 1 }, { unique: true, sparse: true }], [{ createdAt: -1 }], [{ source: 1 }]],
-  mdt_reports: [[{ reportId: 1 }, { unique: true }], [{ createdAt: -1 }], [{ 'suspects.citizenId': 1 }]],
+  mdt_reports: [
+    [{ reportId: 1 }, { unique: true }],
+    [{ createdAt: -1 }],
+    [{ status: 1, createdAt: -1 }],
+    [{ 'suspects.citizenId': 1 }],
+    [{ 'createdBy.name': 1 }],
+  ],
   mdt_warrants: [
     [{ status: 1, createdAt: -1 }],
     [{ citizenId: 1 }, { sparse: true }],
     [{ warrantId: 1 }, { unique: true, sparse: true }],
+    [{ citizenId: 1, status: 1 }],
+    // One active warrant per report and citizen, even when two issue at once.
+    [{ reportId: 1, citizenId: 1 }, { unique: true, partialFilterExpression: { status: 'ACTIVE' } }],
   ],
   mdt_bolos: [
     [{ status: 1, createdAt: -1 }],
     [{ plate: 1 }, { sparse: true }],
     [{ boloId: 1 }, { unique: true, sparse: true }],
+    [{ status: 1, type: 1, createdAt: -1 }],
+    [{ type: 1, subjectId: 1, status: 1 }],
   ],
   mdt_jail_records: [[{ recordId: 1 }, { unique: true }], [{ citizenId: 1, createdAt: -1 }]],
   phone_data: [[{ deviceId: 1, namespace: 1 }, { unique: true }], [{ citizenId: 1 }]],

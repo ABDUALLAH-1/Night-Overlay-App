@@ -594,40 +594,6 @@ export const gameStore = {
     return postMoneyTransaction({ type: 'dev_grant', amount: validAmount });
   },
 
-  issueFine: (data: {
-    citizenId: string;
-    amount: number;
-    reason: string;
-    officerName?: string;
-    department?: string;
-  }): { success: boolean; error?: string; fine?: CharacterFine } => {
-    const validAmount = sanitizeAmount(data.amount);
-    if (!validAmount) return { success: false, error: 'Invalid fine amount' };
-
-    const newFine: CharacterFine = {
-      id: `fine_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`,
-      amount: validAmount,
-      reason: data.reason,
-      issuedAt: new Date().toISOString(),
-      officerName: data.officerName || 'Officer',
-      department: data.department || 'Liberty County Police Department (LCPD)',
-      paid: false,
-    };
-
-    const updatedCharacters = state.characters.map((c) => {
-      if (c.citizenId === data.citizenId) {
-        const fines = c.fines ? [...c.fines, newFine] : [newFine];
-        return { ...c, fines };
-      }
-      return c;
-    });
-
-    state = { ...state, characters: updatedCharacters };
-    notify();
-
-    return { success: true, fine: newFine };
-  },
-
   // ==========================================
   // VEHICLE DEALERSHIP & GARAGE OWNERSHIP
   // ==========================================
@@ -957,7 +923,7 @@ export function useGameStore() {
     payFine: gameStore.payFine,
     payValetFee: gameStore.payValetFee,
     grantDevCash: gameStore.grantDevCash,
-    issueFine: gameStore.issueFine,
+    refreshFines: gameStore.refreshFines,
     purchaseVehicle: gameStore.purchaseVehicle,
     setVehicleState: gameStore.setVehicleState,
     updateInventorySlots: gameStore.updateInventorySlots,
