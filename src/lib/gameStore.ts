@@ -436,9 +436,19 @@ export const gameStore = {
 
     // Persist deletion to MongoDB Atlas
     if (typeof window !== 'undefined' && window.nightosAPI?.db?.deleteCharacter && target.citizenId) {
+      const restore = () => {
+        if (state.characters.some((c) => c.citizenId === target.citizenId)) return;
+        state = { ...state, characters: [...state.characters, target] };
+        notify();
+      };
       window.nightosAPI.db.deleteCharacter(target.citizenId)
-        .then(() => console.log(`✓ [GameStore] Character #${target.citizenId} deleted from MongoDB Atlas`))
-        .catch((err) => console.error('[GameStore] Failed to delete character from MongoDB:', err));
+        .then((deleted) => {
+          if (!deleted) restore();
+        })
+        .catch((err) => {
+          console.error('[GameStore] Failed to delete character:', err);
+          restore();
+        });
     }
   },
 
@@ -446,7 +456,7 @@ export const gameStore = {
     const active = gameStore.getActiveCharacter();
     if (!active || !active.citizenId) return false;
     const cleanPin = String(newPin).trim();
-    if (!cleanPin || cleanPin.length < 4) return false;
+    if (!/^\d{4}$/.test(cleanPin)) return false;
 
     // Update in-memory state
     const updatedChars = state.characters.map((c, idx) => {
@@ -477,11 +487,27 @@ export const gameStore = {
     state = { ...state, characters: updatedChars };
     notify();
 
-    // Persist to MongoDB Atlas
+    // The server refuses anything but 4 digits; put the old PIN back if it does.
     if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateCharacterPin) {
-      window.nightosAPI.db.updateCharacterPin(active.citizenId, cleanPin).catch((err) => {
-        console.error('[GameStore] Failed to update PIN in MongoDB:', err);
-      });
+      const restore = () =>
+        updateCharacterWhere(
+          (c) => c.citizenId === active.citizenId,
+          (c) => ({
+            ...c,
+            pin: active.pin,
+            bankPin: active.bankPin,
+            inventory: active.inventory,
+          })
+        );
+      window.nightosAPI.db
+        .updateCharacterPin(active.citizenId, cleanPin)
+        .then((saved) => {
+          if (!saved) restore();
+        })
+        .catch((err) => {
+          console.error('[GameStore] Failed to update PIN:', err);
+          restore();
+        });
     }
 
     return true;
@@ -782,37 +808,21 @@ export const gameStore = {
     if (!item) return { success: false, error: 'Slot is empty' };
 
     const safeAmount = Math.max(1, Math.min(amount, item.count));
-
-    // Optimistically update sender slots locally
-    if (item.count - safeAmount <= 0) {
-      inv[slotIndex] = null;
-    } else {
-      inv[slotIndex] = { ...item, count: item.count - safeAmount };
+    if (typeof window === 'undefined' || !window.nightosAPI?.db?.transferItem) {
+      return { success: false, error: 'Server unavailable' };
     }
 
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i !== state.selectedCharIndex) return c;
-      return { ...c, inventory: inv };
-    });
-    state = { ...state, characters: updatedCharacters };
-    notify();
-
-    // Call atomic transfer in MongoDB
-    if (typeof window !== 'undefined' && window.nightosAPI?.db?.transferItem) {
-      try {
-        const res = await window.nightosAPI.db.transferItem(
-          char.citizenId,
-          targetCitizenId,
-          slotIndex,
-          safeAmount
-        );
-        return res;
-      } catch (err: any) {
-        return { success: false, error: err?.message || 'Transfer failed' };
+    // The server moves the stored item; the store adopts the inventory it answers with.
+    try {
+      const res = await window.nightosAPI.db.transferItem(char.citizenId, targetCitizenId, slotIndex, safeAmount);
+      if (res.success && Array.isArray(res.items) && res.items.length === 24) {
+        const items = res.items as (InventoryItem | null)[];
+        updateCharacterWhere((c) => c.citizenId === char.citizenId, (c) => ({ ...c, inventory: items }));
       }
+      return { success: res.success, error: res.error };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Transfer failed' };
     }
-
-    return { success: true };
   },
 
   // ==========================================

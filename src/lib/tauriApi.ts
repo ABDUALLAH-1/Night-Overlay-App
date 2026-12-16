@@ -321,6 +321,33 @@ export const tauriApi: NightOSOverlayAPI = {
         return false;
       }
     },
+    updateCharacterPin: async (citizenId: string, newPin: string) => {
+      try {
+        const res = await fetch(`/api/player/character/${encodeURIComponent(citizenId)}/pin`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
+          body: JSON.stringify({ pin: newPin }),
+        });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    },
+    transferItem: async (fromCitizenId: string, toCitizenId: string, fromSlotIndex: number, amount = 1) => {
+      try {
+        const res = await fetch(`/api/player/character/${encodeURIComponent(fromCitizenId)}/inventory/give`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
+          body: JSON.stringify({ slot: fromSlotIndex, amount, targetCitizenId: toCitizenId }),
+        });
+        const body = await res.json().catch(() => ({}));
+        return res.ok
+          ? { success: true, items: Array.isArray(body.items) ? body.items : undefined }
+          : { success: false, error: body.message || body.error || 'Transfer failed' };
+      } catch {
+        return { success: false, error: 'Server unreachable' };
+      }
+    },
     registerUser: async (robloxId: string, robloxUsername: string) => {
       try {
         const res = await fetch('/api/auth/roblox-verify', {
