@@ -1124,15 +1124,11 @@ export default function App() {
       <NightDealership
         isOpen={vehicleShopOpen}
         onClose={() => setVehicleShopOpen(false)}
-        onBuy={(data) => {
-          const res = purchaseVehicle({
-            model: data.vehicle,
-            label: data.vehicle.toUpperCase(),
-            price: Number(data.price) || 0,
-            paymentType: data.type === 'cash' ? 'cash' : 'bank',
-          });
+        onBuy={async (data) => {
+          const res = await purchaseVehicle({ model: data.vehicle, paymentType: data.type });
 
           if (res.success && res.vehicle) {
+            soundManager.cash();
             notify({
               title: 'NightDealership',
               description: language === 'ar'

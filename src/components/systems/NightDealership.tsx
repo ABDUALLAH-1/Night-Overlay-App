@@ -2,15 +2,12 @@ import { useCallback, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
-import { soundManager } from '@/lib/soundManager';
 import { useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
-import type { CharacterData } from '@/types';
 
 interface NightDealershipProps {
   isOpen: boolean;
   onClose: () => void;
-  character?: CharacterData;
-  onBuy?: (data: { type: string; vehicle: string; price: number }) => void;
+  onBuy?: (data: { type: 'cash' | 'bank'; vehicle: string }) => void;
 }
 
 const isDealershipCloseKey = (e: KeyboardEvent) =>
@@ -22,7 +19,6 @@ const isDealershipCloseKey = (e: KeyboardEvent) =>
 export function NightDealership({
   isOpen,
   onClose,
-  character,
   onBuy,
 }: NightDealershipProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -35,22 +31,16 @@ export function NightDealership({
       if (data.action === 'close') {
         onClose();
       } else if (data.action === 'buy') {
-        const { type, vehicle, price } = data;
-        if (character) {
-          const balance = type === 'cash' ? character.cash : character.bank;
-          if (balance < price) {
-            toast.error(`Insufficient ${type} funds ($${price.toLocaleString()} required)`);
-            return;
-          }
+        // Price and balance are decided by the backend; the result is announced
+        // by the caller once the server has answered.
+        if (typeof data.vehicle === 'string' && data.vehicle) {
+          onBuy?.({ type: data.type === 'cash' ? 'cash' : 'bank', vehicle: data.vehicle });
         }
-        soundManager.play('./atm/assets/sounds/money.ogg');
-        toast.success(`Vehicle ${vehicle.toUpperCase()} purchased successfully! Delivered to garage.`);
-        onBuy?.({ type, vehicle, price });
       } else if (data.action === 'testDrive') {
         toast.info(`Test Drive preview initiated for ${data.vehicle?.toUpperCase() || 'vehicle'}`);
       }
     },
-    [onClose, onBuy, character]
+    [onClose, onBuy]
   );
 
   useFrameMessages(iframeRef, isOpen, handleMessage);

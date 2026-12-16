@@ -58,32 +58,6 @@ export interface GameStoreState {
   selectedCharIndex: number;
 }
 
-// Generate realistic Night Town license plate (e.g. "NT 914")
-function generateUniquePlate(existingPlates: Set<string>): string {
-  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const nums = '0123456789';
-  for (let attempt = 0; attempt < 100; attempt++) {
-    let p = '';
-    for (let i = 0; i < 2; i++) p += nums[Math.floor(Math.random() * nums.length)];
-    for (let i = 0; i < 3; i++) p += letters[Math.floor(Math.random() * letters.length)];
-    for (let i = 0; i < 3; i++) p += nums[Math.floor(Math.random() * nums.length)];
-    if (!existingPlates.has(p)) return p;
-  }
-  return `NT ${Math.floor(100 + Math.random() * 900)}`;
-}
-
-// Map appropriate garage depending on vehicle class
-function getTargetGarage(category?: string): string {
-  const cat = (category || '').toLowerCase();
-  if (cat === 'plane' || cat === 'helicopter') {
-    return 'Night Town Regional Airfield';
-  }
-  if (cat === 'boat') {
-    return 'Night Town Marina Pier';
-  }
-  return 'Night Town Central Garage';
-}
-
 // Strict sanitizer to prevent integer overflows, float exploits, and negative balance injection
 function sanitizeAmount(amount: unknown): number | null {
   if (typeof amount !== 'number' || !Number.isFinite(amount) || isNaN(amount) || amount <= 0) {
@@ -670,83 +644,64 @@ export const gameStore = {
   // VEHICLE DEALERSHIP & GARAGE OWNERSHIP
   // ==========================================
 
-  purchaseVehicle: (data: {
+  /**
+   * The backend owns the price and the balance check; the client only names
+   * the model, so a tampered iframe cannot buy a vehicle for any price.
+   */
+  purchaseVehicle: async (data: {
     model: string;
-    label: string;
-    price: number;
-    category?: string;
-    color?: { r: number; g: number; b: number };
     paymentType: 'cash' | 'bank';
-  }): { success: boolean; error?: string; vehicle?: OwnedVehicle } => {
-    const price = sanitizeAmount(data.price);
-    if (!price) {
-      return { success: false, error: 'Invalid vehicle price' };
-    }
-
+  }): Promise<{ success: boolean; error?: string; vehicle?: OwnedVehicle }> => {
     const char = gameStore.getActiveCharacter();
-    const availableFunds = data.paymentType === 'cash' ? char.cash : char.bank;
-
-    if (availableFunds < price) {
-      return {
-        success: false,
-        error: `Insufficient ${data.paymentType === 'cash' ? 'cash in wallet' : 'funds in bank'}`,
-      };
+    if (!char.citizenId) {
+      return { success: false, error: 'No active character' };
     }
 
-    // Generate unique license plate
-    const existingPlates = new Set<string>();
-    state.characters.forEach((c) => (c.vehicles || []).forEach((v) => existingPlates.add(v.plate)));
-    const plate = generateUniquePlate(existingPlates);
-
-    const newVehicle: OwnedVehicle = {
-      id: `veh_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      plate,
-      model: data.model,
-      label: data.label || data.model.toUpperCase(),
-      price,
-      category: data.category || 'sedan',
-      color: data.color || { r: 12, g: 124, b: 255 },
-      garage: getTargetGarage(data.category),
-      state: 'stored',
-      fuel: 100,
-      engine: 1000,
-      body: 1000,
-      purchasedAt: new Date().toISOString().split('T')[0],
+    let response: Response;
+    let body: {
+      vehicle?: OwnedVehicle;
+      cash?: number;
+      bank?: number;
+      message?: string;
+      error?: string;
     };
+    try {
+      response = await fetch(
+        `/api/player/character/${encodeURIComponent(char.citizenId)}/vehicle/purchase`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
+          body: JSON.stringify({
+            model: data.model,
+            paymentType: data.paymentType,
+            robloxId: char.robloxId,
+          }),
+        }
+      );
+      body = await response.json().catch(() => ({}));
+    } catch {
+      return { success: false, error: 'Dealership server unreachable' };
+    }
 
-    const newCash = data.paymentType === 'cash' ? char.cash - price : char.cash;
-    const newBank = data.paymentType === 'bank' ? char.bank - price : char.bank;
+    if (!response.ok || !body.vehicle) {
+      return { success: false, error: body.message || body.error || 'Transaction rejected' };
+    }
 
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i !== state.selectedCharIndex) return c;
+    const vehicle = body.vehicle;
+    const updatedCharacters = state.characters.map((c) => {
+      if (c.citizenId !== char.citizenId) return c;
       return {
         ...c,
-        cash: newCash,
-        bank: newBank,
-        vehicles: [...(c.vehicles || []), newVehicle],
+        cash: typeof body.cash === 'number' ? body.cash : c.cash,
+        bank: typeof body.bank === 'number' ? body.bank : c.bank,
+        vehicles: [...(c.vehicles || []), vehicle],
       };
     });
 
     state = { ...state, characters: updatedCharacters };
     notify();
 
-    // Real MongoDB Atlas persistence: record vehicle + update money
-    if (typeof window !== 'undefined' && char.citizenId) {
-      if (window.electronAPI?.db?.addVehicle) {
-        window.electronAPI.db.addVehicle(char.citizenId, newVehicle).catch((err) =>
-          console.error('[GameStore] Error saving vehicle to MongoDB:', err)
-        );
-      }
-      if (window.electronAPI?.db?.updateMoney) {
-        window.electronAPI.db.updateMoney(char.citizenId, newCash, newBank, {
-          type: 'purchase',
-          amount: price,
-          label: `Dealership Purchase: ${newVehicle.label} [${newVehicle.plate}]`,
-        }).catch((err) => console.error('[GameStore] Error updating purchase funds in MongoDB:', err));
-      }
-    }
-
-    return { success: true, vehicle: newVehicle };
+    return { success: true, vehicle };
   },
 
   setVehicleState: (plate: string, vehicleState: 'stored' | 'out' | 'impounded', garage?: string) => {
