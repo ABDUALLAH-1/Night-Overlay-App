@@ -1,12 +1,9 @@
-import {
+import type {
+  LocalAudioTrack,
+  RemoteParticipant,
+  RemoteTrack,
+  RemoteTrackPublication,
   Room,
-  RoomEvent,
-  Track,
-  createLocalAudioTrack,
-  type LocalAudioTrack,
-  type RemoteParticipant,
-  type RemoteTrack,
-  type RemoteTrackPublication,
 } from 'livekit-client';
 
 import {
@@ -16,6 +13,13 @@ import {
   type VoiceEngineConfig,
 } from './types';
 import { AudioEngine } from './AudioEngine';
+
+type LiveKitModule = typeof import('livekit-client');
+
+// livekit-client is most of the bundle and only needed once voice connects,
+// so it loads on the first connect instead of at startup.
+let liveKitModule: Promise<LiveKitModule> | null = null;
+const loadLiveKit = () => (liveKitModule ??= import('livekit-client'));
 
 /**
  * Production-ready LiveKit communication service for Roblox ER:LC.
@@ -101,6 +105,7 @@ export class LiveKitService {
     try {
       // Ensure AudioContext is ready on connect attempt
       await this.audioEngine.ensureAudioContext();
+      const lk = await loadLiveKit();
 
       if (config.initialFrequency) {
         this.localData.radioFrequency = config.initialFrequency;
@@ -109,7 +114,7 @@ export class LiveKitService {
         this.localData.voiceRange = config.initialRange;
       }
 
-      this.room = new Room({
+      this.room = new lk.Room({
         adaptiveStream: true,
         dynacast: true,
         audioCaptureDefaults: {
@@ -123,7 +128,7 @@ export class LiveKitService {
         },
       });
 
-      this.setupRoomListeners(this.room);
+      this.setupRoomListeners(this.room, lk);
 
       await this.room.connect(config.livekitUrl, config.token, {
         autoSubscribe: true,
@@ -184,7 +189,7 @@ export class LiveKitService {
   /**
    * Configure Room Event Handlers
    */
-  private setupRoomListeners(room: Room): void {
+  private setupRoomListeners(room: Room, { RoomEvent, Track }: LiveKitModule): void {
     room.on(
       RoomEvent.TrackSubscribed,
       (track: RemoteTrack, _publication: RemoteTrackPublication, participant: RemoteParticipant) => {
@@ -247,6 +252,7 @@ export class LiveKitService {
    */
   private async initializeLocalMicrophone(): Promise<void> {
     if (!this.room) throw new Error('Room is not connected');
+    const { createLocalAudioTrack, Track } = await loadLiveKit();
 
     // Deliberately not swallowed: without a microphone the participant would
     // appear connected while being unable to speak. Let connect() fail and

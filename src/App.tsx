@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Loader2, Settings, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
@@ -36,9 +36,13 @@ import { NightSettings } from '@/components/systems/NightSettings';
 import { NightPauseMenu } from '@/components/systems/NightPauseMenu';
 import { AvatarSetupPanel } from '@/components/avatar/AvatarSetupPanel';
 import { AvatarVerificationDialog } from '@/components/avatar/AvatarVerificationDialog';
-import { DevMenuBar } from '@/components/dev/DevMenuBar';
-import { NightMapEditor } from '@/components/dev/NightMapEditor';
 import { Toaster } from '@/components/ui/sonner';
+
+// Developer-only tools sit behind hotkeys, so players never download them.
+const DevMenuBar = lazy(() => import('@/components/dev/DevMenuBar').then((m) => ({ default: m.DevMenuBar })));
+const NightMapEditor = lazy(() =>
+  import('@/components/dev/NightMapEditor').then((m) => ({ default: m.NightMapEditor }))
+);
 
 // Hooks & Libraries
 import { useOverlayKeybinds, runOverlaySystem, type KeybindHandlers } from '@/hooks/useOverlayKeybinds';
@@ -407,6 +411,9 @@ export default function App() {
   const [vehicleShopOpen, setVehicleShopOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [mapEditorOpen, setMapEditorOpen] = useState(false);
+  // Stays mounted after the first open so an unsaved drawing survives closing it.
+  const [mapEditorLoaded, setMapEditorLoaded] = useState(false);
+  if (mapEditorOpen && !mapEditorLoaded) setMapEditorLoaded(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pauseMenuOpen, setPauseMenuOpen] = useState(false);
   const [devMenuOpen, setDevMenuOpen] = useState(false);
@@ -1275,98 +1282,101 @@ export default function App() {
 
       {/* Dev & Quick Action Bar (GPS Teleporter, Team Switcher & Bag Sandbox) - Gated by secret key Ctrl+Shift+D */}
       {appState === 'IN_GAME' && devMenuOpen && (
-        <DevMenuBar
-          onClose={() => setDevMenuOpen(false)}
-          onToggleATM={() => {
-            setAtmOpen((prev) => !prev);
-          }}
-          onToggleDealership={() => {
-            setVehicleShopOpen((prev) => !prev);
-          }}
-          onTogglePhone={() => {
-            if (!hasItem('phone')) {
-              notify({
-                title: 'NightInventory',
-                description: language === 'ar' ? 'لا تمتلك هاتف NightPhone في حقيبتك!' : 'You do not have a NightPhone in your inventory!',
-                type: 'error',
-              });
-              return;
-            }
-            setPhoneOpen((prev) => !prev);
-          }}
-          onToggleInventory={() => setInventoryOpen((prev) => !prev)}
-          onToggleBadge={() => {
-            if (!isPolice()) {
-              notify({
-                title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
-                description: language === 'ar' ? 'شارة NightBadge مخصصة لقوات الشرطة فقط!' : 'NightBadge is restricted to police officers only!',
-                type: 'error',
-              });
-              return;
-            }
-            if (!hasItem('police_badge') && !hasItem('id_card')) {
-              notify({
-                title: 'NightInventory',
-                description: language === 'ar' ? 'لا تمتلك شارة NightBadge في حقيبتك!' : 'You do not have a NightBadge in your inventory!',
-                type: 'error',
-              });
-              return;
-            }
-            setBadgeOpen((prev) => !prev);
-          }}
-          onToggleRadio={() => {
-            if (!hasItem('radio')) {
-              notify({
-                title: 'NightInventory',
-                description: language === 'ar' ? 'لا تمتلك جهاز NightRadio في حقيبتك!' : 'You do not have a NightRadio in your inventory!',
-                type: 'error',
-              });
-              return;
-            }
-            setRadioOpen((prev) => !prev);
-          }}
-          onTogglePoliceHub={() => {
-            if (!isPolice()) {
-              notify({
-                title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
-                description: language === 'ar' ? 'نظام NightPoliceHub مصرح لقوات الشرطة فقط!' : 'NightPoliceHub is restricted to police officers only!',
-                type: 'error',
-              });
-              return;
-            }
-            setPoliceHubOpen((prev) => !prev);
-          }}
-          onToggleMDT={() => {
-            if (!isPolice()) {
-              notify({
-                title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
-                description: language === 'ar' ? 'حاسوب العمليات (NightMDT) مصرح لقوات الشرطة فقط!' : 'NightMDT Terminal is restricted to police officers only!',
-                type: 'error',
-              });
-              return;
-            }
-            setMdtOpen((prev) => !prev);
-          }}
-          onToggleDeath={() => {
-            if (isDead) {
-              coordinateEngine.resetKillWatermark();
-              setIsDead(false);
-            } else {
-              coordinateEngine.simulateKill('Suspect_99:77102');
-            }
-          }}
-          onToggleMap={() => setMapOpen((prev) => !prev)}
-          onToggleSettings={() => setSettingsOpen((prev) => !prev)}
-          onTogglePauseMenu={() => setPauseMenuOpen((prev) => !prev)}
-          onToggleMapEditor={() => setMapEditorOpen((prev) => !prev)}
-        />
+        <Suspense fallback={null}>
+          <DevMenuBar
+            onClose={() => setDevMenuOpen(false)}
+            onToggleATM={() => {
+              setAtmOpen((prev) => !prev);
+            }}
+            onToggleDealership={() => {
+              setVehicleShopOpen((prev) => !prev);
+            }}
+            onTogglePhone={() => {
+              if (!hasItem('phone')) {
+                notify({
+                  title: 'NightInventory',
+                  description: language === 'ar' ? 'لا تمتلك هاتف NightPhone في حقيبتك!' : 'You do not have a NightPhone in your inventory!',
+                  type: 'error',
+                });
+                return;
+              }
+              setPhoneOpen((prev) => !prev);
+            }}
+            onToggleInventory={() => setInventoryOpen((prev) => !prev)}
+            onToggleBadge={() => {
+              if (!isPolice()) {
+                notify({
+                  title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
+                  description: language === 'ar' ? 'شارة NightBadge مخصصة لقوات الشرطة فقط!' : 'NightBadge is restricted to police officers only!',
+                  type: 'error',
+                });
+                return;
+              }
+              if (!hasItem('police_badge') && !hasItem('id_card')) {
+                notify({
+                  title: 'NightInventory',
+                  description: language === 'ar' ? 'لا تمتلك شارة NightBadge في حقيبتك!' : 'You do not have a NightBadge in your inventory!',
+                  type: 'error',
+                });
+                return;
+              }
+              setBadgeOpen((prev) => !prev);
+            }}
+            onToggleRadio={() => {
+              if (!hasItem('radio')) {
+                notify({
+                  title: 'NightInventory',
+                  description: language === 'ar' ? 'لا تمتلك جهاز NightRadio في حقيبتك!' : 'You do not have a NightRadio in your inventory!',
+                  type: 'error',
+                });
+                return;
+              }
+              setRadioOpen((prev) => !prev);
+            }}
+            onTogglePoliceHub={() => {
+              if (!isPolice()) {
+                notify({
+                  title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
+                  description: language === 'ar' ? 'نظام NightPoliceHub مصرح لقوات الشرطة فقط!' : 'NightPoliceHub is restricted to police officers only!',
+                  type: 'error',
+                });
+                return;
+              }
+              setPoliceHubOpen((prev) => !prev);
+            }}
+            onToggleMDT={() => {
+              if (!isPolice()) {
+                notify({
+                  title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
+                  description: language === 'ar' ? 'حاسوب العمليات (NightMDT) مصرح لقوات الشرطة فقط!' : 'NightMDT Terminal is restricted to police officers only!',
+                  type: 'error',
+                });
+                return;
+              }
+              setMdtOpen((prev) => !prev);
+            }}
+            onToggleDeath={() => {
+              if (isDead) {
+                coordinateEngine.resetKillWatermark();
+                setIsDead(false);
+              } else {
+                coordinateEngine.simulateKill('Suspect_99:77102');
+              }
+            }}
+            onToggleMap={() => setMapOpen((prev) => !prev)}
+            onToggleSettings={() => setSettingsOpen((prev) => !prev)}
+            onTogglePauseMenu={() => setPauseMenuOpen((prev) => !prev)}
+            onToggleMapEditor={() => setMapEditorOpen((prev) => !prev)}
+          />
+        </Suspense>
       )}
 
       {/* Admin / Dev Map & Region Editor (draw polygons, safe/red zones, ATMs, Dealerships) */}
-      <NightMapEditor
-        isOpen={mapEditorOpen}
-        onClose={() => setMapEditorOpen(false)}
-      />
+      {mapEditorLoaded && (
+        <Suspense fallback={null}>
+          <NightMapEditor isOpen={mapEditorOpen} onClose={() => setMapEditorOpen(false)} />
+        </Suspense>
+      )}
 
       {/* Avatar entry gate: verifying overlay */}
       {avatarGateBusy && (
