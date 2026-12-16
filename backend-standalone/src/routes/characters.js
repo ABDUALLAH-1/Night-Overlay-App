@@ -11,6 +11,7 @@ const logger = require('../logger');
 const { config } = require('../config');
 const { purchaseVehicle } = require('../services/vehiclePurchase');
 const { applyMoneyTransaction } = require('../services/moneyTransactions');
+const { listFines } = require('../services/fines');
 
 // The job grants police powers (MDT data, ER:LC server commands), so players
 // cannot set it themselves in production; there it is assigned in the database.
@@ -158,6 +159,7 @@ router.get('/api/player/:robloxId/characters', protectedLimiter, requireAuth, as
         });
 
         const vehDocs = await db.collection('vehicles').find({ ownerCitizenId: char.citizenId }).toArray();
+        const fines = await listFines(db, char.citizenId);
 
         return {
           id: char._id ? char._id.toString() : char.id,
@@ -184,6 +186,7 @@ router.get('/api/player/:robloxId/characters', protectedLimiter, requireAuth, as
           },
           inventory: invDoc?.items || invDoc?.slots || [],
           vehicles: vehDocs || [],
+          fines,
           metadata: {
             health: char.health ?? char.metadata?.health ?? 100,
             armor: char.armor ?? char.metadata?.armor ?? 0,
@@ -464,7 +467,7 @@ router.post('/api/player/character/:citizenId/money/transaction', protectedLimit
   if (!db) return res.status(503).json({ error: 'database_unavailable' });
 
   const citizenId = String(req.params.citizenId).trim();
-  const { type, amount, target } = req.body || {};
+  const { type, amount, target, fineId } = req.body || {};
 
   try {
     const result = await applyMoneyTransaction(db, {
@@ -473,6 +476,7 @@ router.post('/api/player/character/:citizenId/money/transaction', protectedLimit
       type,
       amount,
       target,
+      fineId,
       allowDevGrant: config.env !== 'production',
     });
     if (result.status === 200) {
@@ -481,6 +485,24 @@ router.post('/api/player/character/:citizenId/money/transaction', protectedLimit
     res.status(result.status).json(result.body);
   } catch (err) {
     logger.error('[Characters] Money transaction failed:', { error: err.message }, req.id);
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+/**
+ * GET /api/player/character/:citizenId/fines
+ * The owner's fines, newest first.
+ */
+router.get('/api/player/character/:citizenId/fines', protectedLimiter, requireAuth, async (req, res) => {
+  const db = getDb();
+  if (!db) return res.status(503).json({ error: 'database_unavailable' });
+
+  try {
+    const owner = await db.collection('characters').findOne(ownedCitizenFilter(req), { projection: { citizenId: 1 } });
+    if (!owner) return res.status(403).json(CITIZEN_NOT_OWNED);
+    res.json({ success: true, fines: await listFines(db, owner.citizenId) });
+  } catch (err) {
+    logger.error('[Characters] Fines query failed:', { error: err.message }, req.id);
     res.status(500).json({ error: 'internal_error' });
   }
 });

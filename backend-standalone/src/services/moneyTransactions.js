@@ -6,6 +6,7 @@
 // ============================================================
 
 const logger = require('../logger');
+const { claimFine, releaseFine, completeFine } = require('./fines');
 
 const MAX_AMOUNT = 1_000_000_000;
 const VALET_FEE = 250;
@@ -18,7 +19,8 @@ const OPERATIONS = {
   deposit: { from: 'cash', to: 'bank' },
   withdraw: { from: 'bank', to: 'cash' },
   transfer: { from: 'bank' },
-  fine_payment: { from: 'bank' },
+  // The amount comes from the stored fine, never from the client.
+  fine_payment: { from: 'bank', fromFine: true },
   valet_fee: { from: 'bank', fixedAmount: VALET_FEE },
   // Credits money from nowhere, so only development servers accept it.
   dev_grant: { to: 'cash', devOnly: true },
@@ -66,19 +68,22 @@ async function backfillBalances(characters, filter) {
  * Returns { status, body } for the route to send; body carries the
  * character's balances after the operation.
  */
-async function applyMoneyTransaction(db, { citizenId, robloxId, type, amount, target, allowDevGrant = false }) {
+async function applyMoneyTransaction(db, { citizenId, robloxId, type, amount, target, fineId, allowDevGrant = false }) {
   const op = Object.prototype.hasOwnProperty.call(OPERATIONS, type) ? OPERATIONS[type] : null;
   if (!op) return fail(400, 'invalid_type', 'Unknown transaction type.');
   if (op.devOnly && !allowDevGrant) return fail(403, 'not_allowed', 'This transaction is not allowed on this server.');
 
-  const value = op.fixedAmount ?? parseAmount(amount);
-  if (!value) return fail(400, 'invalid_amount', `Amount must be a whole number from 1 to ${MAX_AMOUNT}.`);
+  const value = op.fromFine ? null : op.fixedAmount ?? parseAmount(amount);
+  if (!op.fromFine && !value) {
+    return fail(400, 'invalid_amount', `Amount must be a whole number from 1 to ${MAX_AMOUNT}.`);
+  }
 
   const characters = db.collection('characters');
   const owner = { citizenId, robloxId };
   if (!(await characters.findOne(owner))) {
     return fail(403, 'citizen_not_owned', 'The requested citizen ID does not belong to this Roblox account.');
   }
+  if (op.fromFine) return payFine(db, owner, fineId);
 
   let recipient = null;
   if (type === 'transfer') {
@@ -144,6 +149,69 @@ async function applyMoneyTransaction(db, { citizenId, robloxId, type, amount, ta
   return { status: 200, body: { success: true, ...balances(updated) } };
 }
 
+/**
+ * Claims the fine first, so a second request for the same fine fails before
+ * any money moves; a failed debit hands the fine back.
+ */
+async function payFine(db, owner, fineId) {
+  const characters = db.collection('characters');
+  const { fine, error } = await claimFine(db, owner.citizenId, fineId);
+  if (error) return error;
+
+  let updated;
+  try {
+    await backfillBalances(characters, owner);
+    updated = await characters.findOneAndUpdate(
+      { ...owner, bank: { $gte: fine.amount } },
+      { $inc: { bank: -fine.amount }, $set: { updatedAt: new Date() } },
+      { returnDocument: 'after' }
+    );
+  } catch (err) {
+    await releaseFine(db, fine).catch(() => {});
+    throw err;
+  }
+  if (!updated) {
+    await releaseFine(db, fine);
+    return fail(400, 'insufficient_funds', 'Insufficient bank balance.');
+  }
+
+  try {
+    const paid = await completeFine(db, fine, owner.robloxId);
+    return { status: 200, body: { success: true, ...balances(updated), fine: paid } };
+  } catch (err) {
+    // The money is gone but the fine still reads "paying": the log entry is
+    // what lets staff settle it by hand.
+    logger.error('[Money] Fine debited but not marked paid:', { fineId: fine.fineId, error: err.message });
+    throw err;
+  }
+}
+
+/**
+ * Credits money the city pays (salary) to a character's bank and records it
+ * in money_transfers. Returns false when the character no longer exists.
+ */
+async function creditBank(db, citizenId, amount, description) {
+  const value = parseAmount(amount);
+  if (!value) return false;
+  const characters = db.collection('characters');
+  await backfillBalances(characters, { citizenId });
+  const credited = await characters.updateOne(
+    { citizenId },
+    { $inc: { bank: value }, $set: { updatedAt: new Date() } }
+  );
+  if (credited.matchedCount === 0) return false;
+  await db.collection('money_transfers').insertOne({
+    from: 'CITY_PAYROLL',
+    to: citizenId,
+    amount: value,
+    kind: 'salary',
+    description: String(description || '').slice(0, 120),
+    status: 'completed',
+    createdAt: new Date(),
+  });
+  return true;
+}
+
 async function refundTransfer(characters, owner, value, cause) {
   try {
     const refunded = await characters.findOneAndUpdate(
@@ -167,4 +235,5 @@ module.exports = {
   MAX_AMOUNT,
   VALET_FEE,
   applyMoneyTransaction,
+  creditBank,
 };

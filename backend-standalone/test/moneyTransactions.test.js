@@ -159,15 +159,17 @@ async function runTests() {
     console.log('✓ Refund on failed credit passed');
   }
 
-  // Test 8: Fines are paid from the bank; the valet fee is the server's price
+  // Test 8: A fine payment needs a stored fine (see fines.test.js); the
+  // valet fee is the server's price
   {
     const db = createMockDb([ALICE]);
     const fine = await run(db, { type: 'fine_payment', amount: 750 });
-    assert.deepStrictEqual(fine.body, { success: true, cash: 1000, bank: 4250 });
+    assert.strictEqual(fine.body.error, 'invalid_fine');
+    assert.strictEqual(db.docs[0].bank, 5000);
     const valet = await run(db, { type: 'valet_fee', amount: 1 });
-    assert.strictEqual(valet.body.bank, 4250 - VALET_FEE);
+    assert.strictEqual(valet.body.bank, 5000 - VALET_FEE);
     assert.strictEqual(db.docs[0].cash, 1000);
-    console.log('✓ Fine payment and valet fee passed');
+    console.log('✓ Fine payment without a fine and valet fee passed');
   }
 
   // Test 9: Dev grants only work on a development server

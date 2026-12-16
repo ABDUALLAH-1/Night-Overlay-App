@@ -104,13 +104,18 @@ const lastAppliedMoneyRequest = new Map<string, number>();
  * The server checks the balance and moves the money; the store only adopts
  * the balances it answers with, so the client never decides a balance.
  */
-async function postMoneyTransaction(tx: { type: MoneyTransactionType; amount?: number; target?: string }): Promise<MoneyResult> {
+async function postMoneyTransaction(tx: {
+  type: MoneyTransactionType;
+  amount?: number;
+  target?: string;
+  fineId?: string;
+}): Promise<MoneyResult & { fine?: CharacterFine }> {
   const char = gameStore.getActiveCharacter();
   if (!char.citizenId) return { success: false, error: 'No active character' };
   const requestId = ++lastMoneyRequest;
 
   let response: Response;
-  let body: { success?: boolean; cash?: number; bank?: number; message?: string; error?: string };
+  let body: { success?: boolean; cash?: number; bank?: number; message?: string; error?: string; fine?: CharacterFine };
   try {
     response = await fetch(`/api/player/character/${encodeURIComponent(char.citizenId)}/money/transaction`, {
       method: 'POST',
@@ -132,7 +137,7 @@ async function postMoneyTransaction(tx: { type: MoneyTransactionType; amount?: n
   if (!response.ok || !body.success) {
     return { success: false, error: body.message || body.error || 'Transaction rejected' };
   }
-  return { success: true, cash, bank };
+  return { success: true, cash, bank, fine: body.fine };
 }
 
 // The phone iframe keys its storage by the phone item's deviceId; seeding it
@@ -382,26 +387,7 @@ export const gameStore = {
       },
       inventory: newChar.inventory || starterInventory,
       vehicles: newChar.vehicles || [],
-      fines: newChar.fines || [
-        {
-          id: `fine_${citizenId}_1`,
-          amount: 150,
-          reason: 'Exceeding Speed Limit (75 in a 45 MPH zone)',
-          officerName: 'Sgt. J. Miller #402',
-          department: 'Liberty County Police Department',
-          issuedAt: new Date(Date.now() - 3600000).toISOString(),
-          paid: false,
-        },
-        {
-          id: `fine_${citizenId}_2`,
-          amount: 300,
-          reason: 'Failure to Stop at Red Light (River City Blvd)',
-          officerName: 'Ofc. D. Davis #218',
-          department: 'Liberty County Police Department',
-          issuedAt: new Date(Date.now() - 86400000).toISOString(),
-          paid: false,
-        },
-      ],
+      fines: newChar.fines || [],
       metadata: newChar.metadata || {
         health: 100,
         armor: 0,
@@ -538,20 +524,38 @@ export const gameStore = {
     return res;
   },
 
+  /** The server reads the amount from the stored fine and pays it once. */
   payFine: async (fineId: string): Promise<MoneyResult & { fine?: CharacterFine }> => {
     const char = gameStore.getActiveCharacter();
     const targetFine = (char.fines || []).find((f) => f.id === fineId);
     if (!targetFine) return { success: false, error: 'Fine not found' };
     if (targetFine.paid) return { success: false, error: 'Fine already paid' };
 
-    const res = await postMoneyTransaction({ type: 'fine_payment', amount: targetFine.amount });
+    const res = await postMoneyTransaction({ type: 'fine_payment', fineId });
     if (!res.success) return res;
 
+    const paid = res.fine ?? { ...targetFine, paid: true };
     updateCharacterWhere(
       (c) => c.citizenId === char.citizenId,
-      (c) => ({ ...c, fines: (c.fines || []).map((f) => (f.id === fineId ? { ...f, paid: true } : f)) })
+      (c) => ({ ...c, fines: (c.fines || []).map((f) => (f.id === fineId ? paid : f)) })
     );
-    return { ...res, fine: { ...targetFine, paid: true } };
+    return { ...res, fine: paid };
+  },
+
+  /** Reloads a character's fines from the server, e.g. after an officer fined them. */
+  refreshFines: async (citizenId: string): Promise<void> => {
+    if (!citizenId || !state.characters.some((c) => c.citizenId === citizenId)) return;
+    try {
+      const response = await fetch(`/api/player/character/${encodeURIComponent(citizenId)}/fines`, {
+        headers: { 'x-nightos-client': 'desktop' },
+      });
+      const body = await response.json().catch(() => ({}));
+      if (response.ok && Array.isArray(body.fines)) {
+        updateCharacterWhere((c) => c.citizenId === citizenId, (c) => ({ ...c, fines: body.fines }));
+      }
+    } catch {
+      // The next character sync brings the fines anyway.
+    }
   },
 
   /** The fee is set by the server. */
