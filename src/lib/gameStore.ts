@@ -164,10 +164,10 @@ export const gameStore = {
     }
   },
 
-  createCharacter: (
+  createCharacter: async (
     newChar: Partial<CharacterData> & { name: string; citizenId?: string },
     robloxId?: string
-  ): CharacterData | null => {
+  ): Promise<CharacterData | null> => {
     // Characters are owned by a real Roblox account. Without the id we would
     // have to invent a fake owner (`rbx_default`), which silently merges every
     // player into one account — refuse instead.
@@ -355,24 +355,26 @@ export const gameStore = {
       },
     };
 
+    // The server assigns the real citizenId (with its IBAN, phone and starter
+    // inventory). Keeping the local draft would aim every later write, and the
+    // avatar baseline, at an id the server does not know.
+    let stored: CharacterData = char;
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.createCharacter) {
+      try {
+        const saved = await window.nightosAPI.db.createCharacter(char, ownerRobloxId);
+        if (saved?.citizenId) stored = saved;
+      } catch (err) {
+        console.error('[GameStore] Failed to persist character to MongoDB:', err);
+      }
+    }
+
     state = {
-      characters: [...state.characters, char],
+      characters: [...state.characters, stored],
       selectedCharIndex: state.characters.length,
     };
     notify();
 
-    // Persist asynchronously to MongoDB Atlas
-    if (typeof window !== 'undefined' && window.nightosAPI?.db?.createCharacter) {
-      window.nightosAPI.db.createCharacter(char, robloxId)
-        .then((saved) => {
-          if (saved) {
-            console.log(`✓ [GameStore] Character ${char.name} (#${citizenId}) saved to MongoDB Atlas`);
-          }
-        })
-        .catch((err) => console.error('[GameStore] Failed to persist character to MongoDB:', err));
-    }
-
-    return char;
+    return stored;
   },
 
   deleteCharacter: (index: number) => {

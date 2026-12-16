@@ -268,6 +268,13 @@ function notify() {
   listeners.forEach((listener) => listener());
 }
 
+// Subscribers compare snapshots by identity, so a status change needs a new object.
+function setLiveApiConnected(connected: boolean) {
+  if (coordinateState.isLiveApiConnected === connected) return;
+  coordinateState = { ...coordinateState, isLiveApiConnected: connected };
+  notify();
+}
+
 function evaluatePosition(x: number, z: number) {
   // 1. Proximity to interactives
   let foundInteractive: InteractivePoint | null = null;
@@ -338,7 +345,6 @@ export function matchErlcPlayer(
 
 const killListeners = new Set<(kill: ErlcKillLog) => void>();
 let lastProcessedKillTimestamp = Math.floor(Date.now() / 1000);
-let hasInitializedKills = false;
 let lastKnownPlayerString: string | null = null;
 
 function processKillLogs(
@@ -348,15 +354,8 @@ function processKillLogs(
 ) {
   if (!Array.isArray(killLogs) || killLogs.length === 0) return;
 
-  // On initial fetch, calibrate timestamp to the latest existing kill so old past kills don't trigger death
-  if (!hasInitializedKills) {
-    const maxTs = killLogs.reduce((max, k) => Math.max(max, Number(k.Timestamp) || 0), 0);
-    lastProcessedKillTimestamp = Math.max(Math.floor(Date.now() / 1000), maxTs);
-    hasInitializedKills = true;
-    return;
-  }
-
-  // Filter for new kills strictly greater than lastProcessedKillTimestamp
+  // The watermark starts at "now", so kills from before this session are
+  // ignored without discarding a real one that arrives in the first batch.
   const newKills = killLogs
     .filter((k) => Number(k.Timestamp) > lastProcessedKillTimestamp)
     .sort((a, b) => Number(a.Timestamp) - Number(b.Timestamp));
@@ -416,7 +415,6 @@ export const coordinateEngine = {
    */
   resetKillWatermark: () => {
     lastProcessedKillTimestamp = Math.floor(Date.now() / 1000);
-    hasInitializedKills = false;
   },
 
   /**
@@ -519,7 +517,7 @@ export const coordinateEngine = {
       };
 
       if (!data?.success || !data.online) {
-        coordinateState.isLiveApiConnected = false;
+        setLiveApiConnected(false);
         return null;
       }
 
@@ -531,7 +529,7 @@ export const coordinateEngine = {
       // 2. The server already matched the player by Roblox id / username
       const match = data.player || null;
       if (!match) {
-        coordinateState.isLiveApiConnected = false;
+        setLiveApiConnected(false);
         return null;
       }
 
@@ -547,11 +545,10 @@ export const coordinateEngine = {
         const street = String(match.Location.StreetName || coordinateState.streetName);
         const team = (match.Team || coordinateState.team) as CoordinateState['team'];
 
-        coordinateState.isLiveApiConnected = true;
         coordinateEngine.updatePosition(lx, lz, postal, street, team);
       }
 
-      coordinateState.isLiveApiConnected = true;
+      setLiveApiConnected(true);
       return match;
     } catch {
       return null;

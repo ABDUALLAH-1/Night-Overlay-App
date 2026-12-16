@@ -144,6 +144,8 @@ export default function App() {
   // Character creation persists asynchronously. Remember the created character
   // so a failed baseline save can be retried without duplicating the persona.
   const pendingCreationRef = useRef<{ citizenId: string; name: string } | null>(null);
+  // Creation now waits for the server, so a second click must not start another.
+  const creatingCharacterRef = useRef(false);
 
   const avatarErrorMessage = (err: unknown): string => {
     if (err instanceof AvatarApiError) return err.message;
@@ -230,7 +232,11 @@ export default function App() {
 
     let created = pendingCreationRef.current;
     if (!created) {
-      const stored = createCharacter(newChar, robloxId);
+      if (creatingCharacterRef.current) return;
+      creatingCharacterRef.current = true;
+      const stored = await createCharacter(newChar, robloxId).finally(() => {
+        creatingCharacterRef.current = false;
+      });
       if (!stored) {
         notify({
           title: language === 'ar' ? 'تعذر إنشاء الشخصية' : 'Failed to Create Character',

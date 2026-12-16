@@ -295,13 +295,15 @@ function syncWithElectron() {
  */
 export function formatKeyDisplay(keyStr: string): string {
   if (!keyStr) return 'NONE';
+  // KeyboardEvent.key for the space bar is " ", which trim() would erase.
+  if (keyStr === ' ') return 'SPACE';
   const trimmed = keyStr.trim();
   if (trimmed.length === 1) return trimmed.toUpperCase();
 
   const lower = trimmed.toLowerCase();
   if (lower === 'escape') return 'ESC';
   if (lower === 'tab') return 'TAB';
-  if (lower === 'space' || trimmed === ' ') return 'SPACE';
+  if (lower === 'space') return 'SPACE';
   if (lower === 'capslock') return 'CAPS';
   if (lower === 'control') return 'CTRL';
   if (lower === 'alt') return 'ALT';
@@ -318,11 +320,12 @@ export function formatKeyDisplay(keyStr: string): string {
  */
 export function normalizeKey(keyStr: string): string {
   if (!keyStr) return '';
+  if (keyStr === ' ') return 'Space';
   const trimmed = keyStr.trim();
   if (trimmed.length === 1) return trimmed.toLowerCase();
   if (trimmed.toLowerCase() === 'escape') return 'Escape';
   if (trimmed.toLowerCase() === 'tab') return 'Tab';
-  if (trimmed === ' ' || trimmed.toLowerCase() === 'space') return 'Space';
+  if (trimmed.toLowerCase() === 'space') return 'Space';
   if (/^f\d+$/i.test(trimmed)) return trimmed.toUpperCase();
   return trimmed;
 }

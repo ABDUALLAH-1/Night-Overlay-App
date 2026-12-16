@@ -66,10 +66,12 @@ export function installApiClient(): void {
       headers.set('authorization', `Bearer ${token}`);
     }
 
-    return nativeFetch(new Request(request, { headers })).then((response) => {
-      // A rotated or revoked token must not keep blocking the next launch.
+    return nativeFetch(new Request(request, { headers })).then(async (response) => {
+      // A rotated or revoked token must not keep blocking the next launch. Other
+      // 401s (a wrong radio channel password, say) leave the session alone.
       if (response.status === 401 && token) {
-        setDeviceToken(null);
+        const body = await response.clone().json().catch(() => null);
+        if (body?.error === 'invalid_token') setDeviceToken(null);
       }
       return response;
     });
