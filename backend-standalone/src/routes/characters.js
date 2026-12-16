@@ -375,6 +375,16 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
   }
 });
 
+const CITIZEN_NOT_OWNED = {
+  error: 'citizen_not_found',
+  message: 'The requested citizen ID does not belong to this Roblox account.',
+};
+
+// Writes by citizen ID must only reach characters owned by the caller.
+function ownedCitizenFilter(req) {
+  return { citizenId: String(req.params.citizenId).trim(), robloxId: req.robloxUser.id };
+}
+
 /**
  * DELETE /api/player/character/:citizenId
  */
@@ -384,7 +394,8 @@ router.delete('/api/player/character/:citizenId', protectedLimiter, requireAuth,
 
   const citizenId = String(req.params.citizenId).trim();
   try {
-    await db.collection('characters').deleteOne({ citizenId });
+    const removed = await db.collection('characters').deleteOne(ownedCitizenFilter(req));
+    if (removed.deletedCount === 0) return res.status(403).json(CITIZEN_NOT_OWNED);
     await db.collection('inventories').deleteOne({ $or: [{ citizenId }, { characterCitizenId: citizenId }] });
     await db.collection('vehicles').deleteMany({ ownerCitizenId: citizenId });
     await db.collection('avatar_baselines').deleteOne({ citizenId });
@@ -404,17 +415,19 @@ router.put('/api/player/character/:citizenId', protectedLimiter, requireAuth, as
   const db = getDb();
   if (!db) return res.status(503).json({ error: 'database_unavailable' });
 
-  const citizenId = String(req.params.citizenId).trim();
   const updates = req.body || {};
 
   try {
+    // Identity and ownership fields are never client-editable.
     delete updates._id;
     delete updates.citizenId;
+    delete updates.robloxId;
 
-    await db.collection('characters').updateOne(
-      { citizenId },
+    const result = await db.collection('characters').updateOne(
+      ownedCitizenFilter(req),
       { $set: { ...updates, updatedAt: new Date() } }
     );
+    if (result.matchedCount === 0) return res.status(403).json(CITIZEN_NOT_OWNED);
 
     res.json({ success: true });
   } catch (err) {
@@ -429,15 +442,18 @@ router.post('/api/player/character/:citizenId/money', protectedLimiter, requireA
   const db = getDb();
   if (!db) return res.status(503).json({ error: 'database_unavailable' });
 
-  const citizenId = String(req.params.citizenId).trim();
   const { cash, bank } = req.body || {};
 
   try {
     const setObj = {};
     if (typeof cash === 'number') setObj.cash = cash;
     if (typeof bank === 'number') setObj.bank = bank;
+    if (Object.keys(setObj).length === 0) {
+      return res.status(400).json({ error: 'invalid_amount', message: 'cash or bank must be a number.' });
+    }
 
-    await db.collection('characters').updateOne({ citizenId }, { $set: setObj });
+    const result = await db.collection('characters').updateOne(ownedCitizenFilter(req), { $set: setObj });
+    if (result.matchedCount === 0) return res.status(403).json(CITIZEN_NOT_OWNED);
     res.json({ success: true, cash, bank });
   } catch (err) {
     res.status(500).json({ error: 'internal_error' });
@@ -479,6 +495,9 @@ router.post('/api/player/character/:citizenId/inventory', protectedLimiter, requ
   const { items } = req.body || {};
 
   try {
+    const owner = await db.collection('characters').findOne(ownedCitizenFilter(req));
+    if (!owner) return res.status(403).json(CITIZEN_NOT_OWNED);
+
     if (Array.isArray(items)) {
       await db.collection('inventories').updateOne(
         { citizenId },
