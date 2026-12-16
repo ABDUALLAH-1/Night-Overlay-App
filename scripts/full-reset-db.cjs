@@ -29,6 +29,19 @@ if (!URI) {
 }
 const DB_NAME = process.env.MONGODB_DB || 'night_town_rp';
 
+// This drops every collection, including ones other services share. Only a
+// local database may be reset unless the caller says otherwise explicitly.
+function isLocalUri(uri) {
+  return /^mongodb:\/\/(?:[^@/]*@)?(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(uri);
+}
+const forced = process.argv.includes('--i-know');
+if (!forced && (process.env.NODE_ENV === 'production' || !isLocalUri(URI))) {
+  console.error('[Refused] This script drops every collection in the database.');
+  console.error('It only runs against a local MongoDB (localhost) outside production.');
+  console.error('Pass --i-know to reset another database on purpose.');
+  process.exit(1);
+}
+
 async function resetAll() {
   console.log('========================================================');
   console.log('   NIGHT TOWN RP - FULL ZERO-STATE DATABASE RESET       ');

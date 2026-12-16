@@ -39,41 +39,42 @@ production backend yet, so the model can still be fixed cheaply.
 | `police_shifts` | 0 | shift engine | `/api/server/shifts` | |
 | `radio_channels` | 0 | radio routes | radio routes | |
 | `erlc_cursors` | (not created yet) | log ingestor | log ingestor | |
-| `users` | 2 | old Electron login and **NightBot** (see §2) | NightBot | Shared name, two different shapes |
-| `verify_roblox_links`, `verification_meta` | 1 / 1 | NightBot | NightBot | Bot-owned |
+| `users` | 2 | old Electron login (the old bot also used this name, see §2) | nobody in NightOS | Never written by NightOS |
+| `verify_roblox_links`, `verification_meta` | 1 / 1 | old bot (§2) | nobody in NightOS | Never written by NightOS |
 
 Existing indexes match `db.js`. There are no validators and no TTL indexes.
 
 ## 2. NightBot
 
-From the backup: the bot uses the raw driver, creates no indexes and touches
-only these collections:
+**Live bot (checked on Awtad, read-only, 16 December):** NightBot is now a
+Fastify + mongoose app deployed 13–15 December. It connects to its own
+database, `nightbot` (models Automation, Community, GuildConfig, Moderation,
+System). **It does not use `night_town_rp`.**
 
-| Collection | How the bot writes |
+**Legacy bot code (local backup `NightTownBackup/2026-08-05_15-58`, not the
+live NightBot):** that older bot used `night_town_rp` directly:
+
+| Collection | How the old bot writes |
 |---|---|
 | `users` | Loads every document at start, keeps them in memory, and every 5 s `$set`s every cached document **and then `deleteMany({_id: {$nin: cachedIds}})`** |
 | `verify_roblox_links`, `verify_applications`, `verify_pending_reviews` | Same pattern, including the `$nin` delete |
 | `verification_meta` | `updateOne $set` on `_id: 'main'` |
 | `legacy_data`, `verification_data` | Read once for migration |
 
-The bot keeps its RP state (character name, `identityId` 100–900, `cash`,
-`bank`, `vehicles[]`, `onDuty`, weapons, resources) inside its `users`
-documents, keyed by Discord ID. Its MDT is a local `mdt.json`, not Mongo.
+It kept RP state (`identityId` 100–900, `cash`, `bank`, `vehicles[]`,
+`onDuty`) inside `users` documents keyed by Discord ID, and its MDT in a local
+`mdt.json`. Another copy of that old bot may still run on the separate
+`nightrp.awtadlabs.com` server, which this account cannot see.
 
 Consequences:
-- **NightOS must never write to `users` or `verify_*`.** Anything the backend
-  inserted there would be deleted by the bot's next save. The 2 `users`
-  documents today have the Electron login shape, not the bot shape: either the
-  live bot has changed since the backup, or it was not running when they were
-  written. This needs the live code to confirm.
-- The bot never touches the NightOS collection names, so NightOS collections
-  are safe from it.
-- The bot's citizen number (`identityId`, a number) and NightOS's `citizenId`
-  (a string, 100–999) are separate systems; the same person has two balances.
-- The bot backup has a hardcoded Mongo connection string as a fallback (value
-  not copied here). That credential should be rotated.
-- `scripts/full-reset-db.cjs` drops **every** collection in the database it is
-  pointed at, the bot's included, and reads the production URI from `.env`.
+- As a precaution, **NightOS never writes to `users` or `verify_*`**: an old
+  bot still running would delete anything it did not load itself.
+- The old bot never touched the NightOS collection names.
+- The old backup has a hardcoded Mongo connection string as a fallback (value
+  not copied here). If that credential is still valid, rotate it.
+- `scripts/full-reset-db.cjs` drops **every** collection in the database it
+  is pointed at. It now refuses to run in production or against anything but
+  a local MongoDB unless `--i-know` is passed.
 
 ## 3. Every user input and where it goes today
 
