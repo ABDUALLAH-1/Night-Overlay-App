@@ -4,7 +4,6 @@
 // but automatically leverages Redis when REDIS_URL is available.
 // ============================================================
 
-const Redis = require('ioredis');
 const logger = require('../logger');
 
 class CacheService {
@@ -26,6 +25,9 @@ class CacheService {
 
   _initRedis(redisUrl, connectTimeoutMs) {
     try {
+      // Loaded only when Redis is configured, so a host without the optional
+      // ioredis package still starts on the memory cache.
+      const Redis = require('ioredis');
       this.redisClient = new Redis(redisUrl, {
         connectTimeout: connectTimeoutMs,
         maxRetriesPerRequest: 1,
