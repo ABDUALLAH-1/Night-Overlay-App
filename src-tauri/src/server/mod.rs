@@ -663,7 +663,7 @@ async fn web(
         Body::from(bytes)
     };
 
-    let cache = if asset_path.starts_with("assets/") {
+    let cache = if is_hashed_asset(asset_path) {
         "public, max-age=31536000, immutable"
     } else {
         "no-cache"
@@ -697,10 +697,38 @@ fn safe_asset_path(raw_path: &str) -> Option<String> {
     Some(trimmed.to_string())
 }
 
+/// Top-level folders holding self-contained iframe apps and static data.
+/// A missing file there must 404: falling back to `index.html` would load a
+/// second NightOS inside the iframe.
+const NO_FALLBACK_ROOTS: &[&str] = &[
+    "phone",
+    "radio",
+    "mdt",
+    "vehicleshop",
+    "deathscreen",
+    "police_hub",
+    "police_badge",
+    "atm",
+    "loading",
+    "vendor",
+    "zones",
+    "fonts",
+];
+
 fn should_fallback_to_index(path: &str, accepts_html: bool) -> bool {
+    let first_segment = path.split('/').next().unwrap_or(path);
+    if NO_FALLBACK_ROOTS.contains(&first_segment) {
+        return false;
+    }
     let last_segment = path.rsplit('/').next().unwrap_or(path);
     let has_extension = last_segment.contains('.');
     accepts_html || !has_extension
+}
+
+/// Files under any `assets/` folder are hashed build outputs (Vite and the
+/// iframe apps' own bundles), so their content never changes.
+fn is_hashed_asset(path: &str) -> bool {
+    path.starts_with("assets/") || path.contains("/assets/")
 }
 
 #[cfg(not(debug_assertions))]
@@ -824,5 +852,22 @@ mod tests {
         assert!(should_fallback_to_index("characters", false));
         assert!(should_fallback_to_index("some/route", true));
         assert!(!should_fallback_to_index("assets/app.js", false));
+    }
+
+    #[test]
+    fn iframe_roots_never_fall_back_to_index() {
+        assert!(!should_fallback_to_index("phone/missing.html", true));
+        assert!(!should_fallback_to_index("mdt/some/route", true));
+        assert!(!should_fallback_to_index("police_hub", true));
+        assert!(!should_fallback_to_index("fonts/missing", false));
+        assert!(should_fallback_to_index("phones/route", true));
+    }
+
+    #[test]
+    fn nested_assets_are_cached_immutably() {
+        assert!(is_hashed_asset("assets/app.js"));
+        assert!(is_hashed_asset("phone/assets/sky-index.js"));
+        assert!(!is_hashed_asset("phone/index.html"));
+        assert!(!is_hashed_asset("myassets/app.js"));
     }
 }
