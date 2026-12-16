@@ -36,6 +36,13 @@ export interface DisplayConfig {
   displays: DisplayInfo[];
 }
 
+export interface Diagnostics {
+  version: string;
+  /** App log directory used by tauri-plugin-log (empty if unknown) */
+  logDir: string;
+  displays: DisplayConfig;
+}
+
 export type HotkeyAction =
   | 'ptt-down'
   | 'ptt-up'
@@ -64,6 +71,8 @@ export interface NightOSOverlayAPI {
   onDisplaysChanged?: (callback: (config: DisplayConfig) => void) => () => void;
   /** Get application version string */
   getVersion: () => Promise<string>;
+  /** Version, log directory and display config for support reports */
+  getDiagnostics?: () => Promise<Diagnostics>;
   /** Dynamic mouse click-through toggle */
   setIgnoreMouseEvents: (ignore: boolean) => void;
   /** Query current game session */

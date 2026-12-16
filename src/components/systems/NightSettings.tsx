@@ -25,6 +25,7 @@ import {
   Monitor,
   LogOut,
   AlertTriangle,
+  Copy,
 } from 'lucide-react';
 import type { DisplayConfig } from '@/overlayApi';
 import {
@@ -98,6 +99,22 @@ export function NightSettings({ isOpen, onClose, robloxSession, character, onLog
       });
     } catch (err) {
       console.error('Failed to set display:', err);
+    }
+  };
+
+  const handleCopyDiagnostics = async () => {
+    sound.click();
+    try {
+      const diagnostics = await window.electronAPI?.getDiagnostics?.();
+      if (!diagnostics) throw new Error('unavailable');
+      await navigator.clipboard.writeText(JSON.stringify(diagnostics, null, 2));
+      toast.success('Diagnostics copied', {
+        description: diagnostics.logDir ? `Logs: ${diagnostics.logDir}` : 'Paste them into your support request.',
+      });
+    } catch {
+      toast.error('Diagnostics unavailable', {
+        description: 'Diagnostics could not be read or copied. They are only available in the desktop app.',
+      });
     }
   };
 
@@ -715,9 +732,20 @@ export function NightSettings({ isOpen, onClose, robloxSession, character, onLog
                     <span className="text-foreground font-medium">NightOS</span>
                     <span className="text-muted-foreground">• Night Town RP</span>
                   </div>
-                  <Badge variant="outline" className="text-xs text-muted-foreground">
-                    v1.0.0
-                  </Badge>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleCopyDiagnostics}
+                      className="h-7 px-2.5 text-xs text-muted-foreground hover:text-foreground gap-1.5"
+                    >
+                      <Copy className="size-3.5" />
+                      Copy diagnostics
+                    </Button>
+                    <Badge variant="outline" className="text-xs text-muted-foreground">
+                      v1.0.0
+                    </Badge>
+                  </div>
                 </CardContent>
               </Card>
             </section>

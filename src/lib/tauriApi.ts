@@ -12,6 +12,7 @@ import type {
   GameSessionPayload,
   NightOSOverlayAPI,
   HotkeyIPCEvent,
+  Diagnostics,
 } from '@/overlayApi';
 import { normalizeKey, GLOBAL_HOTKEY_ACTIONS } from '@/lib/settingsStore';
 
@@ -132,6 +133,10 @@ export const tauriApi: NightOSOverlayAPI = {
   },
 
   getVersion: async () => '1.0.0-tauri-v2',
+
+  getDiagnostics: async (): Promise<Diagnostics> => {
+    return invoke('get_diagnostics');
+  },
 
   setIgnoreMouseEvents: (ignore: boolean) => {
     invoke('set_ignore_mouse_events', { ignore }).catch(() => {});
