@@ -57,8 +57,14 @@ pub fn run() {
                 .skip_taskbar(true)
                 .shadow(false)
                 .visible(true)
-                .maximized(true)
                 .build()?;
+
+            // Cover the primary monitor's full bounds: a maximized window
+            // stops at the taskbar.
+            if let Ok(Some(monitor)) = window.primary_monitor() {
+                let _ = window.set_position(*monitor.position());
+                let _ = window.set_size(*monitor.size());
+            }
 
             // 3. Configure Windows native overlay styles.
             #[cfg(target_os = "windows")]
