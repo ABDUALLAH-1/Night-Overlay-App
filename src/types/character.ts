@@ -123,6 +123,8 @@ export interface CharacterData {
   crypto?: number;
   fines?: CharacterFine[];
   inventory?: (InventoryItem | null)[];
+  /** The server's inventory version this copy was read at (see persistInventory). */
+  inventoryRevision?: string | null;
   vehicles?: OwnedVehicle[];
   metadata?: CharacterMetadata;
   inGame?: boolean;

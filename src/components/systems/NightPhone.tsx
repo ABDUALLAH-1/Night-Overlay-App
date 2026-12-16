@@ -48,6 +48,10 @@ const BOOTSTRAP_WAIT_MS = 350;
 const BILLING_PAGE_SIZE = 20;
 const VALET_FEE = 250;
 
+// A phone with no saved settings skips the setup wizard; the phone fills
+// every other setting with its own defaults.
+const DEFAULT_PHONE_SETTINGS = { version: 1, settings: { setupCompleted: true, setupStep: 9, wallpaper: 'midnight' } };
+
 const DEFAULT_PHONE_APPS = {
   claimedApps: [
     'banking',
@@ -216,7 +220,11 @@ function buildBootstrap(char: CharacterData, state: PhoneState | null) {
       imei,
       name: label,
       sim: { id: `sim-${imei}`, number: digits, removable: false, registered: true, type: 'registered' },
-      data: { apps: { payload: DEFAULT_PHONE_APPS, revision: 0 }, ...state?.namespaces },
+      data: {
+        apps: { payload: DEFAULT_PHONE_APPS, revision: 0 },
+        settings: { payload: DEFAULT_PHONE_SETTINGS, revision: 0 },
+        ...state?.namespaces,
+      },
     },
     account: null,
     notes: state?.notes ?? [],

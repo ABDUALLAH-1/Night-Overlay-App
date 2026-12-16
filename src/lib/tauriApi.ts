@@ -293,16 +293,22 @@ export const tauriApi: NightOSOverlayAPI = {
         return false;
       }
     },
-    updateInventory: async (citizenId: string, items: any[]) => {
+    updateInventory: async (citizenId: string, items: any[], revision?: string | null) => {
       try {
-        const res = await fetch(`/api/player/character/${citizenId}/inventory`, {
+        const res = await fetch(`/api/player/character/${encodeURIComponent(citizenId)}/inventory`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
-          body: JSON.stringify({ items }),
+          body: JSON.stringify(revision === undefined ? { items } : { items, revision }),
         });
-        return res.ok;
+        const body = await res.json().catch(() => ({}));
+        return {
+          success: res.ok,
+          conflict: res.status === 409 && body.error === 'inventory_changed',
+          items: Array.isArray(body.items) ? body.items : undefined,
+          revision: typeof body.revision === 'string' || body.revision === null ? body.revision : undefined,
+        };
       } catch {
-        return false;
+        return { success: false };
       }
     },
     updateVehicleState: async (
@@ -328,9 +334,10 @@ export const tauriApi: NightOSOverlayAPI = {
           headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
           body: JSON.stringify({ pin: newPin }),
         });
-        return res.ok;
+        const body = await res.json().catch(() => ({}));
+        return { success: res.ok, revision: typeof body.revision === 'string' ? body.revision : undefined };
       } catch {
-        return false;
+        return { success: false };
       }
     },
     transferItem: async (fromCitizenId: string, toCitizenId: string, fromSlotIndex: number, amount = 1) => {
@@ -342,7 +349,11 @@ export const tauriApi: NightOSOverlayAPI = {
         });
         const body = await res.json().catch(() => ({}));
         return res.ok
-          ? { success: true, items: Array.isArray(body.items) ? body.items : undefined }
+          ? {
+              success: true,
+              items: Array.isArray(body.items) ? body.items : undefined,
+              revision: typeof body.revision === 'string' ? body.revision : undefined,
+            }
           : { success: false, error: body.message || body.error || 'Transfer failed' };
       } catch {
         return { success: false, error: 'Server unreachable' };

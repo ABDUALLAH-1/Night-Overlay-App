@@ -95,6 +95,38 @@ function updateCharacterWhere(match: (c: CharacterData) => boolean, update: (c: 
   notify();
 }
 
+// The server refuses an inventory save made from a copy older than its own
+// (e.g. another citizen gave this one an item) and answers with what it has.
+// Saves of one character run one at a time and send the inventory as it is
+// when the save starts, so each carries the revision the previous returned.
+const inventorySaves = new Map<string, Promise<void>>();
+
+function setInventoryRevision(citizenId: string, revision: string | null | undefined) {
+  if (revision === undefined) return;
+  const target = state.characters.find((c) => c.citizenId === citizenId);
+  if (target) target.inventoryRevision = revision;
+}
+
+function persistInventory(citizenId: string | undefined) {
+  if (typeof window === 'undefined' || !citizenId) return;
+  const save = window.nightosAPI?.db?.updateInventory;
+  if (!save) return;
+  const run = async () => {
+    const char = state.characters.find((c) => c.citizenId === citizenId);
+    if (!char?.inventory) return;
+    const res = await save(citizenId, char.inventory, char.inventoryRevision);
+    setInventoryRevision(citizenId, res.revision);
+    if (res.conflict && Array.isArray(res.items) && res.items.length === 24) {
+      const stored = res.items as (InventoryItem | null)[];
+      updateCharacterWhere((c) => c.citizenId === citizenId, (c) => ({ ...c, inventory: stored }));
+    }
+  };
+  const next = (inventorySaves.get(citizenId) ?? Promise.resolve())
+    .then(run)
+    .catch((err) => console.error('[GameStore] Error saving inventory:', err));
+  inventorySaves.set(citizenId, next);
+}
+
 // Responses can arrive out of order; per character, only a response newer than
 // the last one applied may set balances.
 let lastMoneyRequest = 0;
@@ -464,6 +496,8 @@ export const gameStore = {
 
     // The server refuses anything but 4 digits; put the old PIN back if it does.
     if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateCharacterPin) {
+      const oldCardPin = active.inventory?.find((it) => it?.name === 'bank_card')?.metadata?.cardPin;
+      // Only the PIN is put back: items used meanwhile stay as they are.
       const restore = () =>
         updateCharacterWhere(
           (c) => c.citizenId === active.citizenId,
@@ -471,13 +505,16 @@ export const gameStore = {
             ...c,
             pin: active.pin,
             bankPin: active.bankPin,
-            inventory: active.inventory,
+            inventory: c.inventory?.map((it) =>
+              it && it.name === 'bank_card' ? { ...it, metadata: { ...(it.metadata || {}), cardPin: oldCardPin } } : it
+            ),
           })
         );
       window.nightosAPI.db
         .updateCharacterPin(active.citizenId, cleanPin)
         .then((saved) => {
-          if (!saved) restore();
+          if (saved.success) setInventoryRevision(active.citizenId, saved.revision);
+          else restore();
         })
         .catch((err) => {
           console.error('[GameStore] Failed to update PIN:', err);
@@ -673,12 +710,7 @@ export const gameStore = {
     state = { ...state, characters: updatedCharacters };
     notify();
 
-    // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateInventory && char.citizenId) {
-      window.nightosAPI.db.updateInventory(char.citizenId, slots).catch((err) =>
-        console.error('[GameStore] Error updating inventory in MongoDB:', err)
-      );
-    }
+    persistInventory(char.citizenId);
   },
 
   useInventoryItem: (slotIndex: number): { success: boolean; message: string } => {
@@ -720,11 +752,7 @@ export const gameStore = {
 
     // Real MongoDB Atlas persistence: items + health/hunger/thirst metadata
     if (typeof window !== 'undefined' && char.citizenId) {
-      if (window.nightosAPI?.db?.updateInventory) {
-        window.nightosAPI.db.updateInventory(char.citizenId, newSlots).catch((err) =>
-          console.error('[GameStore] Error syncing inventory after item use to MongoDB:', err)
-        );
-      }
+      persistInventory(char.citizenId);
       if (window.nightosAPI?.db?.updateCharacter) {
         window.nightosAPI.db.updateCharacter(char.citizenId, { metadata: newMetadata }).catch((err) =>
           console.error('[GameStore] Error syncing metadata after item use to MongoDB:', err)
@@ -759,6 +787,7 @@ export const gameStore = {
       if (res.success && Array.isArray(res.items) && res.items.length === 24) {
         const items = res.items as (InventoryItem | null)[];
         updateCharacterWhere((c) => c.citizenId === char.citizenId, (c) => ({ ...c, inventory: items }));
+        setInventoryRevision(char.citizenId, res.revision);
       }
       return { success: res.success, error: res.error };
     } catch (err: any) {
@@ -861,12 +890,7 @@ export const gameStore = {
     state = { ...state, characters: updatedCharacters };
     notify();
 
-    // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateInventory && char.citizenId) {
-      window.nightosAPI.db.updateInventory(char.citizenId, inv).catch((err) =>
-        console.error('[GameStore] Error syncing toggled item to MongoDB:', err)
-      );
-    }
+    persistInventory(char.citizenId);
   },
 };
 
