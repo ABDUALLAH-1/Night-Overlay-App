@@ -24,12 +24,16 @@ import {
   Languages,
   Monitor,
   LogOut,
+  AlertTriangle,
 } from 'lucide-react';
 import type { DisplayConfig } from '@/overlayApi';
 import {
   useSettingsStore,
   settingsStore,
   formatKeyDisplay,
+  normalizeKey,
+  isWindowOnlyKey,
+  GLOBAL_HOTKEY_ACTIONS,
   type KeybindAction,
   type KeybindItem,
 } from '@/lib/settingsStore';
@@ -201,6 +205,20 @@ export function NightSettings({ isOpen, onClose, robloxSession, character, onLog
         return <Keyboard className="size-4 text-primary" />;
     }
   };
+
+  // setKeybind rejects duplicates, but older stored settings may still hold some.
+  // The locked [E] interactions share their key on purpose.
+  const labelsByKey = new Map<string, string[]>();
+  for (const item of Object.values(keybinds)) {
+    if (item.isLocked) continue;
+    const key = normalizeKey(item.currentKey);
+    labelsByKey.set(key, [...(labelsByKey.get(key) ?? []), item.label]);
+  }
+  const keyConflicts = [...labelsByKey].filter(([, labels]) => labels.length > 1);
+
+  const windowOnlyBinds = GLOBAL_HOTKEY_ACTIONS.map((id) => keybinds[id]).filter((item) =>
+    isWindowOnlyKey(item.currentKey)
+  );
 
   const keybindCategories: { title: string; category: KeybindItem['category']; isLocked?: boolean }[] = [
     { title: 'General Roleplay', category: 'general' },
@@ -464,6 +482,30 @@ export function NightSettings({ isOpen, onClose, robloxSession, character, onLog
                 <Keyboard className="size-4 text-primary" />
                 <h2 className="text-sm font-semibold text-foreground">Keybind Controls</h2>
               </div>
+
+              {keyConflicts.map(([key, labels]) => (
+                <div
+                  key={key}
+                  className="p-3 rounded-md bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-center gap-2"
+                >
+                  <AlertTriangle className="size-3.5 flex-shrink-0" />
+                  <span>
+                    Key [{formatKeyDisplay(key)}] is assigned to {labels.join(', ')}. Rebind all but one so the
+                    key does what you expect.
+                  </span>
+                </div>
+              ))}
+
+              {windowOnlyBinds.length > 0 && (
+                <div className="p-3 rounded-md bg-muted/30 border border-border text-[11px] text-muted-foreground flex items-start gap-2">
+                  <Info className="size-3.5 flex-shrink-0 mt-px" />
+                  <span>
+                    {windowOnlyBinds.map((item) => `${item.label} [${formatKeyDisplay(item.currentKey)}]`).join(', ')}{' '}
+                    only work while NightOS is focused: letter and Tab keys are never global, so typing in Roblox
+                    chat cannot trigger them. Bind an F-key to use a system while Roblox is in front.
+                  </span>
+                </div>
+              )}
 
               <div className="flex flex-col gap-3">
                 {keybindCategories.map((group) => {

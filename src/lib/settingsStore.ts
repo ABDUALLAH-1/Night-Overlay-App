@@ -51,6 +51,27 @@ export interface SettingsState {
 
 const STORAGE_KEY = 'nightos_user_settings_v1';
 
+/**
+ * Actions the native keyboard hook may fire while the game is in front.
+ * Letter keys and Tab stay window-only (they would fire while typing in
+ * Roblox chat), so for these actions they work only while NightOS has focus.
+ */
+export const GLOBAL_HOTKEY_ACTIONS: KeybindAction[] = [
+  'phone',
+  'inventory',
+  'radio',
+  'map',
+  'policeHub',
+  'mdt',
+  'closeActive',
+  'settings',
+];
+
+export function isWindowOnlyKey(key: string): boolean {
+  const k = normalizeKey(key);
+  return /^[a-z]$/.test(k) || k === 'Tab';
+}
+
 // Default Roleplay Keybind Configurations
 const DEFAULT_KEYBINDS: Record<KeybindAction, KeybindItem> = {
   // General
@@ -207,10 +228,12 @@ function loadStoredSettings(): SettingsState {
         if (id in keybinds) {
           const action = id as KeybindAction;
           // STRICT RULE: If the item is locked (ATM or vehicleShop), enforce 'e' permanently!
+          // Copy the item: assigning into the shared default object would make
+          // "Reset to defaults" restore the stored keys instead.
           if (keybinds[action].isLocked) {
-            keybinds[action].currentKey = 'e';
+            keybinds[action] = { ...keybinds[action], currentKey: 'e' };
           } else if (item.currentKey && typeof item.currentKey === 'string') {
-            keybinds[action].currentKey = item.currentKey;
+            keybinds[action] = { ...keybinds[action], currentKey: item.currentKey };
           }
         }
       }

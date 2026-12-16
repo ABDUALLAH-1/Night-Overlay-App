@@ -13,7 +13,7 @@ import type {
   NightOSOverlayAPI,
   HotkeyIPCEvent,
 } from '@/overlayApi';
-import { normalizeKey } from '@/lib/settingsStore';
+import { normalizeKey, GLOBAL_HOTKEY_ACTIONS } from '@/lib/settingsStore';
 
 // Only the top-level overlay page owns the native bridge. A copy of the app
 // loaded inside an iframe must not drive the window, focus or hit-test.
@@ -42,7 +42,6 @@ const VK_BY_NAME: Record<string, number> = {
   CapsLock: VK_CAPSLOCK,
   Escape: VK_ESCAPE,
 };
-const GLOBAL_SYSTEMS = ['phone', 'inventory', 'radio', 'map', 'policeHub', 'mdt', 'closeActive', 'settings'];
 
 let lastKeybinds: Record<string, string> | null = null;
 let interactAvailable = false;
@@ -69,7 +68,7 @@ function sendKeybinds() {
   const binds = lastKeybinds;
 
   const bindings: { vk: number; system: string }[] = [];
-  for (const system of GLOBAL_SYSTEMS) {
+  for (const system of GLOBAL_HOTKEY_ACTIONS) {
     const vk = keyToVk(binds[system]);
     if (vk === null || vk === VK_ESCAPE || vk === VK_TAB || isLetterVk(vk)) continue;
     bindings.push({ vk, system });
