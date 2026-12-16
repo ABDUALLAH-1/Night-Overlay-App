@@ -7,7 +7,7 @@ Tauri v2 maps camelCase invoke arguments to snake_case Rust parameters.
 
 | Command | Front-end call | Rust signature | Behaviour |
 |---|---|---|---|
-| `set_keybinds` | `invoke('set_keybinds', { bindings, pttVk })` | `set_keybinds(bindings: Vec<KeyBinding>, ptt_vk: u32, state)` | Replaces the stored global bindings and the push-to-talk virtual key. `KeyBinding = { vk: u32, system: String }` (serde, fields `vk`, `system`). Front end sends it on start and whenever keybinds or `nearbyInteractive` change. |
+| `set_keybinds` | `invoke('set_keybinds', { bindings, pttVk })` | `set_keybinds(bindings: Vec<KeyBinding>, ptt_vk: u32, state)` | Replaces the stored global bindings and the push-to-talk virtual key. `KeyBinding = { vk: u32, system: String }` (serde, fields `vk`, `system`). Front end sends it on start and whenever keybinds change. |
 | `focus_window` (changed) | unchanged | unchanged | Before focusing the overlay, stores `GetForegroundWindow()` if it is the Roblox player window, otherwise clears the stored value (unless the overlay is already in front). |
 | `restore_previous_focus` | `invoke('restore_previous_focus')` | `restore_previous_focus(state) -> ()` | If a previous foreground HWND is stored and `IsWindow` is true, `SetForegroundWindow` on it; always clears the stored value. No-op otherwise. Front end calls it when the app leaves modal mode. |
 | `get_diagnostics` | `invoke<Diagnostics>('get_diagnostics')` | `get_diagnostics(app) -> Diagnostics` | `Diagnostics = { version: String, logDir: String, displays: DisplayConfig }` (camelCase). `version` from the package info; `logDir` is the app log directory used by `tauri-plugin-log` (empty string if unknown). |
@@ -25,9 +25,9 @@ Tauri v2 maps camelCase invoke arguments to snake_case Rust parameters.
 `phone`, `inventory`, `radio`, `map`, `policeHub`, `mdt`, `closeActive`, `settings`, `interact`.
 
 Front-end rules for which keys are sent (lane F owns this):
-- Letter keys (A–Z) and `Tab` are not sent, except `E` as `interact`, and only while `nearbyInteractive` is an ATM or dealership.
+- Only F-keys (F1–F24) are sent (revised after review): letters, digits, Space and Tab would fire while typing in Roblox chat. A global `E` near an ATM/dealership was dropped for the same reason (typing "e" in chat opened the ATM and stole focus).
 - `Escape` is never sent globally: Roblox uses it for its own menu, so a global Escape would open the NightOS pause menu every time the player opens the Roblox menu. It keeps working while the overlay is focused.
-- Push-to-talk (`pttVk`): VK of the `radioPtt` key when it is not a letter key, otherwise `0x14` (CapsLock).
+- Push-to-talk (`pttVk`): VK of the `radioPtt` key when it is an F-key, otherwise `0x14` (CapsLock).
 - VK codes: `F1`–`F24` → `0x70`–`0x87`, `A`–`Z` → `0x41`–`0x5A`, `0`–`9` → `0x30`–`0x39`, `Tab` `0x09`, `Space` `0x20`, `CapsLock` `0x14`, `Escape` `0x1B`. Unknown keys are skipped.
 
 ## State added in Rust (`state.rs`)

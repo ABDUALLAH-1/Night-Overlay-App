@@ -159,12 +159,11 @@ All keys are rebindable in **Settings → Keybinds** (`src/lib/settingsStore.ts`
 
 ### Global hotkey rules
 
-While Roblox (not the overlay) has focus, keys reach NightOS only through the Rust keyboard hook. The hook never swallows a key (it always calls `CallNextHookEx`) and fires `hotkey-toggle` once per key press (no auto-repeat), only when a target ER:LC session is active and the foreground window is not the overlay. React sends the bindings with `set_keybinds`:
+While Roblox (not the overlay) has focus, keys reach NightOS only through the Rust keyboard hook. The hook never swallows a key (it always calls `CallNextHookEx`) and fires `hotkey-toggle` once per key press (no auto-repeat), only when a target ER:LC session is active and the Roblox player window (`RobloxPlayerBeta.exe`) is in front. React sends the bindings with `set_keybinds`:
 
-- Letter keys (A–Z) and `Tab` are not sent, so typing in Roblox chat never toggles panels. The one exception is `E` (`interact`), sent only while the player is near an ATM or the dealership.
-- `Escape` is never global, because Roblox uses it for its own menu.
-- F-keys and other non-letter keys are global.
-- Radio push-to-talk uses the `radioPtt` key when it is not a letter, otherwise `CapsLock`; the hook reports it as `radio-ptt-state`.
+- Only F-keys (F1–F24) are sent. Letters, digits, Space and Tab would fire while typing in Roblox chat, and `Escape` belongs to the Roblox menu; those keys work only while NightOS is focused. Settings shows which systems are window-only.
+- `E` (ATM / dealership) is window-only for the same reason.
+- Radio push-to-talk uses the `radioPtt` key when it is an F-key, otherwise `CapsLock`; the hook reports it as `radio-ptt-state`.
 
 The full contract is in [`docs/REVIVAL-CONTRACT.md`](docs/REVIVAL-CONTRACT.md). The tray icon menu offers **Force Overlay** and **Quit**.
 

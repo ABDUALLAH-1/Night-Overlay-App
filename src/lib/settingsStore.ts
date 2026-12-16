@@ -67,9 +67,14 @@ export const GLOBAL_HOTKEY_ACTIONS: KeybindAction[] = [
   'settings',
 ];
 
-export function isWindowOnlyKey(key: string): boolean {
-  const k = normalizeKey(key);
-  return /^[a-z]$/.test(k) || k === 'Tab';
+/**
+ * Only F-keys are sent to the native hook. Letters, digits, Space and Tab
+ * would fire while the player types in Roblox chat, and Escape belongs to the
+ * Roblox menu; those keys keep working while NightOS itself is focused.
+ */
+export function isGlobalCapableKey(key: string): boolean {
+  const match = /^F(\d{1,2})$/.exec(normalizeKey(key));
+  return match !== null && Number(match[1]) >= 1 && Number(match[1]) <= 24;
 }
 
 // Default Roleplay Keybind Configurations

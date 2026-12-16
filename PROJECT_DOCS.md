@@ -272,12 +272,10 @@ All keys are rebindable in **Settings → Keybinds** (`src/lib/settingsStore.ts`
 
 ### Global hotkey rules (Rust hook)
 
-- `hotkey-toggle` fires on key-down only, once per press (no auto-repeat), only while a target ER:LC session is active and the foreground window is **not** the overlay (while the overlay is focused, React's own keydown handlers act instead, so nothing toggles twice). Keys are never swallowed.
-- React sends bindings with `set_keybinds({ bindings: {vk, system}[], pttVk })` on start and whenever keybinds or `nearbyInteractive` change.
-- Letter keys (A–Z) and `Tab` are not sent globally, except `E` as `interact`, and only while near an ATM or the dealership.
-- `Escape` is never global (Roblox uses it for its own menu).
-- F-keys and other non-letter keys are global.
-- Push-to-talk `pttVk` is the `radioPtt` key when it is not a letter, otherwise `CapsLock` (`0x14`).
+- `hotkey-toggle` fires on key-down only, once per press (no auto-repeat), only while a target ER:LC session is active and the Roblox player window (`RobloxPlayerBeta.exe`) is in front (while the overlay is focused, React's own keydown handlers act instead, so nothing toggles twice). Keys are never swallowed.
+- React sends bindings with `set_keybinds({ bindings: {vk, system}[], pttVk })` on start and whenever keybinds change.
+- Only F-keys (F1–F24) are sent globally; letters, digits, Space, Tab, `E` and `Escape` work only while NightOS is focused (they would fire while typing in Roblox chat, or clash with the Roblox menu).
+- Push-to-talk `pttVk` is the `radioPtt` key when it is an F-key, otherwise `CapsLock` (`0x14`).
 - Full contract: `docs/REVIVAL-CONTRACT.md`.
 
 ---

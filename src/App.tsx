@@ -647,14 +647,6 @@ export default function App() {
     settingsStore.syncKeybinds();
   }, []);
 
-  // [E] is only a global hotkey while it can open something.
-  const canInteract =
-    appState === 'IN_GAME' &&
-    (nearbyInteractive?.type === 'atm' || nearbyInteractive?.type === 'vehicleshop');
-  useEffect(() => {
-    window.nightosAPI?.setInteractAvailable?.(canInteract);
-  }, [canInteract]);
-
   // In-app keyboard shortcuts with strict inventory & team enforcement
   useOverlayKeybinds(overlayHandlers);
 

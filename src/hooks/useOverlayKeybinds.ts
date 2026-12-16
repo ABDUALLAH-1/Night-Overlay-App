@@ -49,6 +49,7 @@ export function runOverlaySystem(system: string, h: KeybindHandlers, language: s
     case 'closeActive':
       h.setInventoryOpen(false);
       h.setPhoneOpen(false);
+      h.setRadioOpen(false);
       h.setAtmOpen(false);
       h.setPoliceHubOpen(false);
       h.setMdtOpen(false);

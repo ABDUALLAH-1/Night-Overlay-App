@@ -33,7 +33,7 @@ import {
   settingsStore,
   formatKeyDisplay,
   normalizeKey,
-  isWindowOnlyKey,
+  isGlobalCapableKey,
   GLOBAL_HOTKEY_ACTIONS,
   type KeybindAction,
   type KeybindItem,
@@ -234,7 +234,7 @@ export function NightSettings({ isOpen, onClose, robloxSession, character, onLog
   const keyConflicts = [...labelsByKey].filter(([, labels]) => labels.length > 1);
 
   const windowOnlyBinds = GLOBAL_HOTKEY_ACTIONS.map((id) => keybinds[id]).filter((item) =>
-    isWindowOnlyKey(item.currentKey)
+    !isGlobalCapableKey(item.currentKey)
   );
 
   const keybindCategories: { title: string; category: KeybindItem['category']; isLocked?: boolean }[] = [
@@ -518,8 +518,8 @@ export function NightSettings({ isOpen, onClose, robloxSession, character, onLog
                   <Info className="size-3.5 flex-shrink-0 mt-px" />
                   <span>
                     {windowOnlyBinds.map((item) => `${item.label} [${formatKeyDisplay(item.currentKey)}]`).join(', ')}{' '}
-                    only work while NightOS is focused: letter and Tab keys are never global, so typing in Roblox
-                    chat cannot trigger them. Bind an F-key to use a system while Roblox is in front.
+                    only work while NightOS is focused: only F-keys are global, so typing in Roblox chat cannot
+                    trigger a system. Bind an F-key to use a system while Roblox is in front.
                   </span>
                 </div>
               )}

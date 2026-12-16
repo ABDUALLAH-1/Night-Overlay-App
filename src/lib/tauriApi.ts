@@ -14,7 +14,7 @@ import type {
   HotkeyIPCEvent,
   Diagnostics,
 } from '@/overlayApi';
-import { normalizeKey, GLOBAL_HOTKEY_ACTIONS } from '@/lib/settingsStore';
+import { normalizeKey, GLOBAL_HOTKEY_ACTIONS, isGlobalCapableKey } from '@/lib/settingsStore';
 
 // Only the top-level overlay page owns the native bridge. A copy of the app
 // loaded inside an iframe must not drive the window, focus or hit-test.
@@ -33,51 +33,28 @@ export const isTauriEnvironment =
 const localWidgetRects = new Map<string, WidgetRect>();
 
 // ─── Global keybinds (see docs/REVIVAL-CONTRACT.md) ───────────────────────
-const VK_TAB = 0x09;
 const VK_CAPSLOCK = 0x14;
-const VK_ESCAPE = 0x1b;
-const VK_E = 0x45;
-const VK_BY_NAME: Record<string, number> = {
-  Tab: VK_TAB,
-  Space: 0x20,
-  CapsLock: VK_CAPSLOCK,
-  Escape: VK_ESCAPE,
-};
 
 let lastKeybinds: Record<string, string> | null = null;
-let interactAvailable = false;
 
-function keyToVk(key: string | undefined): number | null {
-  const k = normalizeKey(key ?? '');
-  if (/^[a-z]$/.test(k)) return k.toUpperCase().charCodeAt(0);
-  if (/^[0-9]$/.test(k)) return k.charCodeAt(0);
-  const fn = /^F(\d{1,2})$/.exec(k);
-  if (fn) {
-    const n = Number(fn[1]);
-    return n >= 1 && n <= 24 ? 0x6f + n : null;
-  }
-  return VK_BY_NAME[k] ?? null;
+/** Virtual-key code of an F-key (F1 = 0x70), or null for any other key. */
+function functionKeyVk(key: string | undefined): number | null {
+  if (!key || !isGlobalCapableKey(key)) return null;
+  return 0x6f + Number(normalizeKey(key).slice(1));
 }
 
-const isLetterVk = (vk: number) => vk >= 0x41 && vk <= 0x5a;
-
-// Letters and Tab would fire while the player types in Roblox chat, and a
-// global Escape would open the pause menu with Roblox's own menu. Those keys
-// keep working through the window keydown handlers while the overlay is focused.
 function sendKeybinds() {
   if (!isTauriEnvironment || !lastKeybinds) return;
   const binds = lastKeybinds;
 
   const bindings: { vk: number; system: string }[] = [];
   for (const system of GLOBAL_HOTKEY_ACTIONS) {
-    const vk = keyToVk(binds[system]);
-    if (vk === null || vk === VK_ESCAPE || vk === VK_TAB || isLetterVk(vk)) continue;
-    bindings.push({ vk, system });
+    const vk = functionKeyVk(binds[system]);
+    if (vk !== null) bindings.push({ vk, system });
   }
-  if (interactAvailable) bindings.push({ vk: VK_E, system: 'interact' });
 
-  const radioPttVk = keyToVk(binds.radioPtt);
-  const pttVk = radioPttVk === null || isLetterVk(radioPttVk) ? VK_CAPSLOCK : radioPttVk;
+  // Push-to-talk is held, not typed: CapsLock unless the radio key is an F-key.
+  const pttVk = functionKeyVk(binds.radioPtt) ?? VK_CAPSLOCK;
 
   invoke('set_keybinds', { bindings, pttVk }).catch(() => {});
 }
@@ -219,12 +196,6 @@ export const tauriApi: NightOSOverlayAPI = {
     sendKeybinds();
   },
 
-  setInteractAvailable: (available: boolean) => {
-    if (available === interactAvailable) return;
-    interactAvailable = available;
-    sendKeybinds();
-  },
-
   registerWidgetRect: (rect: WidgetRect) => {
     localWidgetRects.set(rect.id, rect);
     invoke('set_widget_rects', {
@@ -347,18 +318,6 @@ export const tauriApi: NightOSOverlayAPI = {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
           body: JSON.stringify({ items }),
-        });
-        return res.ok;
-      } catch {
-        return false;
-      }
-    },
-    addVehicle: async (citizenId: string, vehicle: any) => {
-      try {
-        const res = await fetch(`/api/player/character/${citizenId}/vehicle`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
-          body: JSON.stringify(vehicle),
         });
         return res.ok;
       } catch {
