@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence, useMotionValue, useSpring, useTransform } from 'framer-motion';
 import {
   Store,
@@ -114,14 +114,16 @@ export function NightPauseMenu({
   const serverCirclePct = (onlineCount / maxPlayers) * 100;
 
   // Execute selected action
-  const executeAction = (action: NavigableAction) => {
+  const executeAction = useCallback((action: NavigableAction) => {
     sound.click();
     switch (action) {
       case 'hud':
-        onOpenHUD ? onOpenHUD() : toast.info('HUD System', { description: 'HUD configuration toggled.' });
+        if (onOpenHUD) onOpenHUD();
+        else toast.info('HUD System', { description: 'HUD configuration toggled.' });
         break;
       case 'map':
-        onOpenMap ? onOpenMap() : toast.info('World Map', { description: 'Opening GPS navigation map...' });
+        if (onOpenMap) onOpenMap();
+        else toast.info('World Map', { description: 'Opening GPS navigation map...' });
         break;
       case 'store_robbery':
         toast.success('Store Robbery', { description: 'Activity is currently AVAILABLE! Plan your approach.' });
@@ -130,7 +132,8 @@ export function NightPauseMenu({
         toast.warning('House Robbery', { description: 'Activity on cooldown or waiting for police availability.' });
         break;
       case 'settings':
-        onOpenSettings ? onOpenSettings() : toast.info('Settings', { description: 'Opening system settings...' });
+        if (onOpenSettings) onOpenSettings();
+        else toast.info('Settings', { description: 'Opening system settings...' });
         break;
       case 'quit':
         if (onQuitGame) {
@@ -140,14 +143,16 @@ export function NightPauseMenu({
         }
         break;
     }
-  };
+  }, [onOpenHUD, onOpenMap, onOpenSettings, onQuitGame]);
 
   // Global Keyboard Listener for Pause Menu
+  // Claim keyboard focus when the menu opens
+  useEffect(() => {
+    if (isOpen) containerRef.current?.focus();
+  }, [isOpen]);
+
   useEffect(() => {
     if (!isOpen) return;
-
-    // Immediately claim focus on mount
-    containerRef.current?.focus();
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -191,7 +196,7 @@ export function NightPauseMenu({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, focusedAction]);
+  }, [isOpen, focusedAction, executeAction, onClose]);
 
   return (
     <AnimatePresence>
