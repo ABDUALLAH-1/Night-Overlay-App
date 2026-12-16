@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
-import { postToFrame } from '@/lib/frameBridge';
+import { postToFrame, useFrameCloseKeys } from '@/lib/frameBridge';
 
 interface NightRadioProps {
   isOpen: boolean;
@@ -9,6 +9,8 @@ interface NightRadioProps {
   /** Global radio PTT state (uiohook) forwarded to the radio iframe. */
   pttActive?: boolean;
 }
+
+const isRadioCloseKey = (e: KeyboardEvent) => e.key.toLowerCase() === 'x' || e.key === 'F9';
 
 /**
  * NightRadio — Tactical Radio Transceiver for Night Town RP.
@@ -42,13 +44,15 @@ export function NightRadio({ isOpen, onClose, pttActive = false }: NightRadioPro
         (document.activeElement as HTMLElement)?.isContentEditable;
       if (isInputActive) return;
 
-      if ((e.key.toLowerCase() === 'x' || e.key === 'F9') && isOpen) {
+      if (isRadioCloseKey(e) && isOpen) {
         onClose();
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [isOpen, onClose]);
+
+  const attachFrameCloseKeys = useFrameCloseKeys(isRadioCloseKey, onClose);
 
   // Forward the global PTT state into the iframe. `onLoad` replays the current
   // state because the iframe may finish loading after the key was pressed.
@@ -137,7 +141,8 @@ export function NightRadio({ isOpen, onClose, pttActive = false }: NightRadioPro
               title="NightRadio • NightOS"
               allowTransparency={true}
               style={{ background: 'transparent', backgroundColor: 'transparent' }}
-              onLoad={() => {
+              onLoad={(e) => {
+                attachFrameCloseKeys(e);
                 postToFrame(iframeRef.current, { type: 'radio:ptt', active: pttActive });
               }}
             />

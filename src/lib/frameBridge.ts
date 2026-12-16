@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, type RefObject, type SyntheticEvent } from 'react';
 
 /**
  * postMessage helpers for the same-origin iframe apps under public/.
@@ -54,4 +54,49 @@ export function useFrameMessages(
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
   }, [iframeRef, active, onMessage]);
+}
+
+// Duck-typed because elements inside the iframe come from another realm (instanceof fails).
+function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA' || el?.isContentEditable === true;
+}
+
+/**
+ * Keys pressed inside a focused iframe never reach our window, so the component's
+ * close keys are forwarded from the iframe's own window. Returns the iframe `onLoad`
+ * handler; the listener is removed when the page unloads or the component unmounts.
+ * Keys typed into a field, or already handled by the page (defaultPrevented), are ignored.
+ */
+export function useFrameCloseKeys(isCloseKey: (e: KeyboardEvent) => boolean, onClose: () => void) {
+  const latest = useRef({ isCloseKey, onClose });
+  const detachRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    latest.current = { isCloseKey, onClose };
+  });
+
+  useEffect(() => () => detachRef.current?.(), []);
+
+  return useCallback((e: SyntheticEvent<HTMLIFrameElement>) => {
+    detachRef.current?.();
+    const frameWindow = e.currentTarget.contentWindow;
+    if (!frameWindow) return;
+
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.defaultPrevented || isTypingTarget(ev.target)) return;
+      if (!latest.current.isCloseKey(ev)) return;
+      ev.preventDefault();
+      latest.current.onClose();
+    };
+    const detach = () => {
+      frameWindow.removeEventListener('keydown', onKeyDown);
+      frameWindow.removeEventListener('pagehide', detach);
+      detachRef.current = null;
+    };
+
+    frameWindow.addEventListener('keydown', onKeyDown);
+    frameWindow.addEventListener('pagehide', detach);
+    detachRef.current = detach;
+  }, []);
 }

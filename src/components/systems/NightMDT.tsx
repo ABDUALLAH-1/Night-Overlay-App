@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
-import { useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
+import { useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
 import { Button } from '@/components/ui/button';
 
 interface NightMDTProps {
@@ -17,6 +17,9 @@ interface NightMDTProps {
     department?: string;
   }) => void;
 }
+
+const isMdtCloseKey = (e: KeyboardEvent) =>
+  e.key === 'Escape' || e.key.toLowerCase() === 'x' || e.key === 'F11';
 
 /**
  * NightMDT (Mobile Data Terminal) for Night Town RP
@@ -39,7 +42,7 @@ export function NightMDT({ isOpen, onClose, onIssueFine }: NightMDTProps) {
         (document.activeElement as HTMLElement)?.isContentEditable;
       if (isInputActive) return;
 
-      if (e.key === 'Escape' || e.key.toLowerCase() === 'x' || e.key === 'F11') {
+      if (isMdtCloseKey(e)) {
         e.preventDefault();
         onClose();
       }
@@ -48,6 +51,8 @@ export function NightMDT({ isOpen, onClose, onIssueFine }: NightMDTProps) {
     window.addEventListener('keydown', handler, { capture: true });
     return () => window.removeEventListener('keydown', handler, { capture: true });
   }, [isOpen, onClose]);
+
+  const attachFrameCloseKeys = useFrameCloseKeys(isMdtCloseKey, onClose);
 
   // The terminal is same-origin and may ask its parent to close it. Accept the
   // FiveM-style `closeUI` message plus a namespaced variant; unknown payloads
@@ -124,6 +129,7 @@ export function NightMDT({ isOpen, onClose, onIssueFine }: NightMDTProps) {
               title="NightMDT • NightOS"
               allowTransparency={true}
               style={{ background: '#080a0e', backgroundColor: '#080a0e' }}
+              onLoad={attachFrameCloseKeys}
             />
           </div>
         </motion.div>

@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { soundManager } from '@/lib/soundManager';
-import { postToFrame, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
+import { postToFrame, useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
 import type { CharacterData, OwnedVehicle } from '@/types';
 
 interface NightPhoneProps {
@@ -144,6 +144,9 @@ function getBankingOverview(char: CharacterData) {
   };
 }
 
+const isPhoneCloseKey = (e: KeyboardEvent) =>
+  e.key === 'Escape' || e.key.toLowerCase() === 'x' || e.key === 'F8';
+
 /**
  * NightPhone — Official Sky Phone OS Embed for Night Town RP.
  * Directly runs the compiled Vue 3 + Pinia Smartphone OS from public/phone/index.html.
@@ -195,7 +198,7 @@ export function NightPhone({
         (document.activeElement as HTMLElement)?.isContentEditable;
       if (isInputActive) return;
 
-      if (e.key === 'Escape' || e.key.toLowerCase() === 'x' || e.key === 'F8') {
+      if (isPhoneCloseKey(e)) {
         e.preventDefault();
         onClose();
       }
@@ -204,6 +207,8 @@ export function NightPhone({
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [isOpen, onClose]);
+
+  const attachFrameCloseKeys = useFrameCloseKeys(isPhoneCloseKey, onClose);
 
   // Handle postMessage events from the Sky Phone Vue app
   const handleMessage = useCallback(
@@ -345,7 +350,8 @@ export function NightPhone({
               backgroundColor: 'transparent',
               overflow: 'hidden',
             }}
-            onLoad={() => {
+            onLoad={(e) => {
+              attachFrameCloseKeys(e);
               sendOpenData();
               setTimeout(sendOpenData, 200);
             }}

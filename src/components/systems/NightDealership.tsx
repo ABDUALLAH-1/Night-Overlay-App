@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { soundManager } from '@/lib/soundManager';
-import { useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
+import { useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
 import type { CharacterData } from '@/types';
 
 interface NightDealershipProps {
@@ -13,8 +13,11 @@ interface NightDealershipProps {
   onBuy?: (data: { type: string; vehicle: string; price: number }) => void;
 }
 
+const isDealershipCloseKey = (e: KeyboardEvent) =>
+  e.key.toLowerCase() === 'x' || e.key.toLowerCase() === 'e';
+
 /**
- * NightDealership — Vehicle Showroom & Dealership for Night Town RP
+ * NightDealership —Vehicle Showroom & Dealership for Night Town RP
  */
 export function NightDealership({
   isOpen,
@@ -54,13 +57,15 @@ export function NightDealership({
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      if ((e.key.toLowerCase() === 'x' || e.key.toLowerCase() === 'e') && isOpen) {
+      if (isDealershipCloseKey(e) && isOpen) {
         onClose();
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [isOpen, onClose]);
+
+  const attachFrameCloseKeys = useFrameCloseKeys(isDealershipCloseKey, onClose);
 
   if (!isOpen) return null;
 
@@ -86,6 +91,7 @@ export function NightDealership({
             title="NightDealership • Night Town RP"
             allowTransparency={true}
             style={{ width: '100%', height: '100%', background: 'transparent', backgroundColor: 'transparent' }}
+            onLoad={attachFrameCloseKeys}
           />
         </motion.div>
       </div>
