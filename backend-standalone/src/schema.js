@@ -28,7 +28,7 @@ const INDEXES = {
   ],
   inventories: [[{ citizenId: 1 }, { unique: true }], [{ characterCitizenId: 1 }, { sparse: true }]],
   vehicles: [[{ plate: 1 }, { unique: true }], [{ ownerCitizenId: 1 }]],
-  devices: [[{ imei: 1 }, { sparse: true }], [{ originalOwnerCitizenId: 1 }]],
+  devices: [[{ imei: 1 }, { sparse: true }], [{ originalOwnerCitizenId: 1 }], [{ phoneNumber: 1 }, { sparse: true }]],
   bank_accounts: [[{ citizenId: 1 }, { unique: true }]],
   money_transfers: [[{ status: 1, createdAt: -1 }], [{ from: 1, createdAt: -1 }], [{ to: 1, createdAt: -1 }]],
   fines: [

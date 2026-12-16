@@ -140,28 +140,6 @@ async function postMoneyTransaction(tx: {
   return { success: true, cash, bank, fine: body.fine };
 }
 
-// The phone iframe keys its storage by the phone item's deviceId; seeding it
-// skips the setup wizard and pre-installs the default apps.
-function seedPhoneStorage(deviceId: string) {
-  try {
-    localStorage.setItem(
-      `phone_apps_${deviceId}`,
-      JSON.stringify({
-        claimedApps: ['banking', 'garage', 'billing', 'crypto', 'citymarkt', 'skyride'],
-        homeLayout: null,
-        launchCounts: {},
-        uninstalledApps: [],
-      })
-    );
-    localStorage.setItem(
-      `phone_settings_${deviceId}`,
-      JSON.stringify({ setupCompleted: true, setupStep: 10, wallpaper: 'midnight', darkMode: true })
-    );
-  } catch {
-    // Storage full or disabled: the phone falls back to its setup wizard.
-  }
-}
-
 export const gameStore = {
   // Snapshot getter for useSyncExternalStore
   getState: (): GameStoreState => state,
@@ -409,9 +387,6 @@ export const gameStore = {
       if (!saved?.citizenId) return null;
       stored = saved;
     }
-
-    const phone = stored.inventory?.find((slot) => slot?.name === 'phone');
-    seedPhoneStorage(String(phone?.metadata?.deviceId ?? deviceId));
 
     state = {
       characters: [...state.characters, stored],

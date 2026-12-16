@@ -1,0 +1,88 @@
+// ============================================================
+// Night Town API - Phone persistence routes
+// /api/phone/:citizenId/* : saved phone state, contacts, notes and passcode
+// for the phone of a character the caller owns.
+// ============================================================
+
+const express = require('express');
+const { getDb } = require('../db');
+const { requireAuth } = require('../middleware/auth');
+const { protectedLimiter } = require('../middleware/rateLimiter');
+const logger = require('../logger');
+const phoneStore = require('../services/phoneStore');
+
+const router = express.Router();
+
+/** Resolves the caller's phone, runs `action(db, phone, req)` and sends its { status, body }. */
+function phoneRoute(label, action) {
+  return async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'database_unavailable' });
+    try {
+      const { phone, error } = await phoneStore.resolvePhone(db, {
+        citizenId: String(req.params.citizenId),
+        robloxId: req.robloxUser.id,
+      });
+      if (error) return res.status(error.status).json(error.body);
+      const result = await action(db, phone, req);
+      res.status(result.status).json(result.body);
+    } catch (err) {
+      logger.error(`[Phone] ${label} failed:`, { error: err.message }, req.id);
+      res.status(500).json({ success: false, error: 'internal_error' });
+    }
+  };
+}
+
+const body = (req) => (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
+const base = '/api/phone/:citizenId';
+const guard = [protectedLimiter, requireAuth];
+
+router.get(`${base}/state`, guard, phoneRoute('State load', (db, phone) => phoneStore.getState(db, phone)));
+
+router.put(
+  `${base}/state/:namespace`,
+  guard,
+  phoneRoute('State save', (db, phone, req) => phoneStore.saveNamespace(db, phone, req.params.namespace, body(req)))
+);
+
+router.get(`${base}/contacts`, guard, phoneRoute('Contacts load', (db, phone) => phoneStore.listContacts(db, phone)));
+router.put(`${base}/contacts`, guard, phoneRoute('Contact save', (db, phone, req) => phoneStore.saveContact(db, phone, body(req))));
+router.delete(
+  `${base}/contacts/:id`,
+  guard,
+  phoneRoute('Contact delete', (db, phone, req) => phoneStore.deleteContact(db, phone, req.params.id))
+);
+
+router.get(`${base}/notes`, guard, phoneRoute('Notes load', (db, phone) => phoneStore.listNotes(db, phone)));
+router.put(`${base}/notes`, guard, phoneRoute('Note save', (db, phone, req) => phoneStore.saveNote(db, phone, body(req))));
+router.delete(
+  `${base}/notes/:id`,
+  guard,
+  phoneRoute('Note delete', (db, phone, req) => phoneStore.deleteNote(db, phone, req.params.id))
+);
+
+router.post(`${base}/passcode`, guard, phoneRoute('Passcode set', (db, phone, req) => phoneStore.setPasscode(db, phone, body(req))));
+router.post(
+  `${base}/passcode/change`,
+  guard,
+  phoneRoute('Passcode change', (db, phone, req) => phoneStore.changePasscode(db, phone, body(req)))
+);
+router.post(
+  `${base}/passcode/disable`,
+  guard,
+  phoneRoute('Passcode disable', (db, phone, req) => phoneStore.disablePasscode(db, phone, body(req)))
+);
+router.post(
+  `${base}/passcode/verify`,
+  guard,
+  phoneRoute('Passcode verify', (db, phone, req) => phoneStore.verifyPasscode(db, phone, body(req)))
+);
+
+// Only a phone owner may look numbers up (bank transfers by phone number).
+router.get(
+  `${base}/directory/:number`,
+  guard,
+  phoneRoute('Number lookup', (db, _phone, req) => phoneStore.lookupNumber(db, req.params.number))
+);
+
+module.exports = router;
