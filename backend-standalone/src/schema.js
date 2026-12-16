@@ -53,6 +53,8 @@ const INDEXES = {
   ],
   mdt_jail_records: [[{ recordId: 1 }, { unique: true }], [{ citizenId: 1, createdAt: -1 }]],
   phone_data: [[{ deviceId: 1, namespace: 1 }, { unique: true }], [{ citizenId: 1 }]],
+  map_regions: [[{ regionId: 1 }, { unique: true }]],
+  map_interactives: [[{ pointId: 1 }, { unique: true }]],
   avatar_baselines: [[{ citizenId: 1 }, { unique: true }], [{ robloxId: 1 }]],
   // The avatar store writes avatar_audits; avatar_audit_logs was indexed by
   // mistake and is left as it is.

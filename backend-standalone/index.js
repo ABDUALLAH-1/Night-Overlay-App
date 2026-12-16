@@ -30,6 +30,7 @@ const mdtRoutes = require('./src/routes/mdt');
 const authRoutes = require('./src/routes/auth');
 const policeRoutes = require('./src/routes/police');
 const avatarRoutes = require('./src/routes/avatar');
+const mapRoutes = require('./src/routes/map');
 
 const app = express();
 
@@ -61,6 +62,7 @@ app.use(mdtRoutes);
 app.use(authRoutes);
 app.use(policeRoutes);
 app.use(avatarRoutes);
+app.use(mapRoutes);
 
 // Catch-all 404 for undefined endpoints
 app.use((req, res) => {
