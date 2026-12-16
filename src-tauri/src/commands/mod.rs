@@ -1,7 +1,17 @@
 use crate::overlay::displays::{get_displays, DisplayConfig};
-use crate::state::{AppState, GameSessionInfo, WidgetRect};
+use crate::state::{AppState, GameSessionInfo, KeyBinding, WidgetRect};
+use serde::Serialize;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Diagnostics {
+    pub version: String,
+    pub log_dir: String,
+    pub displays: DisplayConfig,
+}
 
 #[tauri::command]
 pub fn set_widget_rects(
@@ -110,16 +120,42 @@ pub fn take_camera_photo() -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn focus_window(app_handle: AppHandle) {
+pub fn set_keybinds(
+    bindings: Vec<KeyBinding>,
+    ptt_vk: u32,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let valid_vk = |vk: u32| (1..=0xFE).contains(&vk);
+    if !valid_vk(ptt_vk) {
+        return Err(format!("Invalid push-to-talk key code: {ptt_vk}"));
+    }
+    if let Some(binding) = bindings.iter().find(|binding| !valid_vk(binding.vk)) {
+        return Err(format!(
+            "Invalid key code {} for {}",
+            binding.vk, binding.system
+        ));
+    }
+
+    *state.keybinds.write() = bindings;
+    state.ptt_vk.store(ptt_vk, Ordering::Relaxed);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn focus_window(app_handle: AppHandle, state: State<'_, Arc<AppState>>) {
     if let Some(window) = app_handle.get_webview_window("main") {
         #[cfg(target_os = "windows")]
         {
             if let Ok(hwnd) = window.hwnd() {
                 unsafe {
                     use windows::Win32::UI::WindowsAndMessaging::{
-                        BringWindowToTop, SetForegroundWindow,
+                        BringWindowToTop, GetForegroundWindow, SetForegroundWindow,
                     };
                     let h = windows::Win32::Foundation::HWND(hwnd.0 as _);
+                    let previous = GetForegroundWindow();
+                    if !previous.0.is_null() && previous != h {
+                        *state.previous_foreground.write() = Some(previous.0 as isize);
+                    }
                     crate::overlay::clickthrough::set_click_through(hwnd.0 as isize, false);
                     let _ = BringWindowToTop(h);
                     let _ = SetForegroundWindow(h);
@@ -127,6 +163,42 @@ pub fn focus_window(app_handle: AppHandle) {
             }
         }
         let _ = window.set_focus();
+    }
+}
+
+/// Hands focus back to the window that was in front before `focus_window`
+/// (normally the game), so the next key press reaches it without a click.
+#[tauri::command]
+pub fn restore_previous_focus(state: State<'_, Arc<AppState>>) {
+    let previous = state.previous_foreground.write().take();
+
+    #[cfg(target_os = "windows")]
+    if let Some(raw) = previous {
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{IsWindow, SetForegroundWindow};
+            let h = windows::Win32::Foundation::HWND(raw as _);
+            if IsWindow(h).as_bool() {
+                let _ = SetForegroundWindow(h);
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    let _ = previous;
+}
+
+#[tauri::command]
+pub fn get_diagnostics(app_handle: AppHandle) -> Diagnostics {
+    let log_dir = app_handle
+        .path()
+        .app_log_dir()
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .unwrap_or_default();
+
+    Diagnostics {
+        version: app_handle.package_info().version.to_string(),
+        log_dir,
+        displays: get_displays(&app_handle),
     }
 }
 

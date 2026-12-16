@@ -8,6 +8,7 @@ pub mod state;
 pub mod watcher;
 
 use crate::state::AppState;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -63,6 +64,9 @@ pub fn run() {
             #[cfg(target_os = "windows")]
             if let Ok(hwnd) = window.hwnd() {
                 overlay::clickthrough::apply_overlay_styles(hwnd.0 as isize);
+                state_clone
+                    .overlay_hwnd
+                    .store(hwnd.0 as isize, Ordering::Relaxed);
             }
 
             // 4. Start subsystem background engines.
@@ -70,7 +74,7 @@ pub fn run() {
                 app_handle.clone(),
                 Arc::clone(&state_clone),
             );
-            input::hook::start_global_input_hook(app_handle.clone());
+            input::hook::start_global_input_hook(app_handle.clone(), Arc::clone(&state_clone));
             watcher::start_log_watcher(app_handle.clone(), Arc::clone(&state_clone));
 
             // 5. Create the Windows system tray icon and context menu.
@@ -131,6 +135,9 @@ pub fn run() {
             commands::take_camera_photo,
             commands::force_overlay,
             commands::focus_window,
+            commands::restore_previous_focus,
+            commands::set_keybinds,
+            commands::get_diagnostics,
             commands::exit_app,
         ])
         .run(tauri::generate_context!())

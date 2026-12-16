@@ -1,7 +1,11 @@
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicIsize, AtomicU32};
 use std::sync::Arc;
+
+/// CapsLock, used for push-to-talk until the front end sends its own key.
+pub const DEFAULT_PTT_VK: u32 = 0x14;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WidgetRect {
@@ -10,6 +14,12 @@ pub struct WidgetRect {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KeyBinding {
+    pub vk: u32,
+    pub system: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,6 +51,10 @@ pub struct AppState {
     pub session: Arc<RwLock<GameSessionInfo>>,
     pub is_in_game_mode: Arc<RwLock<bool>>,
     pub is_ignoring_mouse: Arc<RwLock<bool>>,
+    pub keybinds: RwLock<Vec<KeyBinding>>,
+    pub ptt_vk: AtomicU32,
+    pub previous_foreground: RwLock<Option<isize>>,
+    pub overlay_hwnd: AtomicIsize,
 }
 
 impl AppState {
@@ -50,6 +64,10 @@ impl AppState {
             session: Arc::new(RwLock::new(GameSessionInfo::default())),
             is_in_game_mode: Arc::new(RwLock::new(false)),
             is_ignoring_mouse: Arc::new(RwLock::new(false)),
+            keybinds: RwLock::new(Vec::new()),
+            ptt_vk: AtomicU32::new(DEFAULT_PTT_VK),
+            previous_foreground: RwLock::new(None),
+            overlay_hwnd: AtomicIsize::new(0),
         }
     }
 }
