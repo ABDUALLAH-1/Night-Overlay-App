@@ -141,9 +141,9 @@ export const gameStore = {
       return [];
     }
 
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.getCharacters) {
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.getCharacters) {
       try {
-        const docs = await window.electronAPI.db.getCharacters(owner);
+        const docs = await window.nightosAPI.db.getCharacters(owner);
         if (Array.isArray(docs)) {
           gameStore.setCharactersFromServer(docs);
           console.log(`✓ [GameStore] Synced ${docs.length} character(s) from MongoDB Atlas`);
@@ -362,8 +362,8 @@ export const gameStore = {
     notify();
 
     // Persist asynchronously to MongoDB Atlas
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.createCharacter) {
-      window.electronAPI.db.createCharacter(char, robloxId)
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.createCharacter) {
+      window.nightosAPI.db.createCharacter(char, robloxId)
         .then((saved) => {
           if (saved) {
             console.log(`✓ [GameStore] Character ${char.name} (#${citizenId}) saved to MongoDB Atlas`);
@@ -388,8 +388,8 @@ export const gameStore = {
     notify();
 
     // Persist deletion to MongoDB Atlas
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.deleteCharacter && target.citizenId) {
-      window.electronAPI.db.deleteCharacter(target.citizenId)
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.deleteCharacter && target.citizenId) {
+      window.nightosAPI.db.deleteCharacter(target.citizenId)
         .then(() => console.log(`✓ [GameStore] Character #${target.citizenId} deleted from MongoDB Atlas`))
         .catch((err) => console.error('[GameStore] Failed to delete character from MongoDB:', err));
     }
@@ -431,8 +431,8 @@ export const gameStore = {
     notify();
 
     // Persist to MongoDB Atlas
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateCharacterPin) {
-      window.electronAPI.db.updateCharacterPin(active.citizenId, cleanPin).catch((err) => {
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateCharacterPin) {
+      window.nightosAPI.db.updateCharacterPin(active.citizenId, cleanPin).catch((err) => {
         console.error('[GameStore] Failed to update PIN in MongoDB:', err);
       });
     }
@@ -471,8 +471,8 @@ export const gameStore = {
     notify();
 
     // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateMoney && char.citizenId) {
-      window.electronAPI.db.updateMoney(char.citizenId, newCash, newBank, {
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateMoney && char.citizenId) {
+      window.nightosAPI.db.updateMoney(char.citizenId, newCash, newBank, {
         type: 'withdraw',
         amount: validAmount,
         label: 'ATM Cash Withdrawal',
@@ -509,8 +509,8 @@ export const gameStore = {
     notify();
 
     // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateMoney && char.citizenId) {
-      window.electronAPI.db.updateMoney(char.citizenId, newCash, newBank, {
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateMoney && char.citizenId) {
+      window.nightosAPI.db.updateMoney(char.citizenId, newCash, newBank, {
         type: 'deposit',
         amount: validAmount,
         label: 'ATM Cash Deposit',
@@ -552,8 +552,8 @@ export const gameStore = {
     notify();
 
     // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateMoney && char.citizenId) {
-      window.electronAPI.db.updateMoney(char.citizenId, char.cash, newSenderBank, {
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateMoney && char.citizenId) {
+      window.nightosAPI.db.updateMoney(char.citizenId, char.cash, newSenderBank, {
         type: 'transfer',
         amount: validAmount,
         targetCitizenId,
@@ -594,8 +594,8 @@ export const gameStore = {
     notify();
 
     // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateMoney && char.citizenId) {
-      window.electronAPI.db.updateMoney(char.citizenId, char.cash, newBank, {
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateMoney && char.citizenId) {
+      window.nightosAPI.db.updateMoney(char.citizenId, char.cash, newBank, {
         type: 'fine_payment',
         amount: targetFine.amount,
         fineId,
@@ -722,8 +722,8 @@ export const gameStore = {
     notify();
 
     // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateVehicleState) {
-      window.electronAPI.db.updateVehicleState(plate, vehicleState, garage).catch((err) =>
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateVehicleState) {
+      window.nightosAPI.db.updateVehicleState(plate, vehicleState, garage).catch((err) =>
         console.error('[GameStore] Error updating vehicle state in MongoDB:', err)
       );
     }
@@ -745,8 +745,8 @@ export const gameStore = {
     notify();
 
     // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateInventory && char.citizenId) {
-      window.electronAPI.db.updateInventory(char.citizenId, slots).catch((err) =>
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateInventory && char.citizenId) {
+      window.nightosAPI.db.updateInventory(char.citizenId, slots).catch((err) =>
         console.error('[GameStore] Error updating inventory in MongoDB:', err)
       );
     }
@@ -791,13 +791,13 @@ export const gameStore = {
 
     // Real MongoDB Atlas persistence: items + health/hunger/thirst metadata
     if (typeof window !== 'undefined' && char.citizenId) {
-      if (window.electronAPI?.db?.updateInventory) {
-        window.electronAPI.db.updateInventory(char.citizenId, newSlots).catch((err) =>
+      if (window.nightosAPI?.db?.updateInventory) {
+        window.nightosAPI.db.updateInventory(char.citizenId, newSlots).catch((err) =>
           console.error('[GameStore] Error syncing inventory after item use to MongoDB:', err)
         );
       }
-      if (window.electronAPI?.db?.updateCharacter) {
-        window.electronAPI.db.updateCharacter(char.citizenId, { metadata: newMetadata }).catch((err) =>
+      if (window.nightosAPI?.db?.updateCharacter) {
+        window.nightosAPI.db.updateCharacter(char.citizenId, { metadata: newMetadata }).catch((err) =>
           console.error('[GameStore] Error syncing metadata after item use to MongoDB:', err)
         );
       }
@@ -836,9 +836,9 @@ export const gameStore = {
     notify();
 
     // Call atomic transfer in MongoDB
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.transferItem) {
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.transferItem) {
       try {
-        const res = await window.electronAPI.db.transferItem(
+        const res = await window.nightosAPI.db.transferItem(
           char.citizenId,
           targetCitizenId,
           slotIndex,
@@ -907,8 +907,8 @@ export const gameStore = {
     state = { ...state, characters: updatedCharacters };
     notify();
 
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateCharacter && char.citizenId) {
-      window.electronAPI.db.updateCharacter(char.citizenId, { job }).catch((err) =>
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateCharacter && char.citizenId) {
+      window.nightosAPI.db.updateCharacter(char.citizenId, { job }).catch((err) =>
         console.error('[GameStore] Error updating job in MongoDB:', err)
       );
     }
@@ -945,8 +945,8 @@ export const gameStore = {
     notify();
 
     // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateInventory && char.citizenId) {
-      window.electronAPI.db.updateInventory(char.citizenId, inv).catch((err) =>
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateInventory && char.citizenId) {
+      window.nightosAPI.db.updateInventory(char.citizenId, inv).catch((err) =>
         console.error('[GameStore] Error syncing toggled item to MongoDB:', err)
       );
     }

@@ -14,7 +14,7 @@ export function useRegisterWidgetRect(
   extraKey?: string | number
 ) {
   useEffect(() => {
-    const api = window.electronAPI;
+    const api = window.nightosAPI;
     if (!api?.registerWidgetRect || !api?.unregisterWidgetRect) return;
 
     if (!isOpen) {

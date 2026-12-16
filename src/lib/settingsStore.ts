@@ -272,7 +272,7 @@ function saveToStorage() {
 
 function syncWithElectron() {
   if (typeof window === 'undefined') return;
-  const api = window.electronAPI;
+  const api = window.nightosAPI;
   if (!api) return;
 
   const rawKeyMap: Record<string, string> = {};

@@ -19,7 +19,7 @@ export function useMouseClickThrough(isInGame: boolean) {
 
   useEffect(() => {
     if (isTauriEnvironment) return;
-    const api = window.electronAPI;
+    const api = window.nightosAPI;
     if (!api?.setIgnoreMouseEvents) return;
 
     if (!isInGame) {

@@ -239,8 +239,8 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
       setManualName(user.name);
 
       // Auto-apply identity immediately on resolution
-      if (window.electronAPI?.setPlayerIdentity) {
-        window.electronAPI.setPlayerIdentity(user.name, user.id);
+      if (window.nightosAPI?.setPlayerIdentity) {
+        window.nightosAPI.setPlayerIdentity(user.name, user.id);
       }
       try {
         localStorage.setItem(
@@ -268,8 +268,8 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
 
   const applyManualIdentity = () => {
     if (!resolvedUser) return;
-    if (window.electronAPI?.setPlayerIdentity) {
-      window.electronAPI.setPlayerIdentity(resolvedUser.name, resolvedUser.id);
+    if (window.nightosAPI?.setPlayerIdentity) {
+      window.nightosAPI.setPlayerIdentity(resolvedUser.name, resolvedUser.id);
     }
     try {
       localStorage.setItem(

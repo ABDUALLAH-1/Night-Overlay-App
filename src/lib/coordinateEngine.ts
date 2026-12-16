@@ -572,8 +572,8 @@ export const coordinateEngine = {
     coordinateEngine.updatePosition(coordinateState.x, coordinateState.z);
 
     try {
-      if (typeof window !== 'undefined' && window.electronAPI?.db?.saveRegion) {
-        await window.electronAPI.db.saveRegion(zone);
+      if (typeof window !== 'undefined' && window.nightosAPI?.db?.saveRegion) {
+        await window.nightosAPI.db.saveRegion(zone);
       } else {
         await fetch('/api/map/regions', {
           method: 'POST',
@@ -593,8 +593,8 @@ export const coordinateEngine = {
     coordinateEngine.updatePosition(coordinateState.x, coordinateState.z);
 
     try {
-      if (typeof window !== 'undefined' && window.electronAPI?.db?.deleteRegion) {
-        await window.electronAPI.db.deleteRegion(id);
+      if (typeof window !== 'undefined' && window.nightosAPI?.db?.deleteRegion) {
+        await window.nightosAPI.db.deleteRegion(id);
       } else {
         await fetch('/api/map/regions', {
           method: 'DELETE',
@@ -619,8 +619,8 @@ export const coordinateEngine = {
     coordinateEngine.updatePosition(coordinateState.x, coordinateState.z);
 
     try {
-      if (typeof window !== 'undefined' && window.electronAPI?.db?.saveInteractive) {
-        await window.electronAPI.db.saveInteractive(point);
+      if (typeof window !== 'undefined' && window.nightosAPI?.db?.saveInteractive) {
+        await window.nightosAPI.db.saveInteractive(point);
       } else {
         await fetch('/api/map/interactives', {
           method: 'POST',
@@ -640,8 +640,8 @@ export const coordinateEngine = {
     coordinateEngine.updatePosition(coordinateState.x, coordinateState.z);
 
     try {
-      if (typeof window !== 'undefined' && window.electronAPI?.db?.deleteInteractive) {
-        await window.electronAPI.db.deleteInteractive(id);
+      if (typeof window !== 'undefined' && window.nightosAPI?.db?.deleteInteractive) {
+        await window.nightosAPI.db.deleteInteractive(id);
       } else {
         await fetch('/api/map/interactives', {
           method: 'DELETE',
@@ -658,15 +658,15 @@ export const coordinateEngine = {
 
   syncFromDatabase: async () => {
     try {
-      if (typeof window !== 'undefined' && window.electronAPI?.db) {
-        if (window.electronAPI.db.getRegions) {
-          const regions = await window.electronAPI.db.getRegions();
+      if (typeof window !== 'undefined' && window.nightosAPI?.db) {
+        if (window.nightosAPI.db.getRegions) {
+          const regions = await window.nightosAPI.db.getRegions();
           if (Array.isArray(regions)) {
             customZones = regions;
           }
         }
-        if (window.electronAPI.db.getInteractives) {
-          const interactives = await window.electronAPI.db.getInteractives();
+        if (window.nightosAPI.db.getInteractives) {
+          const interactives = await window.nightosAPI.db.getInteractives();
           if (Array.isArray(interactives)) {
             customInteractives = interactives;
           }

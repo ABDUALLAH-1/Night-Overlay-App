@@ -122,8 +122,8 @@ export function DevMenuBar({
                   )}
                   <button
                     onClick={() => {
-                      if (window.electronAPI?.quit) {
-                        window.electronAPI.quit();
+                      if (window.nightosAPI?.quit) {
+                        window.nightosAPI.quit();
                       } else {
                         window.close();
                       }
@@ -312,7 +312,7 @@ export function DevMenuBar({
                 <button
                   onClick={async () => {
                     if (!window.confirm('🗑️ Reset ALL MongoDB data? This is irreversible!')) return;
-                    const api = window.electronAPI;
+                    const api = window.nightosAPI;
                     if (!api?.db?.resetDatabase) {
                       toast.error('NightDB', { description: 'Reset function not available' });
                       return;

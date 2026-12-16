@@ -292,7 +292,7 @@ export function NightPhone({
         data.type === 'camera:takePicture'
       ) {
         soundManager.click();
-        window.electronAPI
+        window.nightosAPI
           ?.takeCameraPhoto?.()
           .then((photoUrl) => {
             respond(data.id, { success: true, ok: true, url: photoUrl, photo: photoUrl, data: { url: photoUrl } });

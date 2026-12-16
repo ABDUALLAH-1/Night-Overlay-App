@@ -99,7 +99,7 @@ export const authApi = {
 
   async devDiscordLogin(username: string): Promise<{ success: boolean; discordUser: DiscordUser; linkedRoblox: RobloxIdentity | null }> {
     try {
-      const deviceHwid = await window.electronAPI?.auth?.getHwid?.();
+      const deviceHwid = await window.nightosAPI?.auth?.getHwid?.();
       const res = await fetch('/api/auth/discord/dev-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

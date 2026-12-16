@@ -107,14 +107,14 @@ export default function App() {
     return {};
   });
   const [isOverlayActive, setIsOverlayActive] = useState<boolean>(() => {
-    return typeof window.electronAPI === 'undefined';
+    return typeof window.nightosAPI === 'undefined';
   });
   const [forceOverlay, setForceOverlay] = useState(false);
   const isAwake = isOverlayActive || forceOverlay;
 
   // Listen for Force Overlay event from System Tray (سهم التاسك بار) or Tauri core
   useEffect(() => {
-    const api = window.electronAPI;
+    const api = window.nightosAPI;
     const unsub = api?.onForceOverlay?.(() => {
       setForceOverlay(true);
     });
@@ -267,7 +267,7 @@ export default function App() {
 
   // Initial sync with live MongoDB Atlas database isolated by player robloxId
   useEffect(() => {
-    const api = window.electronAPI;
+    const api = window.nightosAPI;
     if (api?.getGameSession) {
       api.getGameSession()
         .then((s) => {
@@ -295,7 +295,7 @@ export default function App() {
       if (detail?.robloxId) {
         setRobloxSession({ robloxId: detail.robloxId, robloxUsername: detail.robloxUsername });
         syncFromMongo(detail.robloxId);
-        const api = window.electronAPI;
+        const api = window.nightosAPI;
         if (api?.db?.registerUser && detail.robloxUsername) {
           api.db.registerUser(detail.robloxId, detail.robloxUsername).catch(() => {});
         }
@@ -445,7 +445,7 @@ export default function App() {
   // Leaving modal mode hands keyboard focus back to the game.
   const wasModalRef = useRef(false);
   useEffect(() => {
-    const api = window.electronAPI;
+    const api = window.nightosAPI;
     if (api?.setInGameMode) {
       api.setInGameMode(appState === 'IN_GAME' && !isModalMode);
     }
@@ -493,7 +493,7 @@ export default function App() {
 
   // Listen to Game Session Updates from Tauri Core (PlaceID Matching & Roblox Identity)
   useEffect(() => {
-    const api = window.electronAPI;
+    const api = window.nightosAPI;
     if (api?.onGameSessionUpdate) {
       const unsubscribe = api.onGameSessionUpdate((session) => {
         const active = session.isTargetActive ?? session.isInGame ?? Boolean(session.placeId);
@@ -635,7 +635,7 @@ export default function App() {
   // Global hotkeys from the Rust keyboard hook (fired only while the game, not
   // the overlay, is in front). Same rules as the in-window keydown handler.
   useEffect(() => {
-    const api = window.electronAPI;
+    const api = window.nightosAPI;
     if (!api?.onHotkeyToggle) return;
     return api.onHotkeyToggle((system: string) => {
       runOverlaySystem(system, overlayHandlers, language);
@@ -652,7 +652,7 @@ export default function App() {
     appState === 'IN_GAME' &&
     (nearbyInteractive?.type === 'atm' || nearbyInteractive?.type === 'vehicleshop');
   useEffect(() => {
-    window.electronAPI?.setInteractAvailable?.(canInteract);
+    window.nightosAPI?.setInteractAvailable?.(canInteract);
   }, [canInteract]);
 
   // In-app keyboard shortcuts with strict inventory & team enforcement

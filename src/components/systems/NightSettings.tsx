@@ -73,7 +73,7 @@ export function NightSettings({ isOpen, onClose, robloxSession, character, onLog
 
   useEffect(() => {
     if (!isOpen) return;
-    const api = window.electronAPI;
+    const api = window.nightosAPI;
     if (!api?.getDisplays) return;
 
     api.getDisplays().then((cfg) => setDisplayConfig(cfg)).catch(console.error);
@@ -86,7 +86,7 @@ export function NightSettings({ isOpen, onClose, robloxSession, character, onLog
 
   const handleSelectDisplay = async (id: number | 'auto') => {
     sound.click();
-    const api = window.electronAPI;
+    const api = window.nightosAPI;
     if (!api?.setDisplay) return;
     try {
       const updated = await api.setDisplay(id);
@@ -105,7 +105,7 @@ export function NightSettings({ isOpen, onClose, robloxSession, character, onLog
   const handleCopyDiagnostics = async () => {
     sound.click();
     try {
-      const diagnostics = await window.electronAPI?.getDiagnostics?.();
+      const diagnostics = await window.nightosAPI?.getDiagnostics?.();
       if (!diagnostics) throw new Error('unavailable');
       await navigator.clipboard.writeText(JSON.stringify(diagnostics, null, 2));
       toast.success('Diagnostics copied', {
@@ -691,8 +691,8 @@ export function NightSettings({ isOpen, onClose, robloxSession, character, onLog
                       <Button
                         size="sm"
                         onClick={() => {
-                          if (window.electronAPI?.setPlayerIdentity) {
-                            window.electronAPI.setPlayerIdentity(manualUser.trim() || undefined, manualId.trim() || undefined);
+                          if (window.nightosAPI?.setPlayerIdentity) {
+                            window.nightosAPI.setPlayerIdentity(manualUser.trim() || undefined, manualId.trim() || undefined);
                             toast.success(language === 'ar' ? 'تحديث الهوية' : 'Identity Updated', {
                               description: language === 'ar' ? 'تم ربط الحساب وتحديث الشخصيات بنجاح' : 'Account linked and characters updated successfully',
                             });

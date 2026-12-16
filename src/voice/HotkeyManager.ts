@@ -32,12 +32,12 @@ export class HotkeyManager {
    * Start listening for global hotkeys exposed by Electron preload and in-window fallback
    */
   public init(): void {
-    if (typeof window !== 'undefined' && window.electronAPI?.onVoiceHotkey) {
+    if (typeof window !== 'undefined' && window.nightosAPI?.onVoiceHotkey) {
       if (this.unsubscribeIPC) {
         this.unsubscribeIPC();
       }
 
-      this.unsubscribeIPC = window.electronAPI.onVoiceHotkey((event: HotkeyIPCEvent) => {
+      this.unsubscribeIPC = window.nightosAPI.onVoiceHotkey((event: HotkeyIPCEvent) => {
         this.handleHotkeyAction(event.action);
       });
       console.log('✓ [HotkeyManager] Subscribed to global voice hotkey events.');

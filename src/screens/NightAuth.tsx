@@ -47,8 +47,8 @@ export function NightAuth({ onAuthenticated }: NightAuthProps) {
   const [deviceHwid, setDeviceHwid] = useState<string>('');
 
   useEffect(() => {
-    if (window.electronAPI?.auth?.getHwid) {
-      window.electronAPI.auth.getHwid().then((hwid) => setDeviceHwid(hwid)).catch(() => {});
+    if (window.nightosAPI?.auth?.getHwid) {
+      window.nightosAPI.auth.getHwid().then((hwid) => setDeviceHwid(hwid)).catch(() => {});
     }
   }, []);
 
@@ -105,8 +105,8 @@ export function NightAuth({ onAuthenticated }: NightAuthProps) {
     try {
       const res = await authApi.startDiscord();
       if (res.configured && res.authUrl) {
-        if (window.electronAPI?.auth?.openExternal) {
-          window.electronAPI.auth.openExternal(res.authUrl);
+        if (window.nightosAPI?.auth?.openExternal) {
+          window.nightosAPI.auth.openExternal(res.authUrl);
         } else {
           window.open(res.authUrl, '_blank', 'width=500,height=700');
         }
@@ -224,8 +224,8 @@ export function NightAuth({ onAuthenticated }: NightAuthProps) {
         <button
           type="button"
           onClick={() => {
-            if (window.electronAPI?.quit) {
-              window.electronAPI.quit();
+            if (window.nightosAPI?.quit) {
+              window.nightosAPI.quit();
             } else {
               window.close();
             }
