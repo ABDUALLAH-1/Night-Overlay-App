@@ -112,7 +112,7 @@ export default function App() {
   const [forceOverlay, setForceOverlay] = useState(false);
   const isAwake = isOverlayActive || forceOverlay;
 
-  // Listen for Force Overlay event from System Tray (سهم التاسك بار) or Tauri core
+  // Listen for Force Overlay event from the system tray (taskbar arrow) or Tauri core
   useEffect(() => {
     const api = window.nightosAPI;
     const unsub = api?.onForceOverlay?.(() => {
