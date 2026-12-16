@@ -13,6 +13,10 @@ if %ERRORLEVEL% NEQ 0 (
 )
 
 set "PATH=C:\Users\EL10_gazy\.cargo\bin;C:\Users\EL10_gazy\w64devkit\bin;%PATH%"
+rem The GNU toolchain (w64devkit) is what is installed here; MSVC is not.
+set "RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu"
+rem windres cannot handle the space in this folder's path, so build elsewhere.
+if not defined CARGO_TARGET_DIR set "CARGO_TARGET_DIR=%SystemDrive%\nightos-target"
 call npm.cmd run tauri:dev
 if %ERRORLEVEL% NEQ 0 (
     echo.

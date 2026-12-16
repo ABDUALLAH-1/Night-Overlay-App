@@ -20,13 +20,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const exe = path.join(
-  root,
-  'src-tauri',
-  'target',
-  'debug',
-  process.platform === 'win32' ? 'nightos-overlay.exe' : 'nightos-overlay'
-);
+const targetDir = process.env.CARGO_TARGET_DIR
+  ? path.resolve(process.env.CARGO_TARGET_DIR)
+  : path.join(root, 'src-tauri', 'target');
+const exe = path.join(targetDir, 'debug', process.platform === 'win32' ? 'nightos-overlay.exe' : 'nightos-overlay');
 const mockPort = 39999;
 
 const mock = http.createServer((req, res) => {
