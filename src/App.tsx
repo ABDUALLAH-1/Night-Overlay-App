@@ -195,7 +195,7 @@ export default function App() {
   };
 
   const handleEnterTown = () => {
-    const robloxId = robloxSession.robloxId || '2823312235';
+    const robloxId = robloxSession.robloxId || '';
     const citizenId = character?.citizenId;
 
     if (!citizenId || characters.length === 0) {
@@ -228,7 +228,7 @@ export default function App() {
     newChar: CharacterData,
     avatarSetup?: { draft: AvatarDraft; userId: string }
   ): Promise<void> => {
-    const robloxId = robloxSession.robloxId || avatarSetup?.userId || '2823312235';
+    const robloxId = robloxSession.robloxId || '';
 
     let created = pendingCreationRef.current;
     if (!created) {

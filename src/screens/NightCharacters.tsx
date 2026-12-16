@@ -193,7 +193,7 @@ export function NightCharacters({
     };
 
     setValidationError(null);
-    const robloxId = robloxSession?.robloxId || '2823312235';
+    const robloxId = robloxSession?.robloxId || '';
     const draft = createEmptyAvatarDraft(robloxId, mode === 'existing' ? 'imported' : 'manual');
 
     // If manual IDs were provided, apply to draft

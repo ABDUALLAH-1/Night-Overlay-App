@@ -338,6 +338,7 @@ export function matchErlcPlayer(
 
 const killListeners = new Set<(kill: ErlcKillLog) => void>();
 let lastProcessedKillTimestamp = Math.floor(Date.now() / 1000);
+let hasCalibratedKills = false;
 let lastKnownPlayerString: string | null = null;
 
 function processKillLogs(
@@ -345,10 +346,19 @@ function processKillLogs(
   robloxId?: string,
   robloxUsername?: string
 ) {
-  if (!Array.isArray(killLogs) || killLogs.length === 0) return;
+  if (!Array.isArray(killLogs)) return;
 
-  // The watermark starts at "now", so kills from before this session are
-  // ignored without discarding a real one that arrives in the first batch.
+  // The first batch after start (or a reset) only sets the watermark: kill
+  // timestamps come from the ER:LC server, whose clock may run ahead of this
+  // PC, so earlier kills must not count as new. An empty batch calibrates too,
+  // so a later first kill is still reported.
+  if (!hasCalibratedKills) {
+    const newest = killLogs.reduce((max, k) => Math.max(max, Number(k.Timestamp) || 0), 0);
+    lastProcessedKillTimestamp = Math.max(lastProcessedKillTimestamp, newest);
+    hasCalibratedKills = true;
+    return;
+  }
+
   const newKills = killLogs
     .filter((k) => Number(k.Timestamp) > lastProcessedKillTimestamp)
     .sort((a, b) => Number(a.Timestamp) - Number(b.Timestamp));
@@ -408,6 +418,7 @@ export const coordinateEngine = {
    */
   resetKillWatermark: () => {
     lastProcessedKillTimestamp = Math.floor(Date.now() / 1000);
+    hasCalibratedKills = false;
   },
 
   /**
@@ -498,9 +509,13 @@ export const coordinateEngine = {
 
       if (resp.status === 429 || resp.status === 503) {
         rateLimitCooldownUntil = Date.now() + (resp.status === 429 ? 15_000 : 30_000);
+        setLiveApiConnected(false);
         return null;
       }
-      if (!resp.ok) return null;
+      if (!resp.ok) {
+        setLiveApiConnected(false);
+        return null;
+      }
 
       const data = (await resp.json()) as {
         success?: boolean;
@@ -544,6 +559,7 @@ export const coordinateEngine = {
       setLiveApiConnected(true);
       return match;
     } catch {
+      setLiveApiConnected(false);
       return null;
     }
   },

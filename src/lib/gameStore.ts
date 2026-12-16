@@ -80,6 +80,28 @@ function notify() {
   listeners.forEach((listener) => listener());
 }
 
+// The phone iframe keys its storage by the phone item's deviceId; seeding it
+// skips the setup wizard and pre-installs the default apps.
+function seedPhoneStorage(deviceId: string) {
+  try {
+    localStorage.setItem(
+      `phone_apps_${deviceId}`,
+      JSON.stringify({
+        claimedApps: ['banking', 'garage', 'billing', 'crypto', 'citymarkt', 'skyride'],
+        homeLayout: null,
+        launchCounts: {},
+        uninstalledApps: [],
+      })
+    );
+    localStorage.setItem(
+      `phone_settings_${deviceId}`,
+      JSON.stringify({ setupCompleted: true, setupStep: 10, wallpaper: 'midnight', darkMode: true })
+    );
+  } catch {
+    // Storage full or disabled: the phone falls back to its setup wizard.
+  }
+}
+
 export const gameStore = {
   // Snapshot getter for useSyncExternalStore
   getState: (): GameStoreState => state,
@@ -191,28 +213,6 @@ export const gameStore = {
     const deviceId = `dev_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const imei = `35${Math.floor(1000000000000 + Math.random() * 9000000000000)}`;
     const phoneNumber = newChar.phone || `555-0${citizenId}`;
-
-    // Seed phone apps and settings in localStorage for immediate hydration
-    try {
-      localStorage.setItem(
-        `phone_apps_${deviceId}`,
-        JSON.stringify({
-          claimedApps: ['banking', 'garage', 'billing', 'crypto', 'citymarkt', 'skyride'],
-          homeLayout: null,
-          launchCounts: {},
-          uninstalledApps: [],
-        })
-      );
-      localStorage.setItem(
-        `phone_settings_${deviceId}`,
-        JSON.stringify({
-          setupCompleted: true,
-          setupStep: 10,
-          wallpaper: 'midnight',
-          darkMode: true,
-        })
-      );
-    } catch {}
 
     const isPolice =
       newChar.job &&
@@ -360,13 +360,17 @@ export const gameStore = {
     // avatar baseline, at an id the server does not know.
     let stored: CharacterData = char;
     if (typeof window !== 'undefined' && window.nightosAPI?.db?.createCharacter) {
-      try {
-        const saved = await window.nightosAPI.db.createCharacter(char, ownerRobloxId);
-        if (saved?.citizenId) stored = saved;
-      } catch (err) {
+      const saved = await window.nightosAPI.db.createCharacter(char, ownerRobloxId).catch((err) => {
         console.error('[GameStore] Failed to persist character to MongoDB:', err);
-      }
+        return null;
+      });
+      // A character the server did not save would fail every later write.
+      if (!saved?.citizenId) return null;
+      stored = saved;
     }
+
+    const phone = stored.inventory?.find((slot) => slot?.name === 'phone');
+    seedPhoneStorage(String(phone?.metadata?.deviceId ?? deviceId));
 
     state = {
       characters: [...state.characters, stored],
@@ -902,17 +906,21 @@ export const gameStore = {
 
   setJob: (job: CharacterJob | string) => {
     const char = gameStore.getActiveCharacter();
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i !== state.selectedCharIndex) return c;
-      return { ...c, job };
-    });
-    state = { ...state, characters: updatedCharacters };
-    notify();
+    const applyJob = (value: CharacterJob | string | undefined) => {
+      state = {
+        ...state,
+        characters: state.characters.map((c) => (c.citizenId === char.citizenId ? { ...c, job: value } : c)),
+      };
+      notify();
+    };
+    const previousJob = char.job;
+    applyJob(job);
 
     if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateCharacter && char.citizenId) {
-      window.nightosAPI.db.updateCharacter(char.citizenId, { job }).catch((err) =>
-        console.error('[GameStore] Error updating job in MongoDB:', err)
-      );
+      // The server refuses job changes in production; keep the UI truthful.
+      window.nightosAPI.db.updateCharacter(char.citizenId, { job }).then((ok) => {
+        if (!ok) applyJob(previousJob);
+      });
     }
   },
 
