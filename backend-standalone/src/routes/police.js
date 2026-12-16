@@ -107,12 +107,8 @@ router.get('/api/police/events', ...guard, async (req, res) => {
   const viewer = { robloxId: String(req.officer.robloxId), citizenId: String(req.officer.citizenId) };
   sseClients.set(res, viewer);
 
-  try {
-    writeEvent(res, 'state', stateFor(await listRoster(getDb()), req.officer));
-  } catch (err) {
-    logger.warn('[Police] Initial SSE state failed:', { error: err.message }, req.id);
-  }
-
+  // Registered before the first await: a client that leaves while the roster
+  // loads must still be removed.
   const heartbeat = setInterval(() => {
     try {
       res.write(':keepalive\n\n');
@@ -121,11 +117,17 @@ router.get('/api/police/events', ...guard, async (req, res) => {
       sseClients.delete(res);
     }
   }, 15000);
-
   req.on('close', () => {
     clearInterval(heartbeat);
     sseClients.delete(res);
   });
+
+  try {
+    const roster = await listRoster(getDb());
+    if (sseClients.has(res)) writeEvent(res, 'state', stateFor(roster, req.officer));
+  } catch (err) {
+    logger.warn('[Police] Initial SSE state failed:', { error: err.message }, req.id);
+  }
 });
 
 /**

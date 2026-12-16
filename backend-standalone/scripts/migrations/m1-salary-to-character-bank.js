@@ -7,12 +7,18 @@
 // entries it pushed (source CITY_PAYROLL) are what the player is owed, so
 // their sum is added to the matching character's bank once. The account is
 // marked migratedAt/migratedTo/migratedAmount and is never deleted.
-// Accounts with no matching character are reported and left alone.
+// Left alone and reported for a manual decision:
+// - accounts with no matching character;
+// - accounts whose history was cut (the old engine kept the last 50
+//   entries), because their payroll sum is less than what was paid;
+// - accounts whose citizenId a shift of another Roblox account used (a
+//   player with no character got a made-up citizenId at clock-in).
 // ============================================================
 
 const ID = 'm1-salary-to-character-bank';
 const COLLECTIONS = ['bank_accounts', 'characters'];
 const FILTER = { migratedAt: { $exists: false } };
+const HISTORY_LIMIT = 50;
 
 function payrollTotal(account) {
   const entries = Array.isArray(account.transactions) ? account.transactions : [];
@@ -30,25 +36,42 @@ async function plan(db) {
     const amount = payrollTotal(account);
     const citizenId = account.citizenId == null ? null : String(account.citizenId);
     const character = citizenId
-      ? await db.collection('characters').findOne({ citizenId }, { projection: { _id: 1, citizenId: 1 } })
+      ? await db.collection('characters').findOne({ citizenId }, { projection: { _id: 1, citizenId: 1, robloxId: 1 } })
       : null;
+    const otherOwner =
+      character &&
+      (await db.collection('police_shifts').findOne(
+        { citizenId, robloxId: { $ne: character.robloxId } },
+        { projection: { _id: 1 } }
+      ));
+    const truncated = Array.isArray(account.transactions) && account.transactions.length >= HISTORY_LIMIT;
     let action = 'credit';
     if (amount === 0) action = 'skip_no_salary';
     else if (!character) action = 'skip_unmatched';
-    items.push({ accountId: account._id, citizenId, amount, action, characterId: character?._id ?? null });
+    else if (truncated) action = 'review_truncated';
+    else if (otherOwner) action = 'review_other_owner';
+    items.push({
+      accountId: account._id,
+      citizenId,
+      amount,
+      balance: account.balance,
+      action,
+      characterId: character?._id ?? null,
+    });
   }
   return {
     filter: FILTER,
     scanned: accounts.length,
     credit: items.filter((i) => i.action === 'credit'),
     unmatched: items.filter((i) => i.action === 'skip_unmatched'),
+    review: items.filter((i) => i.action.startsWith('review_')),
     noSalary: items.filter((i) => i.action === 'skip_no_salary'),
   };
 }
 
 /** The documents a run would touch, for the backup taken before it. */
 async function touched(db, result) {
-  const accountIds = [...result.credit, ...result.unmatched].map((i) => i.accountId);
+  const accountIds = result.credit.map((i) => i.accountId);
   const characterIds = result.credit.map((i) => i.characterId);
   return {
     bank_accounts: await db.collection('bank_accounts').find({ _id: { $in: accountIds } }).toArray(),
@@ -92,7 +115,11 @@ function describe(result) {
     ...result.credit.map((i) => `  citizen ${i.citizenId}: +$${i.amount}`),
     `no salary entries (left alone): ${result.noSalary.length}`,
     `salary but no matching character (left alone): ${result.unmatched.length}`,
-    ...result.unmatched.map((i) => `  account ${i.accountId}: citizen ${i.citizenId ?? '(none)'} $${i.amount}`),
+    ...result.unmatched.map((i) => `  account ${i.accountId}: citizen ${i.citizenId ?? '(none)'} ${i.amount}`),
+    `needs a manual decision (left alone): ${result.review.length}`,
+    ...result.review.map(
+      (i) => `  account ${i.accountId}: citizen ${i.citizenId} payroll ${i.amount} balance ${i.balance} (${i.action})`
+    ),
   ].join('\n');
 }
 

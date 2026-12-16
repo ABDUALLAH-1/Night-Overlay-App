@@ -80,24 +80,65 @@ async function ownedCharacter(db, citizenId, robloxId) {
   return db.collection('characters').findOne({ citizenId: String(citizenId), robloxId: String(robloxId) });
 }
 
-async function saveInventory(db, { citizenId, robloxId, items }) {
+const emptyInventory = () => Array(INVENTORY_SLOTS).fill(null);
+
+// Older documents are keyed by characterCitizenId or keep their items in
+// `slots`; read them the same way GET /characters does.
+function findInventoryDoc(db, citizenId) {
+  return db.collection('inventories').findOne({ $or: [{ citizenId }, { characterCitizenId: citizenId }] });
+}
+
+/** The client's copy of an inventory is current only if it saw this revision. */
+function inventoryRevision(doc) {
+  return doc?.updatedAt instanceof Date ? doc.updatedAt.toISOString() : null;
+}
+
+/**
+ * `usable` is false when a stored inventory exists but is not 24 slots: it
+ * must not be overwritten by a server-side write that would start from empty.
+ */
+async function loadInventory(db, citizenId) {
+  const doc = await findInventoryDoc(db, citizenId);
+  if (!doc) return { doc, items: emptyInventory(), usable: true };
+  const stored = [doc.items, doc.slots].find((v) => Array.isArray(v) && v.length === INVENTORY_SLOTS);
+  return stored ? { doc, items: stored, usable: true } : { doc, items: emptyInventory(), usable: false };
+}
+
+/**
+ * Saves the client's 24 slots. A client that sends the revision it last saw
+ * is refused (409, with the stored items) when the server changed the
+ * inventory since, e.g. another citizen gave it an item.
+ */
+async function saveInventory(db, { citizenId, robloxId, items, revision }) {
   if (!(await ownedCharacter(db, citizenId, robloxId))) return NOT_OWNED;
   const { items: cleaned, error } = cleanInventory(items);
   if (error) return error;
-  await db.collection('inventories').updateOne(
-    { citizenId },
-    { $set: { citizenId, characterCitizenId: citizenId, items: cleaned, updatedAt: new Date() } },
-    { upsert: true }
-  );
-  return { status: 200, body: { success: true } };
-}
+  const now = new Date();
+  const set = { citizenId, characterCitizenId: citizenId, items: cleaned, updatedAt: now };
 
-const emptyInventory = () => Array(INVENTORY_SLOTS).fill(null);
+  if (revision === undefined) {
+    await db.collection('inventories').updateOne({ citizenId }, { $set: set }, { upsert: true });
+    return { status: 200, body: { success: true, revision: now.toISOString() } };
+  }
 
-async function loadInventory(db, citizenId) {
-  const doc = await db.collection('inventories').findOne({ citizenId });
-  const items = Array.isArray(doc?.items) && doc.items.length === INVENTORY_SLOTS ? doc.items : emptyInventory();
-  return { doc, items };
+  const { doc, items: stored } = await loadInventory(db, citizenId);
+  const changed = () => ({
+    status: 409,
+    body: { success: false, error: 'inventory_changed', message: 'The inventory changed on the server.', items: stored, revision: inventoryRevision(doc) },
+  });
+  if (inventoryRevision(doc) !== revision) return changed();
+  if (!doc) {
+    try {
+      await db.collection('inventories').insertOne(set);
+    } catch (err) {
+      if (err.code === 11000) return changed();
+      throw err;
+    }
+  } else {
+    const written = await db.collection('inventories').updateOne({ _id: doc._id, updatedAt: doc.updatedAt ?? { $exists: false } }, { $set: set });
+    if (written.matchedCount !== 1) return changed();
+  }
+  return { status: 200, body: { success: true, revision: now.toISOString() } };
 }
 
 // Writes `items` only if the stored inventory has not changed since it was
@@ -114,7 +155,7 @@ async function replaceInventory(db, citizenId, doc, items) {
     }
   }
   const result = await db.collection('inventories').updateOne(
-    { _id: doc._id, updatedAt: doc.updatedAt },
+    { _id: doc._id, updatedAt: doc.updatedAt ?? { $exists: false } },
     { $set: { items, updatedAt: now } }
   );
   return result.matchedCount === 1;
@@ -157,9 +198,14 @@ async function giveItem(db, { citizenId, robloxId, slot, amount, targetCitizenId
     return fail(404, 'target_not_found', 'No citizen has that ID.');
   }
 
+  if (!(await loadInventory(db, target)).usable) {
+    return fail(409, 'target_unavailable', "The other citizen's inventory cannot take items right now.");
+  }
+
   let moved = null;
   const taken = await retry(async () => {
-    const { doc, items } = await loadInventory(db, citizenId);
+    const { doc, items, usable } = await loadInventory(db, citizenId);
+    if (!usable) return true;
     const item = items[slot];
     if (!item) return true;
     const count = Number.isInteger(amount) ? Math.max(1, Math.min(amount, item.count)) : 1;
@@ -174,8 +220,8 @@ async function giveItem(db, { citizenId, robloxId, slot, amount, targetCitizenId
 
   let full = false;
   const given = await retry(async () => {
-    const { doc, items } = await loadInventory(db, target);
-    const next = addToSlots(items, moved);
+    const { doc, items, usable } = await loadInventory(db, target);
+    const next = usable ? addToSlots(items, moved) : null;
     if (!next) {
       full = true;
       return true;
@@ -184,20 +230,21 @@ async function giveItem(db, { citizenId, robloxId, slot, amount, targetCitizenId
   });
 
   if (!given || full) {
-    // Hand the item back to the sender.
+    // Hand the item back to the sender. If that fails too the error names the
+    // item, so the route's log is enough for staff to restore it.
     const returned = await retry(async () => {
       const { doc, items } = await loadInventory(db, citizenId);
       const next = addToSlots(items, moved);
-      return next ? replaceInventory(db, citizenId, doc, next) : true;
+      return next ? replaceInventory(db, citizenId, doc, next) : false;
     });
-    if (!returned) throw new Error(`item give: could not return ${moved.name} x${moved.count} to ${citizenId}`);
+    if (!returned) throw new Error(`item give: could not return ${JSON.stringify(moved)} to ${citizenId}`);
     return full
       ? fail(409, 'target_full', "The other citizen's inventory is full.")
       : fail(409, 'inventory_busy', 'The inventory changed; try again.');
   }
 
-  const { items } = await loadInventory(db, citizenId);
-  return { status: 200, body: { success: true, items } };
+  const { doc, items } = await loadInventory(db, citizenId);
+  return { status: 200, body: { success: true, items, revision: inventoryRevision(doc) } };
 }
 
 /** The bank PIN lives on the character and on its debit card item. */
@@ -211,12 +258,13 @@ async function updatePin(db, { citizenId, robloxId, pin }) {
   if (updated.matchedCount === 0) return NOT_OWNED;
 
   await retry(async () => {
-    const { doc, items } = await loadInventory(db, citizenId);
-    if (!doc || !items.some((s) => s && s.name === 'bank_card')) return true;
+    const { doc, items, usable } = await loadInventory(db, citizenId);
+    if (!doc || !usable || !items.some((s) => s && s.name === 'bank_card')) return true;
     const next = items.map((s) => (s && s.name === 'bank_card' ? { ...s, metadata: { ...(s.metadata || {}), cardPin: pin } } : s));
     return replaceInventory(db, citizenId, doc, next);
   });
-  return { status: 200, body: { success: true } };
+  const { doc } = await loadInventory(db, citizenId);
+  return { status: 200, body: { success: true, revision: inventoryRevision(doc) } };
 }
 
 /** Vehicles are owned by a character; the caller must own that character. */
@@ -242,6 +290,8 @@ module.exports = {
   INVENTORY_SLOTS,
   VEHICLE_STATES,
   cleanInventory,
+  findInventoryDoc,
+  inventoryRevision,
   saveInventory,
   giveItem,
   updatePin,

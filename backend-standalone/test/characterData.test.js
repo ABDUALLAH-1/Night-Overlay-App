@@ -124,6 +124,69 @@ async function runTests() {
     console.log('✓ Racing gives move an item once');
   }
 
+  // Save with a revision: refused once the server changed the inventory
+  {
+    const db = freshDb();
+    const stale = new Date(1).toISOString();
+    const ok = await saveInventory(db, { citizenId: '101', robloxId: 'r1', items: slots(water(2)), revision: stale });
+    assert.strictEqual(ok.status, 200);
+    const given = await giveItem(db, { citizenId: '202', robloxId: 'r2', slot: 0, targetCitizenId: '101' });
+    assert.strictEqual(given.status, 200);
+    const late = await saveInventory(db, { citizenId: '101', robloxId: 'r1', items: slots(water(1)), revision: ok.body.revision });
+    assert.strictEqual(late.status, 409, 'a client that missed the give cannot overwrite it');
+    assert.strictEqual(late.body.items[0].count, 3, 'the 409 carries the stored items');
+    const retried = await saveInventory(db, { citizenId: '101', robloxId: 'r1', items: late.body.items, revision: late.body.revision });
+    assert.strictEqual(retried.status, 200);
+    assert.strictEqual((await saveInventory(db, { citizenId: '101', robloxId: 'r1', items: slots() })).status, 200, 'old clients still save');
+    console.log('✓ Stale inventory saves are refused');
+  }
+
+  // Older inventory documents: `slots` is read; an unreadable one is never overwritten
+  {
+    const db = createMemoryDb({
+      characters: [
+        { citizenId: '101', robloxId: 'r1' },
+        { citizenId: '303', robloxId: 'r3' },
+        { citizenId: '404', robloxId: 'r4' },
+      ],
+      inventories: [
+        { citizenId: '101', items: slots(water(2)), updatedAt: new Date(1) },
+        { characterCitizenId: '303', slots: slots(phone) },
+        { citizenId: '404', items: [phone] },
+      ],
+    });
+    const toLegacy = await giveItem(db, { citizenId: '101', robloxId: 'r1', slot: 0, amount: 1, targetCitizenId: '303' });
+    assert.strictEqual(toLegacy.status, 200);
+    const legacy = db.docs('inventories').find((d) => d.characterCitizenId === '303');
+    assert.deepStrictEqual(legacy.items.slice(0, 2).map((i) => i?.name), ['phone', 'water'], 'what they had is kept');
+    assert.strictEqual(db.docs('inventories').length, 3, 'no second document is created');
+
+    const toBroken = await giveItem(db, { citizenId: '101', robloxId: 'r1', slot: 0, targetCitizenId: '404' });
+    assert.strictEqual(toBroken.status, 409);
+    assert.strictEqual(inventoryOf(db, '101')[0].count, 1, 'the sender keeps the item');
+    assert.deepStrictEqual(inventoryOf(db, '404'), [phone], 'the unreadable inventory is untouched');
+    console.log('✓ Older inventory documents are kept');
+  }
+
+  // Give: an item that cannot go back to the sender is reported, not lost silently
+  {
+    const db = freshDb();
+    db.docs('inventories')[1].items = Array(24).fill(water(1000));
+    const realReplace = db.collection('inventories').updateOne;
+    let calls = 0;
+    // After the item leaves the sender, fill the sender's free slots too.
+    db.collection('inventories').updateOne = async function (filter, update, options) {
+      const result = await realReplace.call(this, filter, update, options);
+      if (++calls === 1) db.docs('inventories')[0].items = Array(24).fill(water(1000));
+      return result;
+    };
+    await assert.rejects(
+      giveItem(db, { citizenId: '101', robloxId: 'r1', slot: 1, targetCitizenId: '202' }),
+      /could not return .*phone/
+    );
+    console.log('✓ A lost hand-back is raised with the item');
+  }
+
   // PIN: 4 digits, owner only, card updated
   {
     const db = freshDb();

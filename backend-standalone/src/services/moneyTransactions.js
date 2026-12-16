@@ -188,21 +188,23 @@ async function payFine(db, owner, fineId) {
 
 /**
  * Credits money the city pays (salary) to a character's bank and records it
- * in money_transfers. Returns false when the character no longer exists.
+ * in money_transfers. The character must belong to robloxId; returns false
+ * when it does not (or no longer exists).
  */
-async function creditBank(db, citizenId, amount, description) {
+async function creditBank(db, { citizenId, robloxId }, amount, description) {
   const value = parseAmount(amount);
-  if (!value) return false;
+  if (!value || !citizenId || !robloxId) return false;
   const characters = db.collection('characters');
-  await backfillBalances(characters, { citizenId });
+  const owner = { citizenId: String(citizenId), robloxId: String(robloxId) };
+  await backfillBalances(characters, owner);
   const credited = await characters.updateOne(
-    { citizenId },
+    owner,
     { $inc: { bank: value }, $set: { updatedAt: new Date() } }
   );
   if (credited.matchedCount === 0) return false;
   await db.collection('money_transfers').insertOne({
     from: 'CITY_PAYROLL',
-    to: citizenId,
+    to: owner.citizenId,
     amount: value,
     kind: 'salary',
     description: String(description || '').slice(0, 120),

@@ -133,7 +133,7 @@ class ErlcShiftEngine {
 
       // Deposit salary into Bank Account
       if (earnings > 0 && shift.citizenId) {
-        await this._depositSalary(shift.citizenId, earnings, durationMinutes, shift.team);
+        await this._depositSalary(shift, earnings, durationMinutes);
       }
 
       logger.info(`[ERLC-Shift] Auto-ClockOut: ${shift.characterName} | Duration: ${durationMinutes}m | Paycheck: $${earnings} (${reason})`);
@@ -143,16 +143,18 @@ class ErlcShiftEngine {
   }
 
   // The paycheck goes to characters.bank, the balance the app shows and
-  // spends. It used to land in bank_accounts.balance, which nothing reads.
-  async _depositSalary(citizenId, amount, minutes, teamName) {
+  // spends. A player with no character gets a made-up citizenId at clock-in,
+  // so the credit also requires the shift's Roblox account to own it.
+  async _depositSalary(shift, amount, minutes) {
+    const { citizenId, robloxId } = shift;
     try {
       const db = getDb();
       if (!db) return;
 
-      const description = `Duty Paycheck: ${minutes} min shift (${teamName})`;
-      const credited = await creditBank(db, citizenId, amount, description);
+      const description = `Duty Paycheck: ${minutes} min shift (${shift.team})`;
+      const credited = await creditBank(db, { citizenId, robloxId }, amount, description);
       if (!credited) {
-        logger.warn('[ERLC-Shift] Salary not paid: no character', { citizenId, amount });
+        logger.warn('[ERLC-Shift] Salary not paid: no character for this account', { citizenId, amount });
         return;
       }
       logger.info(`[ERLC-Shift] Direct Deposit: $${amount} credited to citizen ${citizenId}`);

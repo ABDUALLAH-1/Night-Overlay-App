@@ -82,7 +82,7 @@ function kindOf(name) {
 async function listItems(db, kindName) {
   const kind = kindOf(kindName);
   const docs = await db.collection(kind.collection).find({}).sort({ createdAt: 1 }).limit(2000).toArray();
-  return docs.map(({ _id, [kind.idField]: _key, createdAt, updatedAt, createdBy, ...item }) => item);
+  return docs.map(({ _id, [kind.idField]: _key, createdAt, updatedAt, createdBy, updatedBy, ...item }) => item);
 }
 
 async function saveItem(db, kindName, raw, robloxId) {

@@ -20,6 +20,7 @@ async function runTests() {
   assert.strictEqual(regions.length, 1, 'saving an existing id updates it');
   assert.strictEqual(regions[0].label, 'Spawn Zone');
   assert.strictEqual(regions[0].extra, undefined);
+  assert.strictEqual(regions[0].updatedBy, undefined, 'editor accounts are not public');
   assert.deepStrictEqual((await listItems(db, 'interactives')).map((p) => p.id), ['p1']);
   console.log('✓ Regions and points are saved and listed');
 

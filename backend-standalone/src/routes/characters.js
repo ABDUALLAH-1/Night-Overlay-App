@@ -12,7 +12,14 @@ const { config } = require('../config');
 const { purchaseVehicle } = require('../services/vehiclePurchase');
 const { applyMoneyTransaction } = require('../services/moneyTransactions');
 const { listFines } = require('../services/fines');
-const { saveInventory, giveItem, updatePin, setVehicleState } = require('../services/characterData');
+const {
+  findInventoryDoc,
+  inventoryRevision,
+  saveInventory,
+  giveItem,
+  updatePin,
+  setVehicleState,
+} = require('../services/characterData');
 
 // The job grants police powers (MDT data, ER:LC server commands), so players
 // cannot set it themselves in production; there it is assigned in the database.
@@ -155,9 +162,7 @@ router.get('/api/player/:robloxId/characters', protectedLimiter, requireAuth, as
     const fullCharacters = await Promise.all(
       chars.map(async (char) => {
         // Query inventory with backwards-compatible fallback (citizenId OR characterCitizenId)
-        const invDoc = await db.collection('inventories').findOne({
-          $or: [{ citizenId: char.citizenId }, { characterCitizenId: char.citizenId }],
-        });
+        const invDoc = await findInventoryDoc(db, char.citizenId);
 
         const vehDocs = await db.collection('vehicles').find({ ownerCitizenId: char.citizenId }).toArray();
         const fines = await listFines(db, char.citizenId);
@@ -186,6 +191,7 @@ router.get('/api/player/:robloxId/characters', protectedLimiter, requireAuth, as
             isDuty: false,
           },
           inventory: invDoc?.items || invDoc?.slots || [],
+          inventoryRevision: inventoryRevision(invDoc),
           vehicles: vehDocs || [],
           fines,
           metadata: {
@@ -551,14 +557,20 @@ const citizenOf = (req) => String(req.params.citizenId).trim();
 
 /**
  * POST /api/player/character/:citizenId/inventory
- * Body: { items } — exactly 24 slots, each an item or null.
+ * Body: { items, revision? } — exactly 24 slots, each an item or null;
+ * revision is the one the client last saw (409 if the server has a newer one).
  */
 router.post(
   '/api/player/character/:citizenId/inventory',
   protectedLimiter,
   requireAuth,
   characterDataRoute('Inventory save', (db, req) =>
-    saveInventory(db, { citizenId: citizenOf(req), robloxId: req.robloxUser.id, items: req.body?.items })
+    saveInventory(db, {
+      citizenId: citizenOf(req),
+      robloxId: req.robloxUser.id,
+      items: req.body?.items,
+      revision: req.body?.revision,
+    })
   )
 );
 

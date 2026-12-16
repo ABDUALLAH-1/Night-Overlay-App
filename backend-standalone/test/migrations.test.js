@@ -15,11 +15,12 @@ async function runTests() {
 
   // Salary is credited to characters.bank and recorded
   {
-    const db = createMemoryDb({ characters: [{ citizenId: '101', bank: 100 }, { citizenId: '202' }] });
-    assert.strictEqual(await creditBank(db, '101', 250, 'Duty Paycheck'), true);
-    assert.strictEqual(await creditBank(db, '202', 50, 'Duty Paycheck'), true);
-    assert.strictEqual(await creditBank(db, '999', 50, 'Duty Paycheck'), false);
-    assert.strictEqual(await creditBank(db, '101', -5, 'x'), false);
+    const db = createMemoryDb({ characters: [{ citizenId: '101', robloxId: 'r1', bank: 100 }, { citizenId: '202', robloxId: 'r2' }] });
+    assert.strictEqual(await creditBank(db, { citizenId: '101', robloxId: 'r1' }, 250, 'Duty Paycheck'), true);
+    assert.strictEqual(await creditBank(db, { citizenId: '202', robloxId: 'r2' }, 50, 'Duty Paycheck'), true);
+    assert.strictEqual(await creditBank(db, { citizenId: '999', robloxId: 'r1' }, 50, 'Duty Paycheck'), false);
+    assert.strictEqual(await creditBank(db, { citizenId: '101', robloxId: 'r1' }, -5, 'x'), false);
+    assert.strictEqual(await creditBank(db, { citizenId: '202', robloxId: 'r1' }, 50, 'x'), false, 'another account’s character is never paid');
     const [a, b] = db.docs('characters');
     assert.strictEqual(a.bank, 350);
     assert.strictEqual(b.bank, 5050, 'a character stored without bank keeps the balance the app showed');
@@ -35,23 +36,35 @@ async function runTests() {
   // M1: credits payroll once, leaves unmatched and salary-less accounts alone
   {
     const db = createMemoryDb({
-      characters: [{ citizenId: '101', bank: 1000 }, { citizenId: '303' }],
+      characters: [
+        { citizenId: '101', robloxId: 'r1', bank: 1000 },
+        { citizenId: '303', robloxId: 'r3' },
+        { citizenId: '404', robloxId: 'r4' },
+        { citizenId: '505', robloxId: 'r5' },
+      ],
+      police_shifts: [{ citizenId: '505', robloxId: 'r9' }, { citizenId: '101', robloxId: 'r1' }],
       bank_accounts: [
         { _id: 'OK000101', citizenId: '101', balance: 5400, transactions: [payroll(300), payroll(100), { type: 'deposit', source: 'OTHER', amount: 999 }] },
         { _id: 'OK000202', citizenId: '202', balance: 5100, transactions: [payroll(100)] },
         { _id: 'OK000303', citizenId: '303', balance: 5000 },
+        { _id: 'OK000404', citizenId: '404', balance: 21000, transactions: Array.from({ length: 50 }, () => payroll(420)) },
+        { _id: 'OK000505', citizenId: '505', balance: 420, transactions: [payroll(420)] },
         { _id: 'OLD', citizenId: '101', balance: 7000, transactions: [payroll(50)], migratedAt: new Date() },
       ],
     });
     const result = await m1.plan(db);
-    assert.strictEqual(result.scanned, 3);
+    assert.strictEqual(result.scanned, 5);
     assert.deepStrictEqual(result.credit.map((i) => [i.citizenId, i.amount]), [['101', 400]]);
     assert.deepStrictEqual(result.unmatched.map((i) => i.citizenId), ['202']);
     assert.deepStrictEqual(result.noSalary.map((i) => i.citizenId), ['303']);
+    assert.deepStrictEqual(
+      result.review.map((i) => [i.citizenId, i.action]),
+      [['404', 'review_truncated'], ['505', 'review_other_owner']]
+    );
     assert.ok(m1.describe(result).includes('+$400'));
 
     const backup = await m1.touched(db, result);
-    assert.strictEqual(backup.bank_accounts.length, 2);
+    assert.strictEqual(backup.bank_accounts.length, 1);
     assert.strictEqual(backup.characters.length, 1);
 
     assert.deepStrictEqual(await m1.apply(db, result), { credited: 1, amount: 400 });
