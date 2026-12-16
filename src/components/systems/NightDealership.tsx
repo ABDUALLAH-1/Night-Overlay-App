@@ -79,7 +79,6 @@ export function NightDealership({
             src="./vehicleshop/index.html"
             className="w-full h-full border-none"
             title="NightDealership • Night Town RP"
-            allowTransparency={true}
             style={{ width: '100%', height: '100%', background: 'transparent', backgroundColor: 'transparent' }}
             onLoad={attachFrameCloseKeys}
           />

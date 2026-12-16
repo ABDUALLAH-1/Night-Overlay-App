@@ -359,7 +359,6 @@ export function NightPhone({
         className="w-full h-full border-none"
         title="NightPhone • NightOS"
         allow="microphone; camera"
-        allowTransparency={true}
         style={{
           background: 'transparent',
           backgroundColor: 'transparent',

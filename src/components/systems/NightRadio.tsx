@@ -139,7 +139,6 @@ export function NightRadio({ isOpen, onClose, pttActive = false }: NightRadioPro
               src="./radio/index.html"
               className="w-full h-full border-none"
               title="NightRadio • NightOS"
-              allowTransparency={true}
               style={{ background: 'transparent', backgroundColor: 'transparent' }}
               onLoad={(e) => {
                 attachFrameCloseKeys(e);

@@ -133,7 +133,6 @@ export function NightMDT({ isOpen, onClose, onIssueFine }: NightMDTProps) {
               src="./mdt/index.html#/mdt"
               className="w-full h-full border-none"
               title="NightMDT • NightOS"
-              allowTransparency={true}
               style={{ background: '#080a0e', backgroundColor: '#080a0e' }}
               onLoad={attachFrameCloseKeys}
             />

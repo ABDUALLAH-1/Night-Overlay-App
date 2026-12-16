@@ -92,7 +92,6 @@ export function NightDeath({ isOpen, playerId, avatarUrl, onEvent }: NightDeathP
         className="w-full h-full border-none select-none bg-transparent"
         title="NightDeath • NightOS"
         allow="autoplay"
-        allowTransparency={true}
         style={{ background: 'transparent', backgroundColor: 'transparent' }}
         onLoad={showDeathscreen}
       />

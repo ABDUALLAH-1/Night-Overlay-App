@@ -99,7 +99,8 @@ export const authApi = {
 
   async devDiscordLogin(username: string): Promise<{ success: boolean; discordUser: DiscordUser; linkedRoblox: RobloxIdentity | null }> {
     try {
-      const deviceHwid = await window.nightosAPI?.auth?.getHwid?.();
+      // The HWID is optional; a failed lookup must not read as an unreachable backend.
+      const deviceHwid = await window.nightosAPI?.auth?.getHwid?.().catch(() => undefined);
       const res = await fetch('/api/auth/discord/dev-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

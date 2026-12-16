@@ -59,6 +59,29 @@ function sendKeybinds() {
   invoke('set_keybinds', { bindings, pttVk }).catch(() => {});
 }
 
+/** The browser preview has no Rust side, so it reports the screen it runs on. */
+function browserDisplayConfig(): DisplayConfig {
+  return {
+    currentDisplayId: 'auto',
+    activeDisplayId: 0,
+    displays: [
+      {
+        id: 0,
+        name: 'Browser',
+        bounds: { x: 0, y: 0, width: window.screen.width, height: window.screen.height },
+        scaleFactor: window.devicePixelRatio,
+        isPrimary: true,
+        isSelected: true,
+      },
+    ],
+  };
+}
+
+function getDisplayConfig(): Promise<DisplayConfig> {
+  if (!isTauriEnvironment) return Promise.resolve(browserDisplayConfig());
+  return invoke<DisplayConfig>('get_display_config');
+}
+
 /**
  * Subscribes to a Rust event. In the browser preview (`npm run dev:web`) there
  * is no Tauri runtime, so this is a no-op instead of an unhandled rejection.
@@ -92,7 +115,7 @@ export const tauriApi: NightOSOverlayAPI = {
 
   getScreenSize: async () => {
     try {
-      const config = await invoke<DisplayConfig>('get_display_config');
+      const config = await getDisplayConfig();
       const primary = config.displays.find((d) => d.isPrimary) || config.displays[0];
       return {
         width: primary?.bounds.width ?? window.innerWidth,
@@ -106,13 +129,9 @@ export const tauriApi: NightOSOverlayAPI = {
     }
   },
 
-  getDisplays: async (): Promise<DisplayConfig> => {
-    return invoke('get_display_config');
-  },
+  getDisplays: getDisplayConfig,
 
-  setDisplay: async () => {
-    return invoke('get_display_config');
-  },
+  setDisplay: getDisplayConfig,
 
   onDisplaysChanged: (callback: (config: DisplayConfig) => void) =>
     onTauriEvent<DisplayConfig>('displays-changed', callback),
