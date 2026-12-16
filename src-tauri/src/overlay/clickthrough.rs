@@ -1,7 +1,8 @@
+use crate::overlay::displays::get_displays;
 use crate::state::AppState;
 use std::sync::Arc;
-use std::time::Duration;
-use tauri::{AppHandle, Manager};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[cfg(target_os = "windows")]
 use windows::Win32::Foundation::*;
@@ -43,12 +44,38 @@ pub fn apply_overlay_styles(_hwnd_raw: isize) {}
 #[cfg(not(target_os = "windows"))]
 pub fn set_click_through(_hwnd_raw: isize, _ignore_mouse: bool) {}
 
+const HIT_TEST_INTERVAL: Duration = Duration::from_millis(16);
+const DISPLAY_CHECK_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Also watches the monitor layout, so no extra thread is needed for
+/// `displays-changed`.
 pub fn start_hit_test_engine(app_handle: AppHandle, state: Arc<AppState>) {
     std::thread::spawn(move || {
+        let mut displays = get_displays(&app_handle);
+        let mut last_display_check = Instant::now();
+
         loop {
-            std::thread::sleep(Duration::from_millis(30));
+            std::thread::sleep(HIT_TEST_INTERVAL);
+
+            if last_display_check.elapsed() >= DISPLAY_CHECK_INTERVAL {
+                last_display_check = Instant::now();
+                let current = get_displays(&app_handle);
+                if current != displays {
+                    let _ = app_handle.emit("displays-changed", &current);
+                    displays = current;
+                }
+            }
 
             let is_in_game = *state.is_in_game_mode.read();
+
+            // No widgets and already click-through: nothing can change.
+            if is_in_game
+                && *state.is_ignoring_mouse.read()
+                && state.active_rects.read().is_empty()
+            {
+                continue;
+            }
+
             let window = match app_handle.get_webview_window("main") {
                 Some(w) => w,
                 None => continue,
