@@ -8,7 +8,13 @@ const { getDb } = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const { protectedLimiter } = require('../middleware/rateLimiter');
 const logger = require('../logger');
+const { config } = require('../config');
 const { purchaseVehicle } = require('../services/vehiclePurchase');
+
+// The job grants police powers (MDT data, ER:LC server commands), so players
+// cannot set it themselves in production; there it is assigned in the database.
+// Development keeps the dev bar's team switcher working.
+const clientMaySetJob = config.env !== 'production';
 
 const router = express.Router();
 
@@ -225,7 +231,7 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
       dateOfBirth = '2000-01-01',
       gender = 'male',
       personaType: requestedPersona,
-      job,
+      job: requestedJob,
       pin: requestedPin,
     } = req.body ?? {};
 
@@ -259,6 +265,7 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
     const imei = `35${Math.floor(1000000000000 + Math.random() * 9000000000000)}`;
     const phoneNumber = `555-0${citizenId}`;
 
+    const job = clientMaySetJob ? requestedJob : undefined;
     const isPolice = Boolean(
       job && (typeof job === 'string' ? job.toLowerCase().includes('police') : job.name?.toLowerCase().includes('police'))
     );
@@ -422,6 +429,7 @@ router.put('/api/player/character/:citizenId', protectedLimiter, requireAuth, as
     delete updates._id;
     delete updates.citizenId;
     delete updates.robloxId;
+    if (!clientMaySetJob) delete updates.job;
 
     const result = await db.collection('characters').updateOne(
       ownedCitizenFilter(req),

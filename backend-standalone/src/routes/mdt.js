@@ -5,11 +5,34 @@
 
 const express = require('express');
 const { getDb } = require('../db');
-const { requireAuth, requireCitizen, requirePolice } = require('../middleware/auth');
+const { requireAuth, requireCitizen, requirePolice, isPoliceJob } = require('../middleware/auth');
 const { protectedLimiter } = require('../middleware/rateLimiter');
 const logger = require('../logger');
 
 const router = express.Router();
+
+// Search results are other players' records: never send their secrets or money.
+const PERSON_PROJECTION = {
+  pin: 0,
+  bankPin: 0,
+  iban: 0,
+  robloxId: 0,
+  cash: 0,
+  bank: 0,
+  crypto: 0,
+  inventory: 0,
+};
+
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// The MDT iframe authenticates with the device cookie only (no citizen
+// header), so the officer check is made against the account's characters.
+async function accountHasPoliceCharacter(db, robloxId) {
+  const chars = await db.collection('characters').find({ robloxId }, { projection: { job: 1 } }).toArray();
+  return chars.some((c) => isPoliceJob(c.job));
+}
 
 /**
  * GET /api/mdt/incidents
@@ -70,16 +93,30 @@ router.post('/api/mdt/action', protectedLimiter, requireAuth, async (req, res) =
   const { event, data } = req.body || {};
   const db = getDb();
 
+  if ((event === 'searchPerson' || event === 'searchVehicle') && db) {
+    try {
+      if (!(await accountHasPoliceCharacter(db, req.robloxUser.id))) {
+        return res.status(403).json({ error: 'police_required' });
+      }
+    } catch (e) {
+      logger.warn('[MDT] police check error:', { error: e.message });
+      return res.status(500).json({ error: 'internal_error' });
+    }
+  }
+
   if (event === 'searchPerson') {
     try {
       if (db) {
-        const query = (data?.query || '').trim();
-        const chars = await db.collection('characters').find({
-          $or: [
-            { name: { $regex: query, $options: 'i' } },
-            { citizenId: { $regex: query, $options: 'i' } }
-          ]
-        }).limit(20).toArray();
+        const query = escapeRegex(String(data?.query || '').trim());
+        const chars = await db.collection('characters').find(
+          {
+            $or: [
+              { name: { $regex: query, $options: 'i' } },
+              { citizenId: { $regex: query, $options: 'i' } },
+            ],
+          },
+          { projection: PERSON_PROJECTION }
+        ).limit(20).toArray();
         return res.json({ success: true, results: chars });
       }
     } catch (e) {
@@ -91,18 +128,32 @@ router.post('/api/mdt/action', protectedLimiter, requireAuth, async (req, res) =
   if (event === 'searchVehicle') {
     try {
       if (db) {
-        const query = (data?.query || '').trim();
-        const chars = await db.collection('characters').find({
-          'vehicles.plate': { $regex: query, $options: 'i' }
-        }).toArray();
+        const raw = String(data?.query || '').trim();
+        const plateFilter = { $regex: escapeRegex(raw), $options: 'i' };
+        const chars = await db.collection('characters').find(
+          { 'vehicles.plate': plateFilter },
+          { projection: { name: 1, citizenId: 1, vehicles: 1 } }
+        ).limit(20).toArray();
         const found = [];
         chars.forEach((c) => {
           (c.vehicles || []).forEach((v) => {
-            if (v.plate && v.plate.toLowerCase().includes(query.toLowerCase())) {
+            if (v.plate && v.plate.toLowerCase().includes(raw.toLowerCase())) {
               found.push({ ...v, owner: c.name, ownerCitizenId: c.citizenId });
             }
           });
         });
+
+        // Dealership purchases live in the vehicles collection.
+        const bought = await db.collection('vehicles').find({ plate: plateFilter }).limit(20).toArray();
+        const ownerIds = [...new Set(bought.map((v) => v.ownerCitizenId))];
+        const owners = await db.collection('characters')
+          .find({ citizenId: { $in: ownerIds } }, { projection: { name: 1, citizenId: 1 } })
+          .toArray();
+        const ownerName = new Map(owners.map((o) => [o.citizenId, o.name]));
+        bought.forEach(({ _id, ...v }) => {
+          found.push({ ...v, owner: ownerName.get(v.ownerCitizenId) || 'Unknown' });
+        });
+
         return res.json({ success: true, results: found });
       }
     } catch (e) {

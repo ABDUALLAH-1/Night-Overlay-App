@@ -7,6 +7,7 @@ const express = require('express');
 const { getDb } = require('../db');
 const logger = require('../logger');
 const { protectedLimiter } = require('../middleware/rateLimiter');
+const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -197,10 +198,38 @@ router.get('/api/avatar/profile', async (req, res) => {
   }
 });
 
+function requestedCitizenId(req) {
+  return String(req.body?.citizenId || req.query?.citizenId || '').trim();
+}
+
+// The baseline is the identity lock for a character, so only the account that
+// owns the character may create, change or reset it.
+async function requireOwnedCitizen(req, res, next) {
+  const citizenId = requestedCitizenId(req);
+  if (!citizenId) return res.status(400).json({ error: 'missing_citizen_id' });
+
+  const db = getDb();
+  if (!db) return res.status(503).json({ error: 'database_unavailable' });
+
+  try {
+    const owned = await db.collection('characters').findOne(
+      { citizenId, robloxId: req.robloxUser.id },
+      { projection: { _id: 1 } }
+    );
+    if (!owned) return res.status(403).json({ error: 'citizen_not_owned' });
+    next();
+  } catch (err) {
+    logger.error('[AvatarRoute] ownership check failed:', { error: err.message });
+    res.status(500).json({ error: 'internal_error' });
+  }
+}
+
+const baselineGuards = [protectedLimiter, requireAuth, requireOwnedCitizen];
+
 /**
  * POST /api/avatar/baseline
  */
-router.post('/api/avatar/baseline', async (req, res) => {
+router.post('/api/avatar/baseline', ...baselineGuards, async (req, res) => {
   const { citizenId, userId, draft, characterName } = req.body || {};
   if (!citizenId || !draft) {
     return res.status(400).json({ error: 'missing_parameters' });
@@ -233,7 +262,7 @@ router.post('/api/avatar/baseline', async (req, res) => {
 /**
  * PUT /api/avatar/baseline
  */
-router.put('/api/avatar/baseline', async (req, res) => {
+router.put('/api/avatar/baseline', ...baselineGuards, async (req, res) => {
   const { citizenId, draft } = req.body || {};
   if (!citizenId || !draft) return res.status(400).json({ error: 'missing_parameters' });
 
@@ -265,9 +294,9 @@ router.put('/api/avatar/baseline', async (req, res) => {
 /**
  * DELETE /api/avatar/baseline
  */
-router.delete('/api/avatar/baseline', async (req, res) => {
-  const citizenId = String(req.query.citizenId || '').trim();
-  if (!citizenId) return res.status(400).json({ error: 'missing_citizen_id' });
+router.delete('/api/avatar/baseline', ...baselineGuards, async (req, res) => {
+  // The client sends the id in the JSON body; older callers used the query.
+  const citizenId = requestedCitizenId(req);
 
   try {
     const { store } = await getAvatarServices();
