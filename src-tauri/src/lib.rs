@@ -14,26 +14,43 @@ use tauri::tray::TrayIconBuilder;
 use tauri::webview::WebviewWindowBuilder;
 use tauri::{Emitter, Manager, WebviewUrl};
 
-pub fn run() {
-    let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
-        .try_init();
+/// Rotating log file in the app log directory (what "Copy diagnostics"
+/// points to); debug builds also print to stdout.
+fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
 
+    let mut targets = vec![Target::new(TargetKind::LogDir { file_name: None })];
+    if cfg!(debug_assertions) {
+        targets.push(Target::new(TargetKind::Stdout));
+    }
+
+    tauri_plugin_log::Builder::new()
+        .clear_targets()
+        .targets(targets)
+        .level(log::LevelFilter::Info)
+        .max_file_size(5 * 1024 * 1024)
+        .rotation_strategy(RotationStrategy::KeepSome(3))
+        .build()
+}
+
+pub fn run() {
     let state = Arc::new(AppState::new());
     let state_clone = Arc::clone(&state);
 
     tauri::Builder::default()
+        .plugin(log_plugin())
         .manage(state)
         .setup(move |app| {
             let app_handle = app.handle().clone();
 
             // 1. Start the single-origin shell (static assets + `/api` proxy).
             let backend_url = server::resolve_backend_url();
-            println!("[NightOS] Backend base URL: {backend_url}");
+            log::info!("Backend base URL: {backend_url}");
 
             let proxy_port = match server::start_background(&backend_url) {
                 Ok(port) => Some(port),
                 Err(err) => {
-                    eprintln!("[NightOS] FATAL: local shell failed: {err}");
+                    log::error!("Local shell failed: {err}");
                     None
                 }
             };
@@ -145,9 +162,7 @@ fn window_url(proxy_port: Option<u16>) -> WebviewUrl {
     #[cfg(debug_assertions)]
     {
         if let Some(port) = proxy_port {
-            println!(
-                "[NightOS] Dev window uses Vite (HMR). Local shell available at http://127.0.0.1:{port}"
-            );
+            log::info!("Dev window uses Vite (HMR). Local shell available at http://127.0.0.1:{port}");
         }
         WebviewUrl::App("index.html".into())
     }
@@ -158,16 +173,12 @@ fn window_url(proxy_port: Option<u16>) -> WebviewUrl {
             Some(port) => match format!("http://127.0.0.1:{port}").parse() {
                 Ok(url) => WebviewUrl::External(url),
                 Err(err) => {
-                    eprintln!(
-                        "[NightOS] Could not build the local shell URL ({err}); using embedded assets."
-                    );
+                    log::error!("Could not build the local shell URL ({err}); using embedded assets.");
                     WebviewUrl::App("index.html".into())
                 }
             },
             None => {
-                eprintln!(
-                    "[NightOS] The local shell is unavailable; using embedded assets without an API proxy."
-                );
+                log::error!("The local shell is unavailable; using embedded assets without an API proxy.");
                 WebviewUrl::App("index.html".into())
             }
         }

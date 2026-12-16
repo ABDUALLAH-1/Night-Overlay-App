@@ -50,7 +50,7 @@ pub fn start_log_watcher(app_handle: AppHandle, state: Arc<AppState>) {
         let logs_dir = match get_roblox_logs_dir() {
             Some(d) => d,
             None => {
-                println!("[RobloxWatcher] Roblox logs directory not found.");
+                log::warn!("Roblox logs directory not found.");
                 return;
             }
         };

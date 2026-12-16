@@ -65,7 +65,7 @@ pub fn resolve_backend_url() -> String {
         if !trimmed.is_empty() {
             match normalize_backend(trimmed) {
                 Ok(url) => return url.to_string(),
-                Err(err) => eprintln!("[NightOS] Ignoring {BACKEND_ENV}: {err}"),
+                Err(err) => log::warn!("Ignoring {BACKEND_ENV}: {err}"),
             }
         }
     }
@@ -81,15 +81,15 @@ pub fn resolve_backend_url() -> String {
                     if !raw_url.is_empty() {
                         match normalize_backend(raw_url) {
                             Ok(url) => return url.to_string(),
-                            Err(err) => eprintln!(
-                                "[NightOS] Invalid backend URL in {}: {err}",
+                            Err(err) => log::warn!(
+                                "Invalid backend URL in {}: {err}",
                                 candidate.display()
                             ),
                         }
                     }
                 }
             }
-            Err(err) => eprintln!("[NightOS] Could not parse {}: {err}", candidate.display()),
+            Err(err) => log::warn!("Could not parse {}: {err}", candidate.display()),
         }
     }
 
@@ -199,8 +199,8 @@ pub fn start_background(backend_url: &str) -> Result<u16, String> {
                 return;
             }
 
-            println!(
-                "[NightOS] Local shell ready on http://127.0.0.1:{} -> {}",
+            log::info!(
+                "Local shell ready on http://127.0.0.1:{} -> {}",
                 port, context.backend_label
             );
 
@@ -210,7 +210,7 @@ pub fn start_background(backend_url: &str) -> Result<u16, String> {
             );
 
             if let Err(err) = server.await {
-                eprintln!("[NightOS] Local shell stopped unexpectedly: {err}");
+                log::error!("Local shell stopped unexpectedly: {err}");
             }
         });
     });
@@ -228,7 +228,7 @@ async fn bind_listener() -> Result<(tokio::net::TcpListener, u16), String> {
         match tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await {
             Ok(listener) => return Ok((listener, port)),
             Err(err) => {
-                eprintln!("[NightOS] Port {port} unavailable: {err}");
+                log::warn!("Port {port} unavailable: {err}");
                 last_error = Some(err);
             }
         }
@@ -457,7 +457,7 @@ async fn proxy(
     let upstream = match upstream_request.send().await {
         Ok(response) => response,
         Err(err) => {
-            eprintln!("[NightOS] Proxy request failed: {err}");
+            log::warn!("Proxy request failed: {err}");
             return error_response(
                 StatusCode::BAD_GATEWAY,
                 "backend_unreachable",
