@@ -32,16 +32,19 @@ export function NightDeath({ isOpen, playerId, avatarUrl, onEvent }: NightDeathP
     avatarUrl ||
     `https://www.roblox.com/headshot-thumbnail/image?userId=${encodeURIComponent(playerId || '1')}&width=420&height=420&format=png`;
 
-  // Tell the iframe which player to show when it opens
+  // Tell the iframe which player to show. Sent again on load because the
+  // mount-time message reaches the blank document before the page loads.
+  const showDeathscreen = useCallback(() => {
+    postToFrame(iframeRef.current, {
+      action: 'showDeathscreen',
+      playerId: playerId || '1',
+      avatarUrl: resolvedAvatar,
+    });
+  }, [playerId, resolvedAvatar]);
+
   useEffect(() => {
-    if (isOpen) {
-      postToFrame(iframeRef.current, {
-        action: 'showDeathscreen',
-        playerId: playerId || '1',
-        avatarUrl: resolvedAvatar,
-      });
-    }
-  }, [isOpen, playerId, resolvedAvatar]);
+    if (isOpen) showDeathscreen();
+  }, [isOpen, showDeathscreen]);
 
   // Listen for death events from the iframe
   const handleMessage = useCallback(
@@ -91,6 +94,7 @@ export function NightDeath({ isOpen, playerId, avatarUrl, onEvent }: NightDeathP
         allow="autoplay"
         allowTransparency={true}
         style={{ background: 'transparent', backgroundColor: 'transparent' }}
+        onLoad={showDeathscreen}
       />
     </div>
   );
