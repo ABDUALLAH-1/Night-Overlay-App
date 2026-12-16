@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
@@ -30,6 +30,11 @@ export function NightMDT({ isOpen, onClose, onIssueFine }: NightMDTProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   useRegisterWidgetRect('mdt-window', isOpen, containerRef);
+
+  // The terminal stays mounted after its first open so reopening is instant;
+  // while closed it is hidden, its rect is unregistered and listeners are off.
+  const [hasOpened, setHasOpened] = useState(isOpen);
+  if (isOpen && !hasOpened) setHasOpened(true);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -90,7 +95,7 @@ export function NightMDT({ isOpen, onClose, onIssueFine }: NightMDTProps) {
 
   useFrameMessages(iframeRef, isOpen, onMessage);
 
-  if (!isOpen) return null;
+  if (!hasOpened) return null;
 
   return (
     <AnimatePresence>
@@ -98,6 +103,7 @@ export function NightMDT({ isOpen, onClose, onIssueFine }: NightMDTProps) {
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
+        style={isOpen ? undefined : { display: 'none' }}
         className="fixed inset-0 z-[7500] bg-black/60 backdrop-blur-sm flex items-center justify-center pointer-events-auto select-none p-4 font-sans"
       >
         <motion.div

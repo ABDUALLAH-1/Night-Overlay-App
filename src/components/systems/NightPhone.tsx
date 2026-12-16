@@ -1,5 +1,5 @@
-import { useEffect, useRef, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useEffect, useRef, useCallback, useState } from 'react';
+import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { soundManager } from '@/lib/soundManager';
@@ -166,6 +166,11 @@ export function NightPhone({
 
   useRegisterWidgetRect('phone', isOpen, containerRef);
 
+  // The phone OS stays mounted after its first open so reopening is instant;
+  // while closed it animates out, then is hidden and ignores the mouse.
+  const [hasOpened, setHasOpened] = useState(isOpen);
+  if (isOpen && !hasOpened) setHasOpened(true);
+
   const sendOpenData = useCallback(() => {
     postToFrame(iframeRef.current, {
       type: 'OPEN_PHONE',
@@ -320,44 +325,46 @@ export function NightPhone({
 
   useFrameMessages(iframeRef, isOpen, handleMessage);
 
+  if (!hasOpened) return null;
+
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          ref={containerRef}
-          initial={{ opacity: 0, y: 120, scale: 0.92 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 120, scale: 0.92 }}
-          transition={{ type: 'spring', damping: 26, stiffness: 280 }}
-          className="fixed z-[6000] w-[390px] h-[844px] bottom-5 right-5 flex flex-col pointer-events-auto select-none rounded-[52px] overflow-hidden"
-          data-interactive="true"
-          style={{
-            transformOrigin: 'bottom right',
-            filter: 'drop-shadow(0 24px 48px rgba(0, 0, 0, 0.7))',
-            background: 'transparent',
-            backgroundColor: 'transparent',
-          }}
-        >
-          <iframe
-            ref={iframeRef}
-            src="./phone/index.html?browserPreview=1&apiBase=/"
-            className="w-full h-full border-none"
-            title="NightPhone • NightOS"
-            allow="microphone; camera"
-            allowTransparency={true}
-            style={{
-              background: 'transparent',
-              backgroundColor: 'transparent',
-              overflow: 'hidden',
-            }}
-            onLoad={(e) => {
-              attachFrameCloseKeys(e);
-              sendOpenData();
-              setTimeout(sendOpenData, 200);
-            }}
-          />
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <motion.div
+      ref={containerRef}
+      initial={{ opacity: 0, y: 120, scale: 0.92 }}
+      animate={
+        isOpen
+          ? { opacity: 1, y: 0, scale: 1, visibility: 'visible' }
+          : { opacity: 0, y: 120, scale: 0.92, transitionEnd: { visibility: 'hidden' } }
+      }
+      transition={{ type: 'spring', damping: 26, stiffness: 280 }}
+      aria-hidden={!isOpen}
+      className={`fixed z-[6000] w-[390px] h-[844px] bottom-5 right-5 flex flex-col select-none rounded-[52px] overflow-hidden ${isOpen ? 'pointer-events-auto' : 'pointer-events-none'}`}
+      data-interactive="true"
+      style={{
+        transformOrigin: 'bottom right',
+        filter: 'drop-shadow(0 24px 48px rgba(0, 0, 0, 0.7))',
+        background: 'transparent',
+        backgroundColor: 'transparent',
+      }}
+    >
+      <iframe
+        ref={iframeRef}
+        src="./phone/index.html?browserPreview=1&apiBase=/"
+        className="w-full h-full border-none"
+        title="NightPhone • NightOS"
+        allow="microphone; camera"
+        allowTransparency={true}
+        style={{
+          background: 'transparent',
+          backgroundColor: 'transparent',
+          overflow: 'hidden',
+        }}
+        onLoad={(e) => {
+          attachFrameCloseKeys(e);
+          sendOpenData();
+          setTimeout(sendOpenData, 200);
+        }}
+      />
+    </motion.div>
   );
 }
