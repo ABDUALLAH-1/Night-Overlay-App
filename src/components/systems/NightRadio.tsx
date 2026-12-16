@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { postToFrame, useFrameCloseKeys } from '@/lib/frameBridge';
+import { isPanelKeybind } from '@/lib/settingsStore';
 
 interface NightRadioProps {
   isOpen: boolean;
@@ -10,12 +11,12 @@ interface NightRadioProps {
   pttActive?: boolean;
 }
 
-const isRadioCloseKey = (e: KeyboardEvent) => e.key.toLowerCase() === 'x' || e.key === 'F9';
+const isRadioCloseKey = (e: KeyboardEvent) => e.key.toLowerCase() === 'x' || isPanelKeybind(e, 'radio');
 
 /**
  * NightRadio — Tactical Radio Transceiver for Night Town RP.
  * Standalone draggable walkie-talkie.
- * Closed via F9 keybind or Escape.
+ * Closed via its own keybind, the close key or X.
  */
 export function NightRadio({ isOpen, onClose, pttActive = false }: NightRadioProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);

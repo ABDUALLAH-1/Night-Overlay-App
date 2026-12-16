@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
+import { isPanelKeybind } from '@/lib/settingsStore';
 
 interface NightDealershipProps {
   isOpen: boolean;
@@ -11,7 +12,7 @@ interface NightDealershipProps {
 }
 
 const isDealershipCloseKey = (e: KeyboardEvent) =>
-  e.key.toLowerCase() === 'x' || e.key.toLowerCase() === 'e';
+  e.key.toLowerCase() === 'x' || e.key.toLowerCase() === 'e' || isPanelKeybind(e);
 
 /**
  * NightDealership —Vehicle Showroom & Dealership for Night Town RP

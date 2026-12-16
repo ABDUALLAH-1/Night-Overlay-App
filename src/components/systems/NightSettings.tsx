@@ -34,6 +34,7 @@ import {
   formatKeyDisplay,
   normalizeKey,
   isGlobalCapableKey,
+  isRobloxReservedKey,
   GLOBAL_HOTKEY_ACTIONS,
   type KeybindAction,
   type KeybindItem,
@@ -232,6 +233,11 @@ export function NightSettings({ isOpen, onClose, robloxSession, character, onLog
     labelsByKey.set(key, [...(labelsByKey.get(key) ?? []), item.label]);
   }
   const keyConflicts = [...labelsByKey].filter(([, labels]) => labels.length > 1);
+
+  // setKeybind refuses these, but settings saved before may still use them.
+  const robloxReservedBinds = Object.values(keybinds).filter(
+    (item) => !item.isLocked && isRobloxReservedKey(item.currentKey)
+  );
 
   const windowOnlyBinds = GLOBAL_HOTKEY_ACTIONS.map((id) => keybinds[id]).filter((item) =>
     !isGlobalCapableKey(item.currentKey)
@@ -512,6 +518,17 @@ export function NightSettings({ isOpen, onClose, robloxSession, character, onLog
                   </span>
                 </div>
               ))}
+
+              {robloxReservedBinds.length > 0 && (
+                <div className="p-3 rounded-md bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-center gap-2">
+                  <AlertTriangle className="size-3.5 flex-shrink-0" />
+                  <span>
+                    {robloxReservedBinds.map((item) => `${item.label} [${formatKeyDisplay(item.currentKey)}]`).join(', ')}{' '}
+                    {robloxReservedBinds.length === 1 ? 'uses a key' : 'use keys'} Roblox also reacts to (F9 console, F11
+                    fullscreen, F12). Rebind to another F-key.
+                  </span>
+                </div>
+              )}
 
               {windowOnlyBinds.length > 0 && (
                 <div className="p-3 rounded-md bg-muted/30 border border-border text-[11px] text-muted-foreground flex items-start gap-2">

@@ -77,6 +77,29 @@ export function isGlobalCapableKey(key: string): boolean {
   return match !== null && Number(match[1]) >= 1 && Number(match[1]) <= 24;
 }
 
+/**
+ * Roblox handles these itself (F9 developer console, F11 fullscreen, F12
+ * reserved); the global hook never swallows keys, so both would fire.
+ */
+export const ROBLOX_RESERVED_KEYS = ['F9', 'F11', 'F12'];
+
+export function isRobloxReservedKey(key: string): boolean {
+  return ROBLOX_RESERVED_KEYS.includes(normalizeKey(key));
+}
+
+/**
+ * Defaults before the move to F-keys. A stored key still equal to one of
+ * these was never customised, so it moves to the new default.
+ */
+const LEGACY_DEFAULT_KEYS: Partial<Record<KeybindAction, string>> = {
+  phone: 'p',
+  inventory: 'Tab',
+  map: 'm',
+  closeActive: 'x',
+  radio: 'F9',
+  mdt: 'F11',
+};
+
 // Default Roleplay Keybind Configurations
 const DEFAULT_KEYBINDS: Record<KeybindAction, KeybindItem> = {
   // General
@@ -84,8 +107,8 @@ const DEFAULT_KEYBINDS: Record<KeybindAction, KeybindItem> = {
     id: 'phone',
     label: 'Smart Phone',
     category: 'general',
-    defaultKey: 'p',
-    currentKey: 'p',
+    defaultKey: 'F1',
+    currentKey: 'F1',
     isLocked: false,
     description: 'Toggle NightPhone device',
   },
@@ -93,8 +116,8 @@ const DEFAULT_KEYBINDS: Record<KeybindAction, KeybindItem> = {
     id: 'inventory',
     label: 'Inventory & Storage',
     category: 'general',
-    defaultKey: 'Tab',
-    currentKey: 'Tab',
+    defaultKey: 'F2',
+    currentKey: 'F2',
     isLocked: false,
     description: 'Toggle player inventory and items',
   },
@@ -102,8 +125,8 @@ const DEFAULT_KEYBINDS: Record<KeybindAction, KeybindItem> = {
     id: 'radio',
     label: 'Tactical Radio',
     category: 'general',
-    defaultKey: 'F9',
-    currentKey: 'F9',
+    defaultKey: 'F5',
+    currentKey: 'F5',
     isLocked: false,
     description: 'Toggle tactical communication radio panel',
   },
@@ -111,8 +134,8 @@ const DEFAULT_KEYBINDS: Record<KeybindAction, KeybindItem> = {
     id: 'map',
     label: 'City Map',
     category: 'general',
-    defaultKey: 'm',
-    currentKey: 'm',
+    defaultKey: 'F3',
+    currentKey: 'F3',
     isLocked: false,
     description: 'Toggle interactive Los Santos city map',
   },
@@ -120,8 +143,8 @@ const DEFAULT_KEYBINDS: Record<KeybindAction, KeybindItem> = {
     id: 'closeActive',
     label: 'Close Active Window',
     category: 'general',
-    defaultKey: 'x',
-    currentKey: 'x',
+    defaultKey: 'F4',
+    currentKey: 'F4',
     isLocked: false,
     description: 'Close currently open overlay interface or dialog',
   },
@@ -149,8 +172,8 @@ const DEFAULT_KEYBINDS: Record<KeybindAction, KeybindItem> = {
     id: 'mdt',
     label: 'Mobile Data Terminal',
     category: 'police',
-    defaultKey: 'F11',
-    currentKey: 'F11',
+    defaultKey: 'F6',
+    currentKey: 'F6',
     isLocked: false,
     description: 'Access criminal records and warrants (LEO only)',
   },
@@ -215,6 +238,22 @@ const DEFAULT_PREFERENCES: SystemPreferences = {
   zoneAlerts: true,
 };
 
+/**
+ * Moves keys still on a pre-F-key default to the new default, unless another
+ * action already uses that F-key (then the old key stays, so nothing collides).
+ */
+function migrateLegacyDefaults(keybinds: Record<KeybindAction, KeybindItem>) {
+  for (const [id, legacyKey] of Object.entries(LEGACY_DEFAULT_KEYS) as [KeybindAction, string][]) {
+    const item = keybinds[id];
+    if (normalizeKey(item.currentKey) !== normalizeKey(legacyKey)) continue;
+    const target = normalizeKey(item.defaultKey);
+    const taken = Object.values(keybinds).some(
+      (other) => other.id !== id && normalizeKey(other.currentKey) === target
+    );
+    if (!taken) keybinds[id] = { ...item, currentKey: item.defaultKey };
+  }
+}
+
 function loadStoredSettings(): SettingsState {
   if (typeof window === 'undefined') {
     return { keybinds: DEFAULT_KEYBINDS, preferences: DEFAULT_PREFERENCES };
@@ -242,6 +281,7 @@ function loadStoredSettings(): SettingsState {
           }
         }
       }
+      migrateLegacyDefaults(keybinds);
     }
 
     const preferences: SystemPreferences = {
@@ -330,6 +370,18 @@ export function normalizeKey(keyStr: string): string {
   return trimmed;
 }
 
+/**
+ * Keys that close a focused panel beyond its own Escape/X handling: the
+ * "close" key and, when given, the panel's own toggle key. Read at key time,
+ * so rebinding applies at once, inside iframes too.
+ */
+export function isPanelKeybind(e: KeyboardEvent, own?: KeybindAction): boolean {
+  const pressed = normalizeKey(e.key);
+  if (!pressed) return false;
+  if (pressed === normalizeKey(settingsStore.getKey('closeActive'))) return true;
+  return own !== undefined && pressed === normalizeKey(settingsStore.getKey(own));
+}
+
 export const settingsStore = {
   getSnapshot(): SettingsState {
     return currentState;
@@ -390,6 +442,14 @@ export const settingsStore = {
       return {
         success: false,
         message: 'Key [E] is permanently reserved for ATM and world interactions.',
+      };
+    }
+
+    if (isRobloxReservedKey(newKey)) {
+      sound.error();
+      return {
+        success: false,
+        message: `Key [${formatKeyDisplay(newKey)}] is used by Roblox itself (F9 console, F11 fullscreen, F12), so both would react.`,
       };
     }
 

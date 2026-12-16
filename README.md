@@ -22,14 +22,14 @@ A high-performance, transparent **Windows Desktop Overlay Application** built fo
 | Subsystem | Keybind / Trigger | Description | Technology |
 |---|---|---|---|
 | **Voice Engine** | `V` (Proximity), `G` (Radio PTT) | 2D Proximity Spatial Audio, Telephone bandpass, Police Radio VHF crunch & dual-routing | LiveKit + Web Audio API + Rust keyboard hook (radio PTT) |
-| **Night Phone** | `P` *(Req. Item)* | Smartphone OS (Dynamic Island, Maze Bank, Valet Garage, Live Calls, SMS, Camera Viewfinder) | Vue 3 app in an iframe (`public/phone`) |
-| **Tactical Radio** | `F9` *(Req. Item)* | Realistic walkie-talkie chassis with LCD channel display, active transmissions & PTT | React app in an iframe (`public/radio`) + LiveKit |
+| **Night Phone** | `F1` *(Req. Item)* | Smartphone OS (Dynamic Island, Maze Bank, Valet Garage, Live Calls, SMS, Camera Viewfinder) | Vue 3 app in an iframe (`public/phone`) |
+| **Tactical Radio** | `F5` *(Req. Item)* | Realistic walkie-talkie chassis with LCD channel display, active transmissions & PTT | React app in an iframe (`public/radio`) + LiveKit |
 | **Police Hub** | `F10` *(Police Only)* | Department roster, on-duty status switcher, real-time SSE officer tracking | React 19 + Tailwind CSS (Native) |
-| **Police MDT** | `F11` *(Police Only)* | Tactical Police Terminal: 911 Dispatch, Citizens DB, Vehicles, BOLOs, Warrants, Incidents | Svelte app in an iframe (`public/mdt`) |
+| **Police MDT** | `F6` *(Police Only)* | Tactical Police Terminal: 911 Dispatch, Citizens DB, Vehicles, BOLOs, Warrants, Incidents | Svelte app in an iframe (`public/mdt`) |
 | **Police Badge** | Inventory / HUD *(Req. Item)* | 3D Interactive Police Shield & Citizen ID Card with realistic 3D mouse rotation | React 19 + 3D CSS Transforms (Native) |
 | **Interactive ATM** | `E` *(At ATM)* | Realistic ATM machine with card insertion, PIN pad, quick withdrawals, deposits & balance | React 19 + Framer Motion (Native) |
 | **Dealership** | `E` *(At Dealer)* | Vehicle showroom, categorized specs, interactive color swatches, instant test-drive & buying | jQuery page in an iframe (`public/vehicleshop`); backend route `POST /api/player/character/:citizenId/vehicle/purchase` prices and charges from its own catalogue |
-| **Inventory System** | `Tab` | 24-slot (3×8) drag-and-drop container with item-permission checks for Phone, Radio, Badge | React 19 UI |
+| **Inventory System** | `F2` | 24-slot (3×8) drag-and-drop container with item-permission checks for Phone, Radio, Badge | React 19 UI |
 | **Player HUD** | Always (In-Game) | Top-right money counter (Cash & Bank), citizen ID badge, and server indicator | React 19 HUD |
 | **Zone Indicator** | Dynamic | Top-center status indicator displaying `SAFE AREA` and `DANGER AREA` with subtle glow | React 19 Header Overlay |
 | **Death Screen** | On 0 HP / KillLogs | Incapacitation overlay with ECG heartline, audio heartbeat, and respawn countdown | Vue 3 app in an iframe (`public/deathscreen`) |
@@ -143,14 +143,14 @@ All keys are rebindable in **Settings → Keybinds** (`src/lib/settingsStore.ts`
 
 | Default key | Action | Notes |
 |---|---|---|
-| `P` | Toggle Night Phone | Requires a phone in the inventory |
-| `Tab` | Toggle 24-slot inventory | |
-| `F9` | Toggle Tactical Radio | Requires a radio in the inventory |
-| `M` | Toggle City Map | |
-| `X` | Close active window | |
+| `F1` | Toggle Night Phone | Requires a phone in the inventory |
+| `F2` | Toggle 24-slot inventory | |
+| `F3` | Toggle City Map | |
+| `F4` | Close active window | `X` and `Escape` also close a focused panel |
+| `F5` | Toggle Tactical Radio | Requires a radio in the inventory |
 | `Escape` | System settings / pause menu | Only while the overlay is focused |
 | `F10` | Toggle Police Hub | Police only |
-| `F11` | Toggle Police MDT | Police only |
+| `F6` | Toggle Police MDT | Police only |
 | `E` | Interact | Opens the ATM or dealership when standing at one |
 | `V` (hold) | Proximity voice push-to-talk | |
 | `G` (hold) | Radio push-to-talk | |
@@ -161,6 +161,7 @@ All keys are rebindable in **Settings → Keybinds** (`src/lib/settingsStore.ts`
 
 While Roblox (not the overlay) has focus, keys reach NightOS only through the Rust keyboard hook. The hook never swallows a key (it always calls `CallNextHookEx`) and fires `hotkey-toggle` once per key press (no auto-repeat), only when a target ER:LC session is active and the Roblox player window (`RobloxPlayerBeta.exe`) is in front. React sends the bindings with `set_keybinds`:
 
+- `F9` (Roblox developer console), `F11` (Roblox fullscreen) and `F12` cannot be bound: Roblox reacts to them too. Settings warns about older saved binds that use them. Saved keys still on the old letter defaults (`P`, `Tab`, `M`, `X`, `F9`, `F11`) move to the new F-key defaults on load, unless the player already uses that F-key elsewhere.
 - Only F-keys (F1–F24) are sent. Letters, digits, Space and Tab would fire while typing in Roblox chat, and `Escape` belongs to the Roblox menu; those keys work only while NightOS is focused. Settings shows which systems are window-only.
 - `E` (ATM / dealership) is window-only for the same reason.
 - Radio push-to-talk uses the `radioPtt` key when it is an F-key, otherwise `CapsLock`; the hook reports it as `radio-ptt-state`.

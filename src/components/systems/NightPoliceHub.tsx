@@ -11,6 +11,7 @@ import {
   Clock,
   IdCard,
 } from 'lucide-react';
+import { isPanelKeybind } from '@/lib/settingsStore';
 import './policehub.css';
 
 interface NightPoliceHubProps {
@@ -147,7 +148,7 @@ export function NightPoliceHub({ isOpen, onClose }: NightPoliceHubProps) {
         (document.activeElement as HTMLElement)?.isContentEditable;
       if (isInputActive) return;
 
-      if ((e.key.toLowerCase() === 'x' || e.key === 'F10' || e.key === 'Escape') && isOpen) {
+      if ((e.key.toLowerCase() === 'x' || isPanelKeybind(e, 'policeHub') || e.key === 'Escape') && isOpen) {
         if (dialog) {
           setDialog(null);
           return;

@@ -25,17 +25,9 @@ export interface InGameScreenProps {
 
 /**
  * InGameScreen Component
- * In-game mode is 100% clean and transparent for seamless game immersion,
- * driven by global hotkeys:
- * - M / F8: Night Phone
- * - Tab / I / F7: Inventory
- * - E / F6: ATM Banking (vrp_Jsfour-atm)
- * - B / F3: Police Badge & ID Card (policebadge-web)
- * - F9: Tactical Radio
- * - F10: Police Hub
- * - F11: MDT Terminal
- * - F5: Character Selection & Creation (stg_charcreator)
- * - F4: Death Screen
+ * In-game mode is 100% clean and transparent for seamless game immersion.
+ * Systems open from the keybinds in settingsStore (defaults: F1 phone,
+ * F2 inventory, F3 map, F4 close, F5 radio, F6 MDT, F10 police hub).
  */
 export function InGameScreen(_props: InGameScreenProps) {
   return null;

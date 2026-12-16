@@ -953,7 +953,7 @@ export default function App() {
         />
       )}
 
-      {/* Tactical LiveKit Radio (F9) */}
+      {/* Tactical LiveKit Radio */}
       {appState === 'IN_GAME' && (
         <NightRadio
           isOpen={radioOpen}
@@ -962,7 +962,7 @@ export default function App() {
         />
       )}
 
-      {/* Police Department Hub & Roster (F10) */}
+      {/* Police Department Hub & Roster */}
       {appState === 'IN_GAME' && (
         <NightPoliceHub
           isOpen={policeHubOpen}
@@ -970,7 +970,7 @@ export default function App() {
         />
       )}
 
-      {/* Mobile Data Terminal (F11) */}
+      {/* Mobile Data Terminal */}
       {appState === 'IN_GAME' && (
         <NightMDT
           isOpen={mdtOpen}

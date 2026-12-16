@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
 import { Button } from '@/components/ui/button';
+import { isPanelKeybind } from '@/lib/settingsStore';
 
 interface NightMDTProps {
   isOpen: boolean;
@@ -19,7 +20,7 @@ interface NightMDTProps {
 }
 
 const isMdtCloseKey = (e: KeyboardEvent) =>
-  e.key === 'Escape' || e.key.toLowerCase() === 'x' || e.key === 'F11';
+  e.key === 'Escape' || e.key.toLowerCase() === 'x' || isPanelKeybind(e, 'mdt');
 
 /**
  * NightMDT (Mobile Data Terminal) for Night Town RP

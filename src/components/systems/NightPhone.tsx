@@ -5,6 +5,7 @@ import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { soundManager } from '@/lib/soundManager';
 import { postToFrame, useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
 import type { CharacterData, OwnedVehicle } from '@/types';
+import { isPanelKeybind } from '@/lib/settingsStore';
 
 interface MoneyCallbackResult {
   success: boolean;
@@ -150,7 +151,7 @@ function getBankingOverview(char: CharacterData) {
 }
 
 const isPhoneCloseKey = (e: KeyboardEvent) =>
-  e.key === 'Escape' || e.key.toLowerCase() === 'x' || e.key === 'F8';
+  e.key === 'Escape' || e.key.toLowerCase() === 'x' || isPanelKeybind(e, 'phone');
 
 /**
  * NightPhone — Official Sky Phone OS Embed for Night Town RP.
@@ -196,7 +197,7 @@ export function NightPhone({
     }
   }, [isOpen, sendOpenData]);
 
-  // Close via Escape, X, F8 or M
+  // Close via Escape, X, the close key or the phone key
   useEffect(() => {
     if (!isOpen) return;
 
