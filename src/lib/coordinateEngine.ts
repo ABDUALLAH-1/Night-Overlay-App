@@ -508,8 +508,8 @@ export const coordinateEngine = {
       });
 
       if (resp.status === 429 || resp.status === 503) {
+        // Throttled, not disconnected: the last state stands during the cooldown.
         rateLimitCooldownUntil = Date.now() + (resp.status === 429 ? 15_000 : 30_000);
-        setLiveApiConnected(false);
         return null;
       }
       if (!resp.ok) {

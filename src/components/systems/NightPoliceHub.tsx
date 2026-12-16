@@ -148,7 +148,7 @@ export function NightPoliceHub({ isOpen, onClose }: NightPoliceHubProps) {
         (document.activeElement as HTMLElement)?.isContentEditable;
       if (isInputActive) return;
 
-      if ((e.key.toLowerCase() === 'x' || isPanelKeybind(e, 'policeHub') || e.key === 'Escape') && isOpen) {
+      if ((e.key.toLowerCase() === 'x' || isPanelKeybind(e) || e.key === 'Escape') && isOpen) {
         if (dialog) {
           setDialog(null);
           return;

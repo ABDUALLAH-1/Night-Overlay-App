@@ -95,6 +95,11 @@ function updateCharacterWhere(match: (c: CharacterData) => boolean, update: (c: 
   notify();
 }
 
+// Responses can arrive out of order; per character, only a response newer than
+// the last one applied may set balances.
+let lastMoneyRequest = 0;
+const lastAppliedMoneyRequest = new Map<string, number>();
+
 /**
  * The server checks the balance and moves the money; the store only adopts
  * the balances it answers with, so the client never decides a balance.
@@ -102,6 +107,7 @@ function updateCharacterWhere(match: (c: CharacterData) => boolean, update: (c: 
 async function postMoneyTransaction(tx: { type: MoneyTransactionType; amount?: number; target?: string }): Promise<MoneyResult> {
   const char = gameStore.getActiveCharacter();
   if (!char.citizenId) return { success: false, error: 'No active character' };
+  const requestId = ++lastMoneyRequest;
 
   let response: Response;
   let body: { success?: boolean; cash?: number; bank?: number; message?: string; error?: string };
@@ -118,7 +124,8 @@ async function postMoneyTransaction(tx: { type: MoneyTransactionType; amount?: n
 
   // A refused transfer that was refunded still reports the current balances.
   const { cash, bank } = body;
-  if (typeof cash === 'number' && typeof bank === 'number') {
+  if (typeof cash === 'number' && typeof bank === 'number' && requestId > (lastAppliedMoneyRequest.get(char.citizenId) ?? 0)) {
+    lastAppliedMoneyRequest.set(char.citizenId, requestId);
     updateCharacterWhere((c) => c.citizenId === char.citizenId, (c) => ({ ...c, cash, bank }));
   }
 

@@ -20,7 +20,10 @@ interface NightMDTProps {
 }
 
 const isMdtCloseKey = (e: KeyboardEvent) =>
-  e.key === 'Escape' || e.key.toLowerCase() === 'x' || isPanelKeybind(e, 'mdt');
+  e.key === 'Escape' || e.key.toLowerCase() === 'x' || isPanelKeybind(e);
+// The overlay's key handler toggles a panel on its own key, but it cannot
+// see keys pressed inside the iframe, so there the panel key closes too.
+const isMdtFrameCloseKey = (e: KeyboardEvent) => isMdtCloseKey(e) || isPanelKeybind(e, 'mdt');
 
 /**
  * NightMDT (Mobile Data Terminal) for Night Town RP
@@ -58,7 +61,7 @@ export function NightMDT({ isOpen, onClose, onIssueFine }: NightMDTProps) {
     return () => window.removeEventListener('keydown', handler, { capture: true });
   }, [isOpen, onClose]);
 
-  const attachFrameCloseKeys = useFrameCloseKeys(isMdtCloseKey, onClose);
+  const attachFrameCloseKeys = useFrameCloseKeys(isMdtFrameCloseKey, onClose);
 
   // The terminal is same-origin and may ask its parent to close it. Accept the
   // FiveM-style `closeUI` message plus a namespaced variant; unknown payloads

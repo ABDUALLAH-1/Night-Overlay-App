@@ -11,7 +11,10 @@ interface NightRadioProps {
   pttActive?: boolean;
 }
 
-const isRadioCloseKey = (e: KeyboardEvent) => e.key.toLowerCase() === 'x' || isPanelKeybind(e, 'radio');
+const isRadioCloseKey = (e: KeyboardEvent) => e.key.toLowerCase() === 'x' || isPanelKeybind(e);
+// The overlay's key handler toggles a panel on its own key, but it cannot
+// see keys pressed inside the iframe, so there the panel key closes too.
+const isRadioFrameCloseKey = (e: KeyboardEvent) => isRadioCloseKey(e) || isPanelKeybind(e, 'radio');
 
 /**
  * NightRadio — Tactical Radio Transceiver for Night Town RP.
@@ -53,7 +56,7 @@ export function NightRadio({ isOpen, onClose, pttActive = false }: NightRadioPro
     return () => window.removeEventListener('keydown', handler);
   }, [isOpen, onClose]);
 
-  const attachFrameCloseKeys = useFrameCloseKeys(isRadioCloseKey, onClose);
+  const attachFrameCloseKeys = useFrameCloseKeys(isRadioFrameCloseKey, onClose);
 
   // Forward the global PTT state into the iframe. `onLoad` replays the current
   // state because the iframe may finish loading after the key was pressed.

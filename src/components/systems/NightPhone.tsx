@@ -151,7 +151,10 @@ function getBankingOverview(char: CharacterData) {
 }
 
 const isPhoneCloseKey = (e: KeyboardEvent) =>
-  e.key === 'Escape' || e.key.toLowerCase() === 'x' || isPanelKeybind(e, 'phone');
+  e.key === 'Escape' || e.key.toLowerCase() === 'x' || isPanelKeybind(e);
+// The overlay's key handler toggles a panel on its own key, but it cannot
+// see keys pressed inside the iframe, so there the panel key closes too.
+const isPhoneFrameCloseKey = (e: KeyboardEvent) => isPhoneCloseKey(e) || isPanelKeybind(e, 'phone');
 
 /**
  * NightPhone — Official Sky Phone OS Embed for Night Town RP.
@@ -197,7 +200,7 @@ export function NightPhone({
     }
   }, [isOpen, sendOpenData]);
 
-  // Close via Escape, X, the close key or the phone key
+  // Close via Escape, X or the close key (the phone key is the overlay's toggle)
   useEffect(() => {
     if (!isOpen) return;
 
@@ -219,7 +222,7 @@ export function NightPhone({
     return () => window.removeEventListener('keydown', handler);
   }, [isOpen, onClose]);
 
-  const attachFrameCloseKeys = useFrameCloseKeys(isPhoneCloseKey, onClose);
+  const attachFrameCloseKeys = useFrameCloseKeys(isPhoneFrameCloseKey, onClose);
 
   // Handle postMessage events from the Sky Phone Vue app
   const handleMessage = useCallback(
@@ -240,11 +243,13 @@ export function NightPhone({
 
       // Banking
       // The phone waits for the server's answer before showing the result.
+      // Every request id gets an answer, or the phone app waits forever.
       const respondWith = (pending: Promise<MoneyCallbackResult> | undefined) => {
-        if (!pending) return;
-        pending.then((res) => {
-          if (data.id) respond(data.id, { success: res.success, ok: res.success, error: res.error });
-        });
+        (pending ?? Promise.resolve({ success: false, error: 'unavailable' }))
+          .catch(() => ({ success: false, error: 'request_failed' }))
+          .then((res: MoneyCallbackResult) => {
+            if (data.id) respond(data.id, { success: res.success, ok: res.success, error: res.error });
+          });
       };
       if (data.action === 'banking:transfer' || data.type === 'banking:transfer') {
         respondWith(onTransaction?.('transfer', data.amount || 0, data.target || ''));
@@ -270,7 +275,7 @@ export function NightPhone({
         const fineId = String(data.fineId || data.invoiceId || data.citationId || data.id || '');
         const pending = onPayFine?.(fineId);
         respondWith(pending);
-        pending?.then(() => setTimeout(sendOpenData, 120));
+        pending?.finally(() => setTimeout(sendOpenData, 120)).catch(() => {});
       }
 
       // Garage Valet
