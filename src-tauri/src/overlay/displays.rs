@@ -33,10 +33,17 @@ pub fn get_displays(app_handle: &AppHandle) -> DisplayConfig {
     let mut displays = Vec::new();
     let mut active_id = 0;
 
+    // Windows does not list the primary monitor first, so match it by bounds
+    // (the same monitor the overlay window is fitted to).
+    let primary = app_handle.primary_monitor().ok().flatten();
+
     if let Ok(monitors) = app_handle.available_monitors() {
         for (i, m) in monitors.iter().enumerate() {
             let id = i as i64;
-            let is_primary = i == 0;
+            let is_primary = match &primary {
+                Some(p) => p.position() == m.position() && p.size() == m.size(),
+                None => i == 0,
+            };
             if is_primary {
                 active_id = id;
             }
