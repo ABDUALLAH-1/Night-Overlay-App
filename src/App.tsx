@@ -91,6 +91,7 @@ export default function App() {
     depositMoney,
     transferMoney,
     payFine,
+    payValetFee,
     issueFine,
     purchaseVehicle,
     setVehicleState,
@@ -841,19 +842,19 @@ export default function App() {
           character={character}
           onStartCall={voice.startPhoneCall}
           onEndCall={voice.endPhoneCall}
-          onValetRequest={(plate) => {
-            const res = withdrawMoney(250);
+          onValetRequest={async (plate) => {
+            const res = await payValetFee();
             if (!res.success) {
-              notify({ title: 'Valet Service', description: 'Insufficient funds for $250 valet fee', type: 'error' });
-              return { success: false, error: 'insufficient_funds' };
+              notify({ title: 'Valet Service', description: res.error || 'Could not pay the $250 valet fee', type: 'error' });
+              return { success: false, error: res.error };
             }
             setVehicleState(plate, 'out');
             notify({ title: 'Valet Service', description: `Vehicle [${plate}] dispatched to your location ($250 fee paid).`, type: 'success' });
             return { success: true };
           }}
-          onTransaction={(type, amount, target) => {
+          onTransaction={async (type, amount, target) => {
             if (type === 'withdraw') {
-              const res = withdrawMoney(amount);
+              const res = await withdrawMoney(amount);
               if (res.success) {
                 notify({
                   title: 'Night Phone Pay',
@@ -875,7 +876,7 @@ export default function App() {
                 return { success: false, error: res.error };
               }
             } else if (type === 'deposit') {
-              const res = depositMoney(amount);
+              const res = await depositMoney(amount);
               if (res.success) {
                 notify({
                   title: 'Night Phone Pay',
@@ -897,7 +898,7 @@ export default function App() {
                 return { success: false, error: res.error };
               }
             } else if (type === 'transfer' && target) {
-              const res = transferMoney(amount, target);
+              const res = await transferMoney(amount, target);
               if (res.success) {
                 notify({
                   title: 'Night Phone Pay',
@@ -921,8 +922,8 @@ export default function App() {
             }
             return { success: false, error: 'unknown_type' };
           }}
-          onPayFine={(fineId) => {
-            const res = payFine(fineId);
+          onPayFine={async (fineId) => {
+            const res = await payFine(fineId);
             if (res.success && res.fine) {
               soundManager.cash();
               notify({
@@ -1050,9 +1051,9 @@ export default function App() {
                 type: 'success',
               });
             }}
-            onTransaction={(type, amount, targetId) => {
+            onTransaction={async (type, amount, targetId) => {
               if (type === 'withdraw') {
-                const res = withdrawMoney(amount);
+                const res = await withdrawMoney(amount);
                 if (res.success) {
                   notify({
                     title: 'NightATM',
@@ -1072,7 +1073,7 @@ export default function App() {
                   });
                 }
               } else if (type === 'deposit') {
-                const res = depositMoney(amount);
+                const res = await depositMoney(amount);
                 if (res.success) {
                   notify({
                     title: 'NightATM',
@@ -1100,7 +1101,7 @@ export default function App() {
                   });
                   return;
                 }
-                const res = transferMoney(amount, targetId);
+                const res = await transferMoney(amount, targetId);
                 if (res.success) {
                   notify({
                     title: 'NightATM',

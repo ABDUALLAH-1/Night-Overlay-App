@@ -65,17 +65,21 @@ export function DevMenuBar({
   const [isExpanded, setIsExpanded] = useState(false);
   const { language } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
-  const { depositMoney, activeCharacter, isPolice, setJob, toggleInventoryItem, hasItem } =
+  const { grantDevCash, activeCharacter, isPolice, setJob, toggleInventoryItem, hasItem } =
     useGameStore();
   const { x, z, activeZoneDetails } = useCoordinates();
 
   useRegisterWidgetRect('devMenuBar', true, containerRef, String(isExpanded));
 
-  const handleQuickCash = (amt: number) => {
+  const handleQuickCash = async (amt: number) => {
+    const res = await grantDevCash(amt);
+    if (!res.success) {
+      toast.error('Dev Sandbox', { description: res.error || 'The server refused the grant.' });
+      return;
+    }
     sound.cash();
-    depositMoney(amt);
     toast.success('Dev Sandbox', {
-      description: `Added $${amt.toLocaleString()} to funds!`,
+      description: `Added $${amt.toLocaleString()} cash!`,
     });
   };
 

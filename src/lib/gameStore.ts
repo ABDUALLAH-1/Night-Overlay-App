@@ -80,6 +80,54 @@ function notify() {
   listeners.forEach((listener) => listener());
 }
 
+type MoneyTransactionType = 'withdraw' | 'deposit' | 'transfer' | 'fine_payment' | 'valet_fee' | 'dev_grant';
+
+export interface MoneyResult {
+  success: boolean;
+  error?: string;
+  cash?: number;
+  bank?: number;
+}
+
+function updateCharacterWhere(match: (c: CharacterData) => boolean, update: (c: CharacterData) => CharacterData) {
+  if (!state.characters.some(match)) return;
+  state = { ...state, characters: state.characters.map((c) => (match(c) ? update(c) : c)) };
+  notify();
+}
+
+/**
+ * The server checks the balance and moves the money; the store only adopts
+ * the balances it answers with, so the client never decides a balance.
+ */
+async function postMoneyTransaction(tx: { type: MoneyTransactionType; amount?: number; target?: string }): Promise<MoneyResult> {
+  const char = gameStore.getActiveCharacter();
+  if (!char.citizenId) return { success: false, error: 'No active character' };
+
+  let response: Response;
+  let body: { success?: boolean; cash?: number; bank?: number; message?: string; error?: string };
+  try {
+    response = await fetch(`/api/player/character/${encodeURIComponent(char.citizenId)}/money/transaction`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
+      body: JSON.stringify({ ...tx, robloxId: char.robloxId }),
+    });
+    body = await response.json().catch(() => ({}));
+  } catch {
+    return { success: false, error: 'Bank server unreachable' };
+  }
+
+  // A refused transfer that was refunded still reports the current balances.
+  const { cash, bank } = body;
+  if (typeof cash === 'number' && typeof bank === 'number') {
+    updateCharacterWhere((c) => c.citizenId === char.citizenId, (c) => ({ ...c, cash, bank }));
+  }
+
+  if (!response.ok || !body.success) {
+    return { success: false, error: body.message || body.error || 'Transaction rejected' };
+  }
+  return { success: true, cash, bank };
+}
+
 // The phone iframe keys its storage by the phone item's deviceId; seeding it
 // skips the setup wizard and pre-installs the default apps.
 function seedPhoneStorage(deviceId: string) {
@@ -450,166 +498,63 @@ export const gameStore = {
   // ECONOMY & BANKING TRANSACTIONS (ANTI-EXPLOIT)
   // ==========================================
 
-  withdrawMoney: (amount: number): { success: boolean; error?: string; newCash?: number; newBank?: number } => {
+  withdrawMoney: (amount: number): Promise<MoneyResult> => {
     const validAmount = sanitizeAmount(amount);
-    if (!validAmount) {
-      return { success: false, error: 'Invalid transaction amount' };
-    }
-
-    const char = gameStore.getActiveCharacter();
-    if (char.bank < validAmount) {
-      return { success: false, error: 'Insufficient bank balance' };
-    }
-
-    const newCash = char.cash + validAmount;
-    const newBank = char.bank - validAmount;
-
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i !== state.selectedCharIndex) return c;
-      return {
-        ...c,
-        bank: newBank,
-        cash: newCash,
-      };
-    });
-
-    state = { ...state, characters: updatedCharacters };
-    notify();
-
-    // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateMoney && char.citizenId) {
-      window.nightosAPI.db.updateMoney(char.citizenId, newCash, newBank, {
-        type: 'withdraw',
-        amount: validAmount,
-        label: 'ATM Cash Withdrawal',
-      }).catch((err) => console.error('[GameStore] MongoDB withdrawMoney failed:', err));
-    }
-
-    return { success: true, newCash, newBank };
+    if (!validAmount) return Promise.resolve({ success: false, error: 'Invalid transaction amount' });
+    return postMoneyTransaction({ type: 'withdraw', amount: validAmount });
   },
 
-  depositMoney: (amount: number): { success: boolean; error?: string; newCash?: number; newBank?: number } => {
+  depositMoney: (amount: number): Promise<MoneyResult> => {
     const validAmount = sanitizeAmount(amount);
-    if (!validAmount) {
-      return { success: false, error: 'Invalid transaction amount' };
-    }
-
-    const char = gameStore.getActiveCharacter();
-    if (char.cash < validAmount) {
-      return { success: false, error: 'Insufficient cash in wallet' };
-    }
-
-    const newCash = char.cash - validAmount;
-    const newBank = char.bank + validAmount;
-
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i !== state.selectedCharIndex) return c;
-      return {
-        ...c,
-        cash: newCash,
-        bank: newBank,
-      };
-    });
-
-    state = { ...state, characters: updatedCharacters };
-    notify();
-
-    // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateMoney && char.citizenId) {
-      window.nightosAPI.db.updateMoney(char.citizenId, newCash, newBank, {
-        type: 'deposit',
-        amount: validAmount,
-        label: 'ATM Cash Deposit',
-      }).catch((err) => console.error('[GameStore] MongoDB depositMoney failed:', err));
-    }
-
-    return { success: true, newCash, newBank };
+    if (!validAmount) return Promise.resolve({ success: false, error: 'Invalid transaction amount' });
+    return postMoneyTransaction({ type: 'deposit', amount: validAmount });
   },
 
-  transferMoney: (amount: number, targetCitizenId: string): { success: boolean; error?: string } => {
+  transferMoney: async (amount: number, target: string): Promise<MoneyResult> => {
     const validAmount = sanitizeAmount(amount);
-    if (!validAmount) {
-      return { success: false, error: 'Invalid transfer amount' };
-    }
-
+    if (!validAmount) return { success: false, error: 'Invalid transfer amount' };
     const char = gameStore.getActiveCharacter();
-    if (char.citizenId === targetCitizenId) {
+    const key = target.trim().toUpperCase();
+    if (key === char.citizenId || key === char.iban?.toUpperCase()) {
       return { success: false, error: 'Cannot transfer to yourself' };
     }
 
-    if (char.bank < validAmount) {
-      return { success: false, error: 'Insufficient bank balance' };
+    const res = await postMoneyTransaction({ type: 'transfer', amount: validAmount, target: target.trim() });
+    if (res.success) {
+      // The server credited the recipient; mirror it when it is one of this
+      // account's own characters so the roster stays accurate.
+      updateCharacterWhere(
+        (c) => c.citizenId === key || c.iban?.toUpperCase() === key,
+        (c) => ({ ...c, bank: c.bank + validAmount })
+      );
     }
-
-    const newSenderBank = char.bank - validAmount;
-
-    // Atomically debit sender and credit recipient if present on local roster
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i === state.selectedCharIndex) {
-        return { ...c, bank: newSenderBank };
-      }
-      if (c.citizenId === targetCitizenId) {
-        return { ...c, bank: c.bank + validAmount };
-      }
-      return c;
-    });
-
-    state = { ...state, characters: updatedCharacters };
-    notify();
-
-    // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateMoney && char.citizenId) {
-      window.nightosAPI.db.updateMoney(char.citizenId, char.cash, newSenderBank, {
-        type: 'transfer',
-        amount: validAmount,
-        targetCitizenId,
-        label: `Wire Transfer to Citizen #${targetCitizenId}`,
-      }).catch((err) => console.error('[GameStore] MongoDB wire transfer failed:', err));
-    }
-
-    return { success: true };
+    return res;
   },
 
-  payFine: (fineId: string): { success: boolean; error?: string; fine?: CharacterFine } => {
+  payFine: async (fineId: string): Promise<MoneyResult & { fine?: CharacterFine }> => {
     const char = gameStore.getActiveCharacter();
-    const fines = char.fines || [];
-    const targetFine = fines.find((f) => f.id === fineId);
-    if (!targetFine) {
-      return { success: false, error: 'Fine not found' };
-    }
-    if (targetFine.paid) {
-      return { success: false, error: 'Fine already paid' };
-    }
-    if (char.bank < targetFine.amount) {
-      return { success: false, error: 'Insufficient bank balance' };
-    }
+    const targetFine = (char.fines || []).find((f) => f.id === fineId);
+    if (!targetFine) return { success: false, error: 'Fine not found' };
+    if (targetFine.paid) return { success: false, error: 'Fine already paid' };
 
-    const newBank = char.bank - targetFine.amount;
-    const updatedFines = fines.map((f) => (f.id === fineId ? { ...f, paid: true } : f));
+    const res = await postMoneyTransaction({ type: 'fine_payment', amount: targetFine.amount });
+    if (!res.success) return res;
 
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i !== state.selectedCharIndex) return c;
-      return {
-        ...c,
-        bank: newBank,
-        fines: updatedFines,
-      };
-    });
+    updateCharacterWhere(
+      (c) => c.citizenId === char.citizenId,
+      (c) => ({ ...c, fines: (c.fines || []).map((f) => (f.id === fineId ? { ...f, paid: true } : f)) })
+    );
+    return { ...res, fine: { ...targetFine, paid: true } };
+  },
 
-    state = { ...state, characters: updatedCharacters };
-    notify();
+  /** The fee is set by the server. */
+  payValetFee: (): Promise<MoneyResult> => postMoneyTransaction({ type: 'valet_fee' }),
 
-    // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateMoney && char.citizenId) {
-      window.nightosAPI.db.updateMoney(char.citizenId, char.cash, newBank, {
-        type: 'fine_payment',
-        amount: targetFine.amount,
-        fineId,
-        label: `Citation Payment: ${targetFine.reason}`,
-      }).catch((err) => console.error('[GameStore] MongoDB payFine failed:', err));
-    }
-
-    return { success: true, fine: { ...targetFine, paid: true } };
+  /** Development servers only; production refuses it. */
+  grantDevCash: (amount: number): Promise<MoneyResult> => {
+    const validAmount = sanitizeAmount(amount);
+    if (!validAmount) return Promise.resolve({ success: false, error: 'Invalid amount' });
+    return postMoneyTransaction({ type: 'dev_grant', amount: validAmount });
   },
 
   issueFine: (data: {
@@ -989,6 +934,8 @@ export function useGameStore() {
     depositMoney: gameStore.depositMoney,
     transferMoney: gameStore.transferMoney,
     payFine: gameStore.payFine,
+    payValetFee: gameStore.payValetFee,
+    grantDevCash: gameStore.grantDevCash,
     issueFine: gameStore.issueFine,
     purchaseVehicle: gameStore.purchaseVehicle,
     setVehicleState: gameStore.setVehicleState,

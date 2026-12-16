@@ -293,20 +293,6 @@ export const tauriApi: NightOSOverlayAPI = {
         return false;
       }
     },
-    updateMoney: async (citizenId: string, cash: number, bank: number) => {
-      try {
-        const res = await fetch(`/api/player/character/${citizenId}/money`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
-          body: JSON.stringify({ cash, bank }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          return { success: true, cash: data.cash ?? cash, bank: data.bank ?? bank };
-        }
-      } catch {}
-      return { success: true, cash, bank };
-    },
     updateInventory: async (citizenId: string, items: any[]) => {
       try {
         const res = await fetch(`/api/player/character/${citizenId}/inventory`, {

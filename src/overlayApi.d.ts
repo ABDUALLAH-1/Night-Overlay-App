@@ -113,12 +113,6 @@ export interface NightOSOverlayAPI {
     getCharacters: (robloxId?: string) => Promise<any[]>;
     createCharacter: (charData: any, robloxId?: string) => Promise<any>;
     deleteCharacter: (citizenId: string) => Promise<boolean>;
-    updateMoney: (
-      citizenId: string,
-      cash: number,
-      bank: number,
-      transaction?: any
-    ) => Promise<{ success: boolean; cash: number; bank: number }>;
     updateInventory: (citizenId: string, items: any[]) => Promise<boolean>;
     updateVehicleState: (
       plate: string,

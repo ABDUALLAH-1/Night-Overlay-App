@@ -6,6 +6,11 @@ import { soundManager } from '@/lib/soundManager';
 import { postToFrame, useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
 import type { CharacterData, OwnedVehicle } from '@/types';
 
+interface MoneyCallbackResult {
+  success: boolean;
+  error?: string;
+}
+
 interface NightPhoneProps {
   isOpen: boolean;
   onClose: () => void;
@@ -14,9 +19,9 @@ interface NightPhoneProps {
     type: 'withdraw' | 'deposit' | 'transfer',
     amount: number,
     target?: string
-  ) => { success: boolean; error?: string };
-  onPayFine?: (fineId: string, amount?: number) => { success: boolean; error?: string };
-  onValetRequest?: (plate: string) => { success: boolean; error?: string };
+  ) => Promise<MoneyCallbackResult>;
+  onPayFine?: (fineId: string) => Promise<MoneyCallbackResult>;
+  onValetRequest?: (plate: string) => Promise<MoneyCallbackResult>;
   onStartCall?: (phoneNumber: string) => void;
   onEndCall?: () => void;
 }
@@ -233,15 +238,19 @@ export function NightPhone({
       }
 
       // Banking
+      // The phone waits for the server's answer before showing the result.
+      const respondWith = (pending: Promise<MoneyCallbackResult> | undefined) => {
+        if (!pending) return;
+        pending.then((res) => {
+          if (data.id) respond(data.id, { success: res.success, ok: res.success, error: res.error });
+        });
+      };
       if (data.action === 'banking:transfer' || data.type === 'banking:transfer') {
-        const res = onTransaction?.('transfer', data.amount || 0, data.target || '');
-        if (data.id) respond(data.id, { success: res?.success ?? true });
+        respondWith(onTransaction?.('transfer', data.amount || 0, data.target || ''));
       } else if (data.action === 'banking:withdraw' || data.type === 'banking:withdraw') {
-        const res = onTransaction?.('withdraw', data.amount || 0);
-        if (data.id) respond(data.id, { success: res?.success ?? true });
+        respondWith(onTransaction?.('withdraw', data.amount || 0));
       } else if (data.action === 'banking:deposit' || data.type === 'banking:deposit') {
-        const res = onTransaction?.('deposit', data.amount || 0);
-        if (data.id) respond(data.id, { success: res?.success ?? true });
+        respondWith(onTransaction?.('deposit', data.amount || 0));
       }
 
       // Fines & Citations payment (MDT & Invoices Loop)
@@ -258,21 +267,14 @@ export function NightPhone({
         data.type === 'payFine'
       ) {
         const fineId = String(data.fineId || data.invoiceId || data.citationId || data.id || '');
-        const res = onPayFine?.(fineId, Number(data.amount || 0));
-        if (data.id) {
-          respond(data.id, {
-            success: res?.success ?? true,
-            ok: res?.success ?? true,
-            error: res?.error,
-          });
-        }
-        setTimeout(sendOpenData, 120);
+        const pending = onPayFine?.(fineId);
+        respondWith(pending);
+        pending?.then(() => setTimeout(sendOpenData, 120));
       }
 
       // Garage Valet
       if (data.action === 'garage:valet' || data.type === 'garage:valet') {
-        const res = onValetRequest?.(data.plate || '');
-        if (data.id) respond(data.id, { success: res?.success ?? true });
+        respondWith(onValetRequest?.(data.plate || ''));
       }
 
       // Calls

@@ -10,6 +10,7 @@ const { protectedLimiter } = require('../middleware/rateLimiter');
 const logger = require('../logger');
 const { config } = require('../config');
 const { purchaseVehicle } = require('../services/vehiclePurchase');
+const { applyMoneyTransaction } = require('../services/moneyTransactions');
 
 // The job grants police powers (MDT data, ER:LC server commands), so players
 // cannot set it themselves in production; there it is assigned in the database.
@@ -438,6 +439,10 @@ router.put('/api/player/character/:citizenId', protectedLimiter, requireAuth, as
     delete updates._id;
     delete updates.citizenId;
     delete updates.robloxId;
+    // Balances change only through the money transaction route.
+    delete updates.cash;
+    delete updates.bank;
+    delete updates.crypto;
 
     const result = await db.collection('characters').updateOne(
       ownedCitizenFilter(req),
@@ -452,26 +457,32 @@ router.put('/api/player/character/:citizenId', protectedLimiter, requireAuth, as
 });
 
 /**
- * POST /api/player/character/:citizenId/money
+ * POST /api/player/character/:citizenId/money/transaction
+ * Body: { type, amount, target? }. The server checks and moves the money and
+ * answers with the character's balances afterwards.
  */
-router.post('/api/player/character/:citizenId/money', protectedLimiter, requireAuth, async (req, res) => {
+router.post('/api/player/character/:citizenId/money/transaction', protectedLimiter, requireAuth, async (req, res) => {
   const db = getDb();
   if (!db) return res.status(503).json({ error: 'database_unavailable' });
 
-  const { cash, bank } = req.body || {};
+  const citizenId = String(req.params.citizenId).trim();
+  const { type, amount, target } = req.body || {};
 
   try {
-    const setObj = {};
-    if (typeof cash === 'number') setObj.cash = cash;
-    if (typeof bank === 'number') setObj.bank = bank;
-    if (Object.keys(setObj).length === 0) {
-      return res.status(400).json({ error: 'invalid_amount', message: 'cash or bank must be a number.' });
+    const result = await applyMoneyTransaction(db, {
+      citizenId,
+      robloxId: req.robloxUser.id,
+      type,
+      amount,
+      target,
+      allowDevGrant: config.env !== 'production',
+    });
+    if (result.status === 200) {
+      logger.info(`[Characters] #${citizenId} money ${type}`, { amount, target }, req.id);
     }
-
-    const result = await db.collection('characters').updateOne(ownedCitizenFilter(req), { $set: setObj });
-    if (result.matchedCount === 0) return res.status(403).json(CITIZEN_NOT_OWNED);
-    res.json({ success: true, cash, bank });
+    res.status(result.status).json(result.body);
   } catch (err) {
+    logger.error('[Characters] Money transaction failed:', { error: err.message }, req.id);
     res.status(500).json({ error: 'internal_error' });
   }
 });
