@@ -3,7 +3,17 @@
 A high-performance, transparent **Windows Desktop Overlay Application** built for **Roblox Emergency Response: Liberty County (ERLC)**. Powered by **Tauri 2 (Rust)**, **React 19**, **TypeScript**, **LiveKit Client**, **Web Audio API**, and **Tailwind CSS**.
 
 > 💡 **Desktop Application vs. Web:**  
-> This project is a **Native Windows Desktop Application** (`.exe` / `.msix`), **NOT a website**. It runs as an always-on-top, frameless, transparent desktop window on top of Windows and Roblox, featuring precision OS cursor hit-testing and 100% native roleplay subsystems (zero iframes).
+> This project is a **Native Windows Desktop Application** (NSIS `.exe` installer), **NOT a website**. It runs as an always-on-top, frameless, transparent desktop window on top of Windows and Roblox, featuring precision OS cursor hit-testing. Most subsystems are native React; the phone, radio, MDT, dealership and death screen are prebuilt pages loaded in same-origin iframes (see [`public/VENDOR.md`](public/VENDOR.md)).
+
+---
+
+## 🧱 Architecture (Tauri v2)
+
+- **Rust shell (`src-tauri/`)** creates the transparent overlay window, the system tray, the Roblox log watcher (`watcher/`), the low-level keyboard hook (`input/hook.rs`), and the click-through hit-test loop (`overlay/clickthrough.rs`).
+- **Single-origin local shell:** an Axum server inside the app (`src-tauri/src/server/`) listens on `http://127.0.0.1:37373` (fallback `37374`). It serves the React build (embedded in the release `.exe`) and the iframe apps from `public/`, and reverse-proxies `/api/*`, `/health` and `/ready` to the backend. The UI, every iframe and every relative `/api` call therefore share one origin (no CORS, cookies work). In development the window uses Vite's dev server (`http://localhost:5173`) instead.
+- **Backend URL** is resolved from `NIGHTOS_BACKEND_URL`, then `nightos.config.json` next to the executable (see `nightos.config.example.json`), then the built-in default (local backend in debug, cloud host in release).
+- **Backend (`backend-standalone/`)** is a Node/Express API (MongoDB, LiveKit, ER:LC) that the shell proxies to.
+- **Ownership rule:** Rust owns the window, mouse (click-through), focus and global hotkeys; React owns UI state. React tells Rust what it needs through Tauri commands (`set_widget_rects`, `set_game_mode`, `set_keybinds`, `focus_window`, `restore_previous_focus`, …) and reacts to Rust events (`hotkey-toggle`, `radio-ptt-state`, `displays-changed`, …). The command/event contract is in [`docs/REVIVAL-CONTRACT.md`](docs/REVIVAL-CONTRACT.md).
 
 ---
 
@@ -11,18 +21,18 @@ A high-performance, transparent **Windows Desktop Overlay Application** built fo
 
 | Subsystem | Keybind / Trigger | Description | Technology |
 |---|---|---|---|
-| **Voice Engine** | `V` (Proximity), `G` (Radio) | 2D Proximity Spatial Audio, Telephone bandpass, Police Radio VHF crunch & dual-routing | LiveKit + Web Audio API + `uiohook-napi` |
-| **Night Phone** | `M` / `F8` *(Req. Item)* | Native smartphone OS (Dynamic Island, Maze Bank, Valet Garage, Live Calls, SMS, Camera Viewfinder) | React 19 + Framer Motion (100% Native) |
-| **Tactical Radio** | `F9` *(Req. Item)* | Realistic walkie-talkie chassis with LCD channel display, active transmissions & PTT | React 19 + Web Audio DSP + LiveKit |
-| **Police Hub** | `F10` *(Police Only)* | Department roster, on-duty status switcher, real-time SSE officer tracking | React 19 + Tailwind CSS (100% Native) |
-| **Police MDT** | `F11` *(Police Only)* | Tactical Police Terminal: 911 Dispatch, Citizens DB, Vehicles, BOLOs, Warrants, Incidents | React 19 + Glassmorphism UI (100% Native) |
-| **Police Badge** | `B` / `F3` *(Req. Item)* | 3D Interactive Police Shield & Citizen ID Card with realistic 3D mouse rotation | React 19 + 3D CSS Transforms (100% Native) |
-| **Interactive ATM** | `E` / `F6` *(At ATM)* | Realistic ATM machine with card insertion, PIN pad, quick withdrawals, deposits & balance | React 19 + Framer Motion (100% Native) |
-| **Dealership** | `E` *(At Dealer)* | Vehicle showroom, categorized specs, interactive color swatches, instant test-drive & buying | React 19 + Framer Motion (100% Native) |
-| **Inventory System** | `Tab` / `I` / `F7` | 24-slot (3×8) drag-and-drop container with item-permission checks for Phone, Radio, Badge | React 19 UI |
+| **Voice Engine** | `V` (Proximity), `G` (Radio PTT) | 2D Proximity Spatial Audio, Telephone bandpass, Police Radio VHF crunch & dual-routing | LiveKit + Web Audio API + Rust keyboard hook (radio PTT) |
+| **Night Phone** | `P` *(Req. Item)* | Smartphone OS (Dynamic Island, Maze Bank, Valet Garage, Live Calls, SMS, Camera Viewfinder) | Vue 3 app in an iframe (`public/phone`) |
+| **Tactical Radio** | `F9` *(Req. Item)* | Realistic walkie-talkie chassis with LCD channel display, active transmissions & PTT | React app in an iframe (`public/radio`) + LiveKit |
+| **Police Hub** | `F10` *(Police Only)* | Department roster, on-duty status switcher, real-time SSE officer tracking | React 19 + Tailwind CSS (Native) |
+| **Police MDT** | `F11` *(Police Only)* | Tactical Police Terminal: 911 Dispatch, Citizens DB, Vehicles, BOLOs, Warrants, Incidents | Svelte app in an iframe (`public/mdt`) |
+| **Police Badge** | Inventory / HUD *(Req. Item)* | 3D Interactive Police Shield & Citizen ID Card with realistic 3D mouse rotation | React 19 + 3D CSS Transforms (Native) |
+| **Interactive ATM** | `E` *(At ATM)* | Realistic ATM machine with card insertion, PIN pad, quick withdrawals, deposits & balance | React 19 + Framer Motion (Native) |
+| **Dealership** | `E` *(At Dealer)* | Vehicle showroom, categorized specs, interactive color swatches, instant test-drive & buying | jQuery page in an iframe (`public/vehicleshop`); backend route `POST /api/player/character/:citizenId/vehicle/purchase` prices and charges from its own catalogue |
+| **Inventory System** | `Tab` | 24-slot (3×8) drag-and-drop container with item-permission checks for Phone, Radio, Badge | React 19 UI |
 | **Player HUD** | Always (In-Game) | Top-right money counter (Cash & Bank), citizen ID badge, and server indicator | React 19 HUD |
 | **Zone Indicator** | Dynamic | Top-center status indicator displaying `SAFE AREA` and `DANGER AREA` with subtle glow | React 19 Header Overlay |
-| **Death Screen** | On 0 HP / KillLogs | Incapacitation overlay with ECG heartline, audio heartbeat, and respawn countdown | React 19 + Web Audio (100% Native) |
+| **Death Screen** | On 0 HP / KillLogs | Incapacitation overlay with ECG heartline, audio heartbeat, and respawn countdown | Vue 3 app in an iframe (`public/deathscreen`) |
 | **Avatar Identity Lock** | Creation / Settings | Approved avatar baseline, explicit per-asset classification, and warn/block/review verification | Roblox OAuth 2.0 + Avatar API + MongoDB |
 | **ox_lib Engine** | Programmatic | Native alert dialogs, contextual menus, text UI, radial progress, and notifications rail | React 19 ox_lib Engine (100% Native) |
 
@@ -48,23 +58,23 @@ Tailored specifically to Roblox ER:LC's 2D map coordinate system:
 - **20Hz High-Frequency Sync Loop:**
   - Publishes local participant state (`x`, `z`, `voiceRange`, `audioMode`, `radioFrequency`, `isSpeakerphone`) every $50\,\text{ms}$ over an unreliable/lossy WebRTC data channel (`reliable: false`).
 - **Low-Level Global Hotkeys:**
-  - `uiohook-napi` in the Electron main process captures non-blocking OS keys with auto-repeat debouncing.
+  - A Rust `WH_KEYBOARD_LL` hook (`src-tauri/src/input/hook.rs`) observes keys without swallowing them and emits `radio-ptt-state` and `hotkey-toggle` events (see Hotkeys & Shortcuts below).
 
 ---
 
 ## 🚀 Application Lifecycle & In-Game Rules
 
 1. **Silent Background Process:**
-   - Launches silently in the Windows system tray with zero windows.
-   - Monitors `%LOCALAPPDATA%\Roblox\logs` via `RobloxLogWatcher` without memory hooking (100% Roblox Anti-Cheat compliant).
+   - Starts with a Windows system tray icon and a transparent, click-through overlay window.
+   - Monitors `%LOCALAPPDATA%\Roblox\logs` with the Rust log watcher (`src-tauri/src/watcher/`) without memory hooking (100% Roblox Anti-Cheat compliant).
    - Detects entry into ERLC Main (`#2534724415`) and Testing (`#3295831924`).
 2. **Initial Fullscreen Sequence:**
    - **Loading Screen:** App assets preloader and service boot.
    - **Character Selection / Creation:** Supports up to **2 characters** (Main and Secondary).
    - **In-Game Lock:** Once a character is chosen and the player enters the city, character selection is locked for the remainder of the session.
 3. **Precision Click-Through Engine:**
-   - A 40ms interval evaluates OS cursor position against active interactive widget rectangles.
-   - Click-through passes inputs directly to Roblox when over transparent areas (`setIgnoreMouseEvents(true, { forward: true })`), instantly engaging mouse capture when hovering over UI windows.
+   - A Rust hit-test loop (`src-tauri/src/overlay/clickthrough.rs`) compares the OS cursor position with the widget rectangles React registers (`set_widget_rects`).
+   - Over transparent areas the window gets `WS_EX_TRANSPARENT`, so input passes straight to Roblox; over a widget the overlay captures the mouse. Full-screen menus switch the whole window to capture mode (`set_game_mode(false)`).
 4. **Inventory Item Gating:**
    - Tools like **Phone, Tactical Radio, and Police Badge** cannot be toggled unless the corresponding item exists in the player's inventory.
 5. **Standalone Garage Removed:**
@@ -91,9 +101,11 @@ The baseline is written once during first-time creation. Later entries verify th
 
 **Policies:** `warn` shows the differing fields and lets the player continue, `block` prevents entry, and `review` prevents entry and records that staff review is required. Unknown/unavailable fields never trigger `block` or `review`.
 
-> ⚠️ **Enforcement boundary:** an Electron overlay cannot kick or modify a player inside an arbitrary Roblox game. Real in-game enforcement requires server-side code in an authorized Roblox experience that reads the same approved baseline. NightOS only gates its own overlay entry and records verification results.
+> ⚠️ **Enforcement boundary:** a desktop overlay cannot kick or modify a player inside an arbitrary Roblox game. Real in-game enforcement requires server-side code in an authorized Roblox experience that reads the same approved baseline. NightOS only gates its own overlay entry and records verification results.
 
 ### Roblox OAuth & Avatar API setup
+
+> ⚠️ The steps below describe the Electron-era OAuth flow. After the move to Tauri, the backend's `/api/avatar/oauth/status`, `/start` and `/disconnect` routes (`backend-standalone/src/routes/avatar.js`) return fixed placeholder responses, so Roblox OAuth is not functional; manual Roblox User ID entry is the working path.
 
 1. Create an OAuth 2.0 app at <https://create.roblox.com/dashboard/credentials>.
 2. Start NightOS and open **Settings → Avatar Profile**. The status endpoint (`GET /api/avatar/oauth/status`) returns the exact redirect URI to register, for example `http://localhost:3000/api/avatar/oauth/callback`.
@@ -106,7 +118,7 @@ OAuth is used to identify the Roblox account (`openid profile`). The Avatar doma
 - **Docs:** [Avatar API v4](https://create.roblox.com/docs/cloud/reference/domains/avatar), [OAuth 2.0](https://create.roblox.com/docs/cloud/open-cloud/oauth2-overview)
 - **Endpoints used:** `GET https://avatar.roblox.com/v4/avatar/users/{userId}`, `GET https://avatar.roblox.com/v1/users/{userId}/currently-wearing`, `GET https://apis.roblox.com/oauth/v1/userinfo`
 - **Rate limits:** per-endpoint limits are not documented. NightOS honors `429` and `retry-after`, backs off with a bounded retry budget, and reports network failures as **Unable to Verify**.
-- **Token storage:** access/refresh tokens are encrypted with Electron `safeStorage` in the main process. They never reach the renderer, preload bridge, or HTTP responses. If OS encryption is unavailable, tokens stay in memory only.
+- **Token storage:** the Electron `safeStorage` token vault was removed with Electron. The desktop app now authenticates to the backend with an HttpOnly device-token cookie (`nightos_device`) passed through the local shell; OAuth tokens must never be sent to the UI or HTTP responses if OAuth is re-implemented.
 
 ---
 
@@ -114,9 +126,9 @@ OAuth is used to identify the Roblox account (`openid profile`). The Avatar doma
 
 The **NightUi hosting server** (`https://nightui.awtadlabs.com`, Node.js 22, Plan 3: 100 CPU / 600 MB RAM / 3 GB disk) operates as a high-reliability, zero-secret-leakage cloud backend for NightOS:
 
-- **BFF Architecture:** The React overlay talks solely to same-origin `http://127.0.0.1:<port>/api/*`. The Electron main process operates as an authoritative Backend-for-Frontend (BFF) proxy, selectively routing character, voice, tactical radio, and ER:LC requests to NightUi.
-- **Bearer OAuth Authentication:** Requests to remote protected endpoints include the player's Roblox OAuth access token (`Authorization: Bearer <token>`) plus `X-NightOS-Citizen`. NightUi verifies authenticity against `https://apis.roblox.com/oauth/v1/userinfo` and checks citizen ownership in MongoDB. No shared API secrets or credentials are ever shipped in the desktop client bundle.
-- **Graceful Embedded Fallback:** If remote proxying is disabled (`NIGHTUI_REMOTE_ENABLED=false`), unconfigured, or unreachable, the Electron app falls back smoothly to the local embedded server and direct MongoDB Atlas connection. Mutating actions (such as character creation) are never silently duplicated.
+- **BFF Architecture:** The React overlay talks solely to same-origin `http://127.0.0.1:<port>/api/*`. The Rust local shell forwards every `/api/*`, `/health` and `/ready` request to the configured backend, streams SSE without buffering, rewrites `Set-Cookie`/`Location` for the `127.0.0.1` origin, rejects cross-origin requests and adds an `x-hwid` header derived from the Windows MachineGuid.
+- **Authentication:** The backend accepts a device token (`nightos_device` HttpOnly cookie or `Authorization: Bearer nightos_dt_...`) or a Roblox OAuth access token, plus an optional `X-NightOS-Citizen` header whose ownership is checked in MongoDB. No shared API secrets or credentials are ever shipped in the desktop client bundle.
+- **No embedded fallback:** the Electron-era embedded server and direct MongoDB connection are gone; if the backend is unreachable, `/api` calls fail with a proxy error.
 - **Production Hardening:**
   - **Structured Logging & Request IDs:** Correlates every HTTP transaction with `X-Request-Id` and sanitizes sensitive tokens from logs.
   - **Scrypt Tactical Radio Passwords:** Frequency channels feature cryptographically secure `scrypt` hashing with constant-time equality checks and legacy SHA-256 backward compatibility.
@@ -127,70 +139,77 @@ The **NightUi hosting server** (`https://nightui.awtadlabs.com`, Node.js 22, Pla
 
 ## ⌨️ Hotkeys & Shortcuts
 
-### Voice Hotkeys (Low-Level OS Hooks via `uiohook-napi`)
+All keys are rebindable in **Settings → Keybinds** (`src/lib/settingsStore.ts`). Defaults:
 
-| Key | Mode | Description |
-|-----|------|-------------|
-| `V` (Hold) | Push-to-Talk | Proximity voice transmission |
-| `G` (Hold) | Radio PTT | Police Radio transmission on active frequency + radio SFX |
-| `H` (Press) | Toggle Range | Cycles WHISPER ($5\,\text{m}$) $\to$ NORMAL ($15\,\text{m}$) $\to$ SHOUT ($35\,\text{m}$) |
-| `J` (Press) | Speakerphone | Toggles Phone Speakerphone ($4\,\text{m}$ bystander broadcast) |
-
-### Roleplay System Hotkeys
-
-| Hotkey | Context | Action |
+| Default key | Action | Notes |
 |---|---|---|
-| `M` / `F8` | In-Game (Requires Phone in Inventory) | Toggle Night Phone |
-| `F9` | In-Game (Requires Radio in Inventory) | Toggle Tactical Radio (Walkie-Talkie) |
-| `B` / `F3` | In-Game (Requires Badge in Inventory) | Toggle 3D Police Badge & ID Card |
-| `Tab` / `I` / `F7` | In-Game | Toggle 24-Slot Inventory |
-| `E` / `F6` | In-Game (Near ATM) | Open ATM Banking Terminal |
-| `F10` | In-Game | Toggle Police Hub (Roster / Active Duty) |
-| `F11` | In-Game | Toggle Police MDT (Mobile Data Terminal) |
-| `Escape` | In-Game | Close currently active floating frame / modal |
-| `Ctrl+Shift+E` | Windows System-Wide | Toggle overlay visibility |
-| `Ctrl+Shift+F` | Windows System-Wide | Force overlay window to the front |
+| `P` | Toggle Night Phone | Requires a phone in the inventory |
+| `Tab` | Toggle 24-slot inventory | |
+| `F9` | Toggle Tactical Radio | Requires a radio in the inventory |
+| `M` | Toggle City Map | |
+| `X` | Close active window | |
+| `Escape` | System settings / pause menu | Only while the overlay is focused |
+| `F10` | Toggle Police Hub | Police only |
+| `F11` | Toggle Police MDT | Police only |
+| `E` | Interact | Opens the ATM or dealership when standing at one |
+| `V` (hold) | Proximity voice push-to-talk | |
+| `G` (hold) | Radio push-to-talk | |
+| `H` | Cycle voice range | WHISPER ($5\,\text{m}$) $\to$ NORMAL ($15\,\text{m}$) $\to$ SHOUT ($35\,\text{m}$) |
+| `Ctrl+Shift+D` / `Ctrl+Shift+M` | Developer menu / map editor | Only while the overlay is focused |
+
+### Global hotkey rules
+
+While Roblox (not the overlay) has focus, keys reach NightOS only through the Rust keyboard hook. The hook never swallows a key (it always calls `CallNextHookEx`) and fires `hotkey-toggle` once per key press (no auto-repeat), only when a target ER:LC session is active and the foreground window is not the overlay. React sends the bindings with `set_keybinds`:
+
+- Letter keys (A–Z) and `Tab` are not sent, so typing in Roblox chat never toggles panels. The one exception is `E` (`interact`), sent only while the player is near an ATM or the dealership.
+- `Escape` is never global, because Roblox uses it for its own menu.
+- F-keys and other non-letter keys are global.
+- Radio push-to-talk uses the `radioPtt` key when it is not a letter, otherwise `CapsLock`; the hook reports it as `radio-ptt-state`.
+
+The full contract is in [`docs/REVIVAL-CONTRACT.md`](docs/REVIVAL-CONTRACT.md). The tray icon menu offers **Force Overlay** and **Quit**.
 
 ---
 
 ## 🛠️ Development & Building Guide
 
 ### Prerequisites
-- **Node.js** v20+
+- **Node.js** 22
+- **Rust** stable toolchain (`cargo`) plus the Tauri v2 Windows prerequisites (WebView2)
 - **Windows 10 / 11** (64-bit)
 
 > ⚠️ **PowerShell Execution Note:** On many Windows systems, running `.ps1` scripts is disabled by default. Always use `npm.cmd` or wrap commands in `cmd /c "..."`.
 
-### 1. Run Development Server (Launches Electron Window)
+### 1. Run in Development
 ```bash
-cmd /c "npm run dev"
+start-dev.bat
 ```
-Starts the Vite dev server and launches the transparent desktop overlay window.
+Starts the local backend on port `20025` (if it is not already running), adds `cargo` and the GNU toolchain to `PATH`, and runs `npm run tauri:dev`. To run only the app:
+```bash
+cmd /c "npm run tauri:dev"
+```
+This starts Vite (`npm run dev:web`, `http://localhost:5173`) and opens the transparent overlay window.
 
 ### 2. Lint and Quality Check
 ```bash
 cmd /c "npm run lint"
+cd src-tauri && cargo check
 ```
 
-### 3. Production Build & Type Checking
+### 3. Front-End Build & Type Checking
 ```bash
 cmd /c "npm run build"
 ```
-Compiles:
-1. `tsc -b` (TypeScript verification — 0 errors)
-2. `vite build` (React renderer bundle in `dist/`)
-3. `esbuild` (Electron CommonJS preload script in `dist-electron/preload.cjs`)
-4. Main process bundling into `dist-electron/main.js`
+Runs `tsc -b` and `vite build` (React bundle in `dist/`, which the release `.exe` embeds).
 
-### 4. Avatar Identity Lock Self-Tests
+### 4. Tests
 ```bash
 cmd /c "npm run test:avatar"
+cd backend-standalone && npm test
 ```
-Bundles the pure avatar normalization, classification, verification, enforcement, and store-validation tests with esbuild. No test framework is required.
+`test:avatar` bundles the pure avatar normalization, classification, verification, enforcement, and store-validation tests with esbuild (no test framework). The backend tests use mocks and need no database.
 
-### 5. Package Windows Executable (`.exe`)
+### 5. Package Windows Installer
 ```bash
-cmd /c "npm run dist:win"
+cmd /c "npm run tauri:build"
 ```
-Generates a standalone Windows installer in `./release/`:
-- `Night Overwolf Setup 1.0.0.exe` (NSIS Installer)
+Builds the front end and the Rust app and produces an NSIS installer under `src-tauri/target/release/bundle/nsis/`. If `windres` fails because of the space in the project path, build from a junction without spaces (see `docs/PRODUCTION-READINESS.md`).
