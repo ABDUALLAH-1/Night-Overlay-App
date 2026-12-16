@@ -1,0 +1,165 @@
+// ============================================================
+// Night Town API - Collections, indexes and validators
+// One place that says what each collection holds. Run at startup: creating
+// an index that exists is a no-op, and validators only warn, so a document
+// that does not match is logged by MongoDB, never refused.
+// See docs/DATA-PLAN.md.
+// ============================================================
+
+const logger = require('./logger');
+
+const date = { bsonType: 'date' };
+const str = (maxLength) => ({ bsonType: 'string', ...(maxLength ? { maxLength } : {}) });
+const int = (minimum, maximum) => ({ bsonType: ['int', 'long', 'double'], minimum, maximum });
+const officer = {
+  bsonType: 'object',
+  required: ['robloxId', 'citizenId'],
+  properties: { robloxId: str(25), citizenId: str(12), name: str(80) },
+};
+
+const INDEXES = {
+  characters: [
+    [{ citizenId: 1 }, { unique: true }],
+    [{ robloxId: 1, personaType: 1 }],
+    [{ robloxId: 1 }],
+    // Transfers find their recipient by IBAN, so one IBAN must name one
+    // citizen. Duplicate IBANs make this one fail alone; the rest still run.
+    [{ iban: 1 }, { unique: true, sparse: true }],
+  ],
+  inventories: [[{ citizenId: 1 }, { unique: true }], [{ characterCitizenId: 1 }, { sparse: true }]],
+  vehicles: [[{ plate: 1 }, { unique: true }], [{ ownerCitizenId: 1 }]],
+  devices: [[{ imei: 1 }, { sparse: true }], [{ originalOwnerCitizenId: 1 }], [{ phoneNumber: 1 }, { sparse: true }]],
+  bank_accounts: [[{ citizenId: 1 }, { unique: true }]],
+  money_transfers: [[{ status: 1, createdAt: -1 }], [{ from: 1, createdAt: -1 }], [{ to: 1, createdAt: -1 }]],
+  fines: [
+    [{ fineId: 1 }, { unique: true }],
+    [{ citizenId: 1, status: 1, createdAt: -1 }],
+    [{ 'issuedBy.robloxId': 1, createdAt: -1 }],
+  ],
+  radio_channels: [[{ channelId: 1 }, { sparse: true }], [{ frequency: 1 }]],
+  police_shifts: [[{ robloxId: 1, status: 1 }], [{ citizenId: 1 }], [{ clockIn: -1 }]],
+  police_officers: [[{ robloxId: 1, citizenId: 1 }, { unique: true }], [{ duty: 1 }], [{ updatedAt: -1 }]],
+  mdt_incidents: [[{ incidentId: 1 }, { unique: true, sparse: true }], [{ createdAt: -1 }], [{ source: 1 }]],
+  mdt_reports: [
+    [{ reportId: 1 }, { unique: true }],
+    [{ createdAt: -1 }],
+    [{ status: 1, createdAt: -1 }],
+    [{ 'suspects.citizenId': 1 }],
+    [{ 'createdBy.name': 1 }],
+  ],
+  mdt_warrants: [
+    [{ status: 1, createdAt: -1 }],
+    [{ citizenId: 1 }, { sparse: true }],
+    [{ warrantId: 1 }, { unique: true, sparse: true }],
+    [{ citizenId: 1, status: 1 }],
+    // One active warrant per report and citizen, even when two issue at once.
+    [{ reportId: 1, citizenId: 1 }, { unique: true, partialFilterExpression: { status: 'ACTIVE' } }],
+  ],
+  mdt_bolos: [
+    [{ status: 1, createdAt: -1 }],
+    [{ plate: 1 }, { sparse: true }],
+    [{ boloId: 1 }, { unique: true, sparse: true }],
+    [{ status: 1, type: 1, createdAt: -1 }],
+    [{ type: 1, subjectId: 1, status: 1 }],
+  ],
+  mdt_jail_records: [[{ recordId: 1 }, { unique: true }], [{ citizenId: 1, createdAt: -1 }]],
+  phone_data: [[{ deviceId: 1, namespace: 1 }, { unique: true }], [{ citizenId: 1 }]],
+  map_regions: [[{ regionId: 1 }, { unique: true }]],
+  map_interactives: [[{ pointId: 1 }, { unique: true }]],
+  avatar_baselines: [[{ citizenId: 1 }, { unique: true }], [{ robloxId: 1 }]],
+  // The avatar store writes avatar_audits; avatar_audit_logs was indexed by
+  // mistake and is left as it is.
+  avatar_audit_logs: [[{ robloxId: 1, timestamp: -1 }]],
+  avatar_audits: [[{ robloxId: 1, timestamp: -1 }]],
+};
+
+// Only collections NightOS alone writes, and only the fields it relies on.
+const VALIDATORS = {
+  characters: {
+    required: ['citizenId', 'robloxId'],
+    properties: {
+      citizenId: str(12),
+      robloxId: str(25),
+      cash: int(0, 1e12),
+      bank: int(0, 1e12),
+      pin: str(8),
+      createdAt: date,
+    },
+  },
+  fines: {
+    required: ['fineId', 'citizenId', 'amount', 'reason', 'status', 'issuedBy', 'createdAt'],
+    properties: {
+      fineId: str(64),
+      citizenId: str(12),
+      amount: int(1, 1_000_000),
+      reason: str(200),
+      status: { enum: ['unpaid', 'paying', 'paid', 'void'] },
+      issuedBy: officer,
+      createdAt: date,
+      paidAt: date,
+    },
+  },
+  money_transfers: {
+    required: ['from', 'to', 'amount', 'status', 'createdAt'],
+    properties: { amount: int(1, 1e12), status: { enum: ['pending', 'completed', 'refunded', 'declined'] }, createdAt: date },
+  },
+  police_officers: {
+    required: ['robloxId', 'citizenId', 'duty', 'createdAt'],
+    properties: { robloxId: str(25), citizenId: str(12), callsign: str(12), duty: { bsonType: 'bool' }, createdAt: date },
+  },
+  mdt_reports: {
+    required: ['reportId', 'createdBy', 'createdAt'],
+    properties: { reportId: str(40), title: str(150), content: str(20000), createdBy: officer, createdAt: date },
+  },
+  phone_data: {
+    required: ['deviceId', 'namespace', 'updatedAt'],
+    properties: { deviceId: str(80), namespace: str(40), updatedAt: date },
+  },
+};
+
+async function ensureIndexes(db) {
+  let failed = 0;
+  for (const [name, specs] of Object.entries(INDEXES)) {
+    for (const [key, options = {}] of specs) {
+      try {
+        await db.collection(name).createIndex(key, options);
+      } catch (err) {
+        failed++;
+        logger.warn(`[DB] Index ${name} ${JSON.stringify(key)} not created:`, { error: err.message });
+      }
+    }
+  }
+  return failed;
+}
+
+async function ensureValidators(db) {
+  const existing = new Set((await db.listCollections({}, { nameOnly: true }).toArray()).map((c) => c.name));
+  let failed = 0;
+  for (const [name, schema] of Object.entries(VALIDATORS)) {
+    const options = {
+      validator: { $jsonSchema: { bsonType: 'object', ...schema } },
+      validationLevel: 'moderate',
+      validationAction: 'warn',
+    };
+    try {
+      if (existing.has(name)) await db.command({ collMod: name, ...options });
+      else await db.createCollection(name, options);
+    } catch (err) {
+      // The database user may lack collMod; validators are a safety net only.
+      failed++;
+      logger.warn(`[DB] Validator for ${name} not set:`, { error: err.message });
+    }
+  }
+  return failed;
+}
+
+async function ensureSchema(db) {
+  const indexFailures = await ensureIndexes(db);
+  const validatorFailures = await ensureValidators(db).catch((err) => {
+    logger.warn('[DB] Validators skipped:', { error: err.message });
+    return Object.keys(VALIDATORS).length;
+  });
+  logger.info('[DB] Schema checked.', { indexFailures, validatorFailures });
+}
+
+module.exports = { INDEXES, VALIDATORS, ensureSchema, ensureIndexes, ensureValidators };

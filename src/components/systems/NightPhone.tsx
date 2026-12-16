@@ -1,10 +1,8 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { motion } from 'framer-motion';
-import { toast } from 'sonner';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
-import { soundManager } from '@/lib/soundManager';
 import { postToFrame, useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
-import type { CharacterData, OwnedVehicle } from '@/types';
+import type { CharacterData, CharacterFine, OwnedVehicle } from '@/types';
 import { isPanelKeybind } from '@/lib/settingsStore';
 
 interface MoneyCallbackResult {
@@ -26,6 +24,33 @@ interface NightPhoneProps {
   onStartCall?: (phoneNumber: string) => void;
   onEndCall?: () => void;
 }
+
+type PhoneCallbacks = Pick<
+  NightPhoneProps,
+  'onClose' | 'onTransaction' | 'onPayFine' | 'onValetRequest' | 'onStartCall' | 'onEndCall'
+>;
+
+// ------------------------------------------------------------
+// Phone bundle protocol: it posts { type: 'NUI_CALL', endpoint, data, id }
+// and waits for { type: 'NUI_RESPONSE', id, response }. After 500 ms it gives
+// up and uses its own fallback, so replies come from cached state where they can.
+// ------------------------------------------------------------
+
+type NuiResult = { success: boolean; data?: unknown; error?: string };
+type NuiData = Record<string, any>;
+
+const ok = (data: unknown = null): NuiResult => ({ success: true, data });
+const fail = (error: string): NuiResult => ({ success: false, error });
+
+/** Past this a reply may have missed the bundle's 500 ms window. */
+const LATE_REPLY_MS = 400;
+const BOOTSTRAP_WAIT_MS = 350;
+const BILLING_PAGE_SIZE = 20;
+const VALET_FEE = 250;
+
+// A phone with no saved settings skips the setup wizard; the phone fills
+// every other setting with its own defaults.
+const DEFAULT_PHONE_SETTINGS = { version: 1, settings: { setupCompleted: true, setupStep: 9, wallpaper: 'midnight' } };
 
 const DEFAULT_PHONE_APPS = {
   claimedApps: [
@@ -60,19 +85,174 @@ const DEFAULT_PHONE_APPS = {
   uninstalledApps: [],
 };
 
-const DEFAULT_CONTACTS = [
-  { id: '1', name: 'Emergency 911', number: '911', favorite: true },
-  { id: '2', name: 'Police Dispatch', number: '555-NTPD', favorite: true },
-  { id: '3', name: 'EMS Medical Services', number: '555-MEDIC', favorite: false },
-  { id: '4', name: "Benny's Customs Repair", number: '555-MOTO', favorite: false },
-  { id: '5', name: 'Downtown Cab Co.', number: '555-TAXI', favorite: false },
-];
+// ------------------------------------------------------------
+// Backend: /api/phone/:citizenId/* (the desktop proxy adds the token)
+// ------------------------------------------------------------
+
+interface ApiResult {
+  ok: boolean;
+  status: number;
+  body: Record<string, any>;
+}
+
+async function phoneApi(citizenId: string, path: string, method = 'GET', payload?: unknown): Promise<ApiResult> {
+  try {
+    const res = await fetch(`/api/phone/${encodeURIComponent(citizenId)}/${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
+      body: payload === undefined ? undefined : JSON.stringify(payload),
+    });
+    const body = await res.json().catch(() => ({}));
+    return { ok: res.ok && body.success !== false, status: res.status, body };
+  } catch {
+    return { ok: false, status: 0, body: { error: 'request_failed' } };
+  }
+}
+
+const apiError = (r: ApiResult) => fail(typeof r.body.error === 'string' ? r.body.error : 'request_failed');
+
+interface StoredContact {
+  id: string;
+  name: string;
+  number: string;
+  favorite: boolean;
+  organization?: string;
+  email?: string;
+  notes?: string;
+}
+
+interface PhoneSecurity {
+  enabled: boolean;
+  length: number | null;
+  lockedUntil: number;
+}
+
+interface PhoneState {
+  imei: string | null;
+  phoneNumber: string | null;
+  namespaces: Record<string, { payload: unknown; revision: number }>;
+  contacts: StoredContact[];
+  notes: unknown[];
+  security: PhoneSecurity;
+}
+
+const DEFAULT_SECURITY: PhoneSecurity = { enabled: false, length: null, lockedUntil: 0 };
+
+function toPhoneState(body: Record<string, any>): PhoneState {
+  return {
+    imei: typeof body.imei === 'string' ? body.imei : null,
+    phoneNumber: typeof body.phoneNumber === 'string' ? body.phoneNumber : null,
+    namespaces: body.namespaces && typeof body.namespaces === 'object' ? body.namespaces : {},
+    contacts: Array.isArray(body.contacts) ? body.contacts : [],
+    notes: Array.isArray(body.notes) ? body.notes : [],
+    security: body.security && typeof body.security === 'object' ? body.security : DEFAULT_SECURITY,
+  };
+}
+
+/** The saved state of one character's phone and the revisions the phone holds. */
+class PhoneSession {
+  readonly citizenId: string;
+  state: PhoneState | null = null;
+  revisions: Record<string, number> = {};
+  booted = false;
+  private loading: Promise<PhoneState | null> | null = null;
+  private chains = new Map<string, Promise<unknown>>();
+
+  constructor(citizenId: string) {
+    this.citizenId = citizenId;
+  }
+
+  load(): Promise<PhoneState | null> {
+    const loading = phoneApi(this.citizenId, 'state').then((r) => {
+      if (r.ok) this.state = toPhoneState(r.body);
+      if (this.loading === loading) this.loading = null;
+      return this.state;
+    });
+    this.loading = loading;
+    return loading;
+  }
+
+  /** The state, loading it if needed; with `waitMs`, null when it takes longer. */
+  ready(waitMs?: number): Promise<PhoneState | null> {
+    if (this.state && !this.loading) return Promise.resolve(this.state);
+    const pending = this.loading ?? this.load();
+    if (waitMs === undefined) return pending;
+    return Promise.race([pending, new Promise<null>((resolve) => setTimeout(() => resolve(null), waitMs))]);
+  }
+
+  /** Records that the phone now runs on `state`. */
+  adopt(state: PhoneState | null) {
+    this.booted = true;
+    this.revisions = Object.fromEntries(Object.entries(state?.namespaces ?? {}).map(([ns, v]) => [ns, v.revision]));
+  }
+
+  /** Runs tasks with the same key one after another (saves of one namespace). */
+  serialize<T>(key: string, task: () => Promise<T>): Promise<T> {
+    const next = (this.chains.get(key) ?? Promise.resolve()).catch(() => undefined).then(task);
+    this.chains.set(key, next);
+    return next;
+  }
+}
+
+// ------------------------------------------------------------
+// Data the bundle reads, built from the character and the saved state
+// ------------------------------------------------------------
+
+function deviceIdentity(char: CharacterData, state: PhoneState | null) {
+  const meta = char.inventory?.find((item) => item?.name === 'phone')?.metadata ?? {};
+  const imei = state?.imei ?? (typeof meta.imei === 'string' ? meta.imei : `nightos-${char.citizenId}`);
+  const number = state?.phoneNumber ?? meta.phoneNumber ?? char.phone ?? '';
+  const label = typeof meta.label === 'string' ? meta.label : `${char.name}'s Phone`;
+  return { imei, digits: String(number).replace(/\D/g, ''), label };
+}
+
+function buildBootstrap(char: CharacterData, state: PhoneState | null) {
+  const { imei, digits, label } = deviceIdentity(char, state);
+  const [first = '', ...rest] = char.name.split(' ');
+  return {
+    token: `nightos-${char.citizenId}-${imei}`,
+    lang: 'en',
+    phoneNumberFormat: digits
+      ? { length: digits.length, groups: digits.length > 3 ? [3, digits.length - 3] : [digits.length] }
+      : undefined,
+    player: { firstName: char.firstName ?? first, lastName: char.lastName ?? rest.join(' ') },
+    device: {
+      imei,
+      name: label,
+      sim: { id: `sim-${imei}`, number: digits, removable: false, registered: true, type: 'registered' },
+      data: {
+        apps: { payload: DEFAULT_PHONE_APPS, revision: 0 },
+        settings: { payload: DEFAULT_PHONE_SETTINGS, revision: 0 },
+        ...state?.namespaces,
+      },
+    },
+    account: null,
+    notes: state?.notes ?? [],
+    memos: [],
+    security: state?.security ?? DEFAULT_SECURITY,
+  };
+}
+
+function toPhoneContact(c: StoredContact) {
+  return {
+    id: c.id,
+    name: c.name,
+    phone_number: c.number.replace(/\D/g, ''),
+    favorite: c.favorite,
+    organization: c.organization ?? '',
+    email: c.email ?? '',
+    notes: c.notes ?? '',
+    avatar_media_id: null,
+    avatar_url: null,
+    readonly: false,
+  };
+}
 
 function getGarageOverview(vehicles: OwnedVehicle[]) {
   return {
     valet: {
       enabled: true,
-      price: 250,
+      price: VALET_FEE,
       account: 'bank',
       vehicleTypes: {
         car: true,
@@ -104,51 +284,284 @@ function getGarageOverview(vehicles: OwnedVehicle[]) {
   };
 }
 
+/** Balances and the fines paid from the bank; no other history exists yet. */
 function getBankingOverview(char: CharacterData) {
-  const jobDesc =
-    typeof char.job === 'object' && char.job
-      ? `${char.job.label} - ${char.job.gradeName}`
-      : typeof char.job === 'string'
-        ? char.job
-        : 'Civilian';
-
-  const fines = char.fines || [];
-
   return {
     playerName: char.name,
     playerId: char.citizenId,
     bank: char.bank,
     cash: char.cash,
     currency: '$',
-    fines: fines.map((f) => ({
-      id: f.id,
-      label: f.reason,
-      title: f.reason,
-      amount: f.amount,
-      author: f.officerName,
-      createdAt: f.issuedAt,
-      status: f.paid ? 'paid' : 'unpaid',
-    })),
-    invoices: fines.map((f) => ({
-      id: f.id,
-      label: `Citation: ${f.reason}`,
-      amount: f.amount,
-      sender: f.officerName || 'Police Dept (LCPD)',
-      paid: f.paid,
-      date: f.issuedAt,
-    })),
-    transactions: [
-      {
-        id: 'tx_salary',
-        kind: 'deposit',
-        amount: 1500,
-        createdAt: new Date().toISOString(),
-        title: 'Salary Deposit',
-        description: jobDesc,
-      },
-    ],
+    transactions: (char.fines || [])
+      .filter((f) => f.paid)
+      .map((f) => ({
+        id: `fine-${f.id}`,
+        kind: 'withdrawal',
+        amount: f.amount,
+        createdAt: f.paidAt ?? f.issuedAt,
+        label: `Fine: ${f.reason}`,
+      })),
   };
 }
+
+function toInvoice(f: CharacterFine) {
+  const department = f.department || 'Police Department';
+  return {
+    id: f.id,
+    invoiceNumber: f.id,
+    paymentReference: f.id,
+    title: f.reason,
+    reason: f.reason,
+    description: '',
+    amount: f.amount,
+    currency: '$',
+    issuer: department,
+    issuerLabel: f.officerName ? `${f.officerName} · ${department}` : department,
+    issuedAt: f.issuedAt,
+    dueAt: null,
+    isOverdue: false,
+    isUnread: false,
+    status: f.paid ? 'paid' : 'open',
+    paidAt: f.paidAt ?? null,
+    canPay: !f.paid,
+    canDispute: false,
+  };
+}
+
+function getBillingOverview(fines: CharacterFine[]) {
+  const open = fines.filter((f) => !f.paid);
+  return {
+    currency: '$',
+    unreadCount: 0,
+    openCount: open.length,
+    openTotal: open.reduce((sum, f) => sum + f.amount, 0),
+    overdueCount: 0,
+    urgentInvoices: open.slice(0, 3).map(toInvoice),
+    supportsSent: false,
+  };
+}
+
+function listInvoices(fines: CharacterFine[], data: NuiData) {
+  if (data.direction === 'sent') return { invoices: [], hasMore: false, nextOffset: 0 };
+  const search = typeof data.search === 'string' ? data.search.trim().toLowerCase() : '';
+  const matching = fines
+    .filter((f) => (data.filter === 'paid' ? f.paid : data.filter === 'open' ? !f.paid : data.filter !== 'overdue'))
+    .filter((f) => !search || f.reason.toLowerCase().includes(search) || f.id.toLowerCase().includes(search));
+  const offset = Number.isInteger(data.offset) && data.offset > 0 ? data.offset : 0;
+  const page = matching.slice(offset, offset + BILLING_PAGE_SIZE);
+  return {
+    invoices: page.map(toInvoice),
+    hasMore: offset + page.length < matching.length,
+    nextOffset: offset + page.length,
+  };
+}
+
+// ------------------------------------------------------------
+// NUI_CALL router
+// ------------------------------------------------------------
+
+interface PhoneHost {
+  character: () => CharacterData;
+  callbacks: () => PhoneCallbacks;
+  session: () => PhoneSession | null;
+  /** Reloads the saved state and re-hydrates the phone with it. */
+  resync: () => void;
+  push: (type: string, data?: unknown) => void;
+  setPendingValet: (order: Record<string, unknown> | null) => void;
+}
+
+type Handler = (data: NuiData, host: PhoneHost) => Promise<NuiResult> | NuiResult;
+
+async function withState(host: PhoneHost, run: (session: PhoneSession, state: PhoneState) => Promise<NuiResult>) {
+  const session = host.session();
+  const state = await session?.ready();
+  if (!session || !state) return fail('unavailable');
+  return run(session, state);
+}
+
+const contactsReply = (state: PhoneState) => ok(state.contacts.map(toPhoneContact));
+
+async function writeContact(host: PhoneHost, path: string, method: string, payload?: unknown) {
+  return withState(host, async (session, state) => {
+    const r = await phoneApi(session.citizenId, path, method, payload);
+    if (!r.ok) return apiError(r);
+    state.contacts = Array.isArray(r.body.contacts) ? r.body.contacts : state.contacts;
+    return contactsReply(state);
+  });
+}
+
+async function writeNote(host: PhoneHost, path: string, method: string, payload?: unknown) {
+  return withState(host, async (session, state) => {
+    const r = await phoneApi(session.citizenId, path, method, payload);
+    if (!r.ok) return apiError(r);
+    state.notes = Array.isArray(r.body.notes) ? r.body.notes : state.notes;
+    return ok(state.notes);
+  });
+}
+
+async function securityCall(host: PhoneHost, path: string, payload: unknown) {
+  return withState(host, async (session, state) => {
+    const r = await phoneApi(session.citizenId, path, 'POST', payload);
+    if (r.status === 423) return { success: false, error: 'passcode_locked', data: { retryAfter: r.body.retryAfter } };
+    if (r.status === 429) return fail('rate_limited');
+    if (!r.ok) return apiError(r);
+    if (r.body.valid === false) return fail('incorrect_passcode');
+    if (r.body.security) state.security = r.body.security;
+    return ok({ security: state.security });
+  });
+}
+
+async function moneyReply(pending: Promise<MoneyCallbackResult> | undefined, onSuccess: () => unknown) {
+  if (!pending) return fail('not_supported');
+  const res = await pending.catch(() => ({ success: false, error: 'request_failed' }));
+  return res.success ? ok(onSuccess()) : fail(res.error || 'request_failed');
+}
+
+const NUI_HANDLERS: Record<string, Handler> = {
+  close: (_data, host) => {
+    host.callbacks().onClose();
+    return ok();
+  },
+
+  'development:bootstrap': async (_data, host) => {
+    const session = host.session();
+    const state = (await session?.ready(BOOTSTRAP_WAIT_MS)) ?? null;
+    session?.adopt(state);
+    // A slow load re-hydrates the phone once the saved state arrives.
+    if (session && !state) session.ready().then((loaded) => loaded && host.resync());
+    return ok(buildBootstrap(host.character(), state));
+  },
+
+  'device:save': (data, host) =>
+    withState(host, async (session, state) => {
+      const namespace = typeof data.namespace === 'string' ? data.namespace : '';
+      if (data.imei !== deviceIdentity(host.character(), state).imei) return fail('device_mismatch');
+      return session.serialize(`ns:${namespace}`, async () => {
+        // The host tracks the revision: a reply that missed the bundle's
+        // timeout leaves the bundle one revision behind its own last save.
+        const revision = session.revisions[namespace] ?? 0;
+        const r = await phoneApi(session.citizenId, `state/${encodeURIComponent(namespace)}`, 'PUT', {
+          payload: data.payload,
+          revision,
+        });
+        if (r.ok && Number.isInteger(r.body.revision)) {
+          session.revisions[namespace] = r.body.revision;
+          state.namespaces[namespace] = { payload: data.payload, revision: r.body.revision };
+          return ok({ revision: r.body.revision });
+        }
+        if (r.status === 409) host.resync();
+        return apiError(r);
+      });
+    }),
+
+  'contacts:list': (_data, host) => withState(host, async (_session, state) => contactsReply(state)),
+  'contacts:save': (data, host) =>
+    writeContact(host, 'contacts', 'PUT', {
+      id: data.id || undefined,
+      name: data.name,
+      number: data.phoneNumber,
+      organization: data.organization,
+      email: data.email,
+      notes: data.notes,
+    }),
+  'contacts:favorite': (data, host) => writeContact(host, 'contacts', 'PUT', { id: data.id, favorite: data.favorite }),
+  'contacts:delete': (data, host) => writeContact(host, `contacts/${encodeURIComponent(String(data.id ?? ''))}`, 'DELETE'),
+
+  'notes:create': (data, host) =>
+    writeNote(host, 'notes', 'PUT', { id: data.id, title: data.title, body: data.body, pinned: data.pinned }),
+  'notes:update': (data, host) =>
+    writeNote(host, 'notes', 'PUT', { id: data.id, title: data.title, body: data.body, pinned: data.pinned }),
+  'notes:delete': (data, host) => writeNote(host, `notes/${encodeURIComponent(String(data.id ?? ''))}`, 'DELETE'),
+
+  'security:unlock': (data, host) => securityCall(host, 'passcode/verify', { passcode: data.passcode }),
+  'security:set-passcode': (data, host) => securityCall(host, 'passcode', { passcode: data.passcode }),
+  'security:change-passcode': (data, host) =>
+    securityCall(host, 'passcode/change', { currentPasscode: data.currentPasscode, newPasscode: data.newPasscode }),
+  'security:disable-passcode': (data, host) => securityCall(host, 'passcode/disable', { passcode: data.passcode }),
+
+  'banking:overview': (_data, host) => ok(getBankingOverview(host.character())),
+  'banking:transfer': async (data, host) => {
+    const amount = Number(data.amount);
+    const number = typeof data.phoneNumber === 'string' ? data.phoneNumber : '';
+    if (!Number.isInteger(amount) || amount <= 0 || !number) return fail('invalid_request');
+    const { onTransaction } = host.callbacks();
+    const session = host.session();
+    if (!onTransaction || !session) return fail('not_supported');
+    const recipient = await phoneApi(session.citizenId, `directory/${encodeURIComponent(number)}`);
+    if (!recipient.ok) return fail(recipient.status === 404 ? 'recipient_not_found' : 'request_failed');
+    return moneyReply(onTransaction('transfer', amount, String(recipient.body.citizenId)), () =>
+      getBankingOverview(host.character())
+    );
+  },
+
+  'billing:overview': (data, host) =>
+    ok(data.direction === 'sent' ? getBillingOverview([]) : getBillingOverview(host.character().fines || [])),
+  'billing:list': (data, host) => ok(listInvoices(host.character().fines || [], data)),
+  'billing:detail': (data, host) => {
+    const fine = (host.character().fines || []).find((f) => f.id === data.id);
+    return fine ? ok(toInvoice(fine)) : fail('invoice_not_found');
+  },
+  'billing:pay': (data, host) => {
+    const fine = (host.character().fines || []).find((f) => f.id === data.id);
+    if (!fine) return fail('invoice_not_found');
+    if (fine.paid) return fail('already_paid');
+    return moneyReply(host.callbacks().onPayFine?.(fine.id), () =>
+      toInvoice({ ...fine, paid: true, paidAt: new Date().toISOString() })
+    );
+  },
+
+  'garage:vehicles': (_data, host) => ok(getGarageOverview(host.character().vehicles || [])),
+  // Valet delivery is instant, so no order is ever in progress.
+  'garage:valet-state': () => ok(null),
+  'garage:valet-request': (data, host) => {
+    const plate = typeof data.plate === 'string' ? data.plate : '';
+    const vehicle = (host.character().vehicles || []).find((v) => v.plate === plate);
+    if (!vehicle) return fail('vehicle_not_found');
+    const order = {
+      status: 'delivered',
+      plate,
+      vehicleName: vehicle.label,
+      etaSeconds: 0,
+      distance: 0,
+      canCancel: false,
+    };
+    // Set before the request: the vehicle list changes before it resolves.
+    host.setPendingValet(order);
+    return moneyReply(host.callbacks().onValetRequest?.(plate), () => order).then((result) => {
+      if (!result.success) host.setPendingValet(null);
+      return result;
+    });
+  },
+
+  'calls:dial': (data, host) => {
+    const number = typeof data.phoneNumber === 'string' ? data.phoneNumber.replace(/\D/g, '') : '';
+    const { onStartCall } = host.callbacks();
+    if (!number) return fail('invalid_number');
+    if (!onStartCall) return fail('not_supported');
+    onStartCall(number);
+    return ok({ id: `call-${Date.now()}`, state: 'ringing', direction: 'outgoing', otherNumber: number, startedAt: Date.now() });
+  },
+  'calls:hangup': (_data, host) => {
+    const { onEndCall } = host.callbacks();
+    if (!onEndCall) return fail('not_supported');
+    onEndCall();
+    return ok();
+  },
+};
+
+/** What to push when a reply may have arrived after the bundle gave up. */
+const LATE_REPLY_RESYNC: Record<string, (host: PhoneHost) => void> = {
+  'development:bootstrap': (host) => host.resync(),
+  'contacts:save': (host) => host.push('contacts:changed'),
+  'contacts:favorite': (host) => host.push('contacts:changed'),
+  'contacts:delete': (host) => host.push('contacts:changed'),
+  'notes:create': (host) => host.resync(),
+  'notes:update': (host) => host.resync(),
+  'notes:delete': (host) => host.resync(),
+  'security:set-passcode': (host) => host.resync(),
+  'security:change-passcode': (host) => host.resync(),
+  'security:disable-passcode': (host) => host.resync(),
+};
 
 const isPhoneCloseKey = (e: KeyboardEvent) =>
   e.key === 'Escape' || e.key.toLowerCase() === 'x' || isPanelKeybind(e);
@@ -158,7 +571,8 @@ const isPhoneFrameCloseKey = (e: KeyboardEvent) => isPhoneCloseKey(e) || isPanel
 
 /**
  * NightPhone — Official Sky Phone OS Embed for Night Town RP.
- * Directly runs the compiled Vue 3 + Pinia Smartphone OS from public/phone/index.html.
+ * Runs the compiled Vue 3 + Pinia phone OS from public/phone/index.html and
+ * answers its NUI calls from the character and the /api/phone backend.
  */
 export function NightPhone({
   isOpen,
@@ -172,6 +586,13 @@ export function NightPhone({
 }: NightPhoneProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const sessionRef = useRef<PhoneSession | null>(null);
+  const pendingValetRef = useRef<Record<string, unknown> | null>(null);
+  const latest = useRef({ character, callbacks: { onClose, onTransaction, onPayFine, onValetRequest, onStartCall, onEndCall } });
+
+  useEffect(() => {
+    latest.current = { character, callbacks: { onClose, onTransaction, onPayFine, onValetRequest, onStartCall, onEndCall } };
+  });
 
   useRegisterWidgetRect('phone', isOpen, containerRef);
 
@@ -180,25 +601,60 @@ export function NightPhone({
   const [hasOpened, setHasOpened] = useState(isOpen);
   if (isOpen && !hasOpened) setHasOpened(true);
 
-  const sendOpenData = useCallback(() => {
-    postToFrame(iframeRef.current, {
-      type: 'OPEN_PHONE',
-      action: 'open',
-      character,
-      contacts: DEFAULT_CONTACTS,
-      apps: DEFAULT_PHONE_APPS,
-      banking: getBankingOverview(character),
-      garage: getGarageOverview(character.vehicles || []),
-    });
-  }, [character]);
+  const push = useCallback((type: string, data?: unknown) => {
+    postToFrame(iframeRef.current, data === undefined ? { type } : { type, data });
+  }, []);
 
+  const resyncSession = useCallback(
+    (session: PhoneSession) => {
+      session.load().then((state) => {
+        if (sessionRef.current !== session) return;
+        session.adopt(state);
+        push('device:updated', buildBootstrap(latest.current.character, state));
+      });
+    },
+    [push]
+  );
+
+  const [host] = useState<PhoneHost>(() => ({
+    character: () => latest.current.character,
+    callbacks: () => latest.current.callbacks,
+    session: () => sessionRef.current,
+    resync: () => {
+      if (sessionRef.current) resyncSession(sessionRef.current);
+    },
+    push,
+    setPendingValet: (order) => {
+      pendingValetRef.current = order;
+    },
+  }));
+
+  // Saved phone state is loaded with the first open (before the bundle boots)
+  // and again for another character, which then re-hydrates a booted phone.
   useEffect(() => {
-    if (isOpen) {
-      sendOpenData();
-      const timer = setTimeout(sendOpenData, 250);
-      return () => clearTimeout(timer);
-    }
-  }, [isOpen, sendOpenData]);
+    if (!hasOpened) return;
+    const previous = sessionRef.current;
+    if (previous?.citizenId === character.citizenId) return;
+    const session = new PhoneSession(character.citizenId);
+    sessionRef.current = session;
+    if (previous?.booted) resyncSession(session);
+    else session.load();
+  }, [hasOpened, character.citizenId, resyncSession]);
+
+  // Balances and fines changed on the server: the banking and billing apps reload.
+  useEffect(() => {
+    if (!sessionRef.current?.booted) return;
+    push('banking:changed', {});
+    push('billing:changed');
+  }, [character.cash, character.bank, character.fines, push]);
+
+  // A delivered valet order makes the garage app reload its vehicles.
+  useEffect(() => {
+    const order = pendingValetRef.current;
+    if (!order) return;
+    pendingValetRef.current = null;
+    push('garage:valet-status', order);
+  }, [character.vehicles, push]);
 
   // Close via Escape, X or the close key (the phone key is the overlay's toggle)
   useEffect(() => {
@@ -224,117 +680,26 @@ export function NightPhone({
 
   const attachFrameCloseKeys = useFrameCloseKeys(isPhoneFrameCloseKey, onClose);
 
-  // Handle postMessage events from the Sky Phone Vue app
   const handleMessage = useCallback(
-    (data: FrameMessage) => {
-      const respond = (id: unknown, response: Record<string, unknown>) =>
-        postToFrame(iframeRef.current, { type: 'NUI_RESPONSE', id, response });
+    (message: FrameMessage) => {
+      if (message.type !== 'NUI_CALL' || typeof message.endpoint !== 'string' || message.id === undefined) return;
+      const { endpoint, id } = message;
+      const data: NuiData = message.data && typeof message.data === 'object' ? message.data : {};
+      const handler = Object.hasOwn(NUI_HANDLERS, endpoint) ? NUI_HANDLERS[endpoint] : null;
+      const started = performance.now();
 
-      // Close actions
-      if (
-        data.action === 'close' ||
-        data.action === 'phone:close' ||
-        data.type === 'close' ||
-        data.type === 'phone:close'
-      ) {
-        onClose();
-        return;
-      }
-
-      // Banking
-      // The phone waits for the server's answer before showing the result.
-      // Every request id gets an answer, or the phone app waits forever.
-      const respondWith = (pending: Promise<MoneyCallbackResult> | undefined) => {
-        (pending ?? Promise.resolve({ success: false, error: 'unavailable' }))
-          .catch(() => ({ success: false, error: 'request_failed' }))
-          .then((res: MoneyCallbackResult) => {
-            if (data.id) respond(data.id, { success: res.success, ok: res.success, error: res.error });
-          });
-      };
-      if (data.action === 'banking:transfer' || data.type === 'banking:transfer') {
-        respondWith(onTransaction?.('transfer', data.amount || 0, data.target || ''));
-      } else if (data.action === 'banking:withdraw' || data.type === 'banking:withdraw') {
-        respondWith(onTransaction?.('withdraw', data.amount || 0));
-      } else if (data.action === 'banking:deposit' || data.type === 'banking:deposit') {
-        respondWith(onTransaction?.('deposit', data.amount || 0));
-      }
-
-      // Fines & Citations payment (MDT & Invoices Loop)
-      if (
-        data.action === 'billing:pay' ||
-        data.action === 'fine:pay' ||
-        data.action === 'invoices:pay' ||
-        data.action === 'payInvoice' ||
-        data.action === 'payFine' ||
-        data.type === 'billing:pay' ||
-        data.type === 'fine:pay' ||
-        data.type === 'invoices:pay' ||
-        data.type === 'payInvoice' ||
-        data.type === 'payFine'
-      ) {
-        const fineId = String(data.fineId || data.invoiceId || data.citationId || data.id || '');
-        const pending = onPayFine?.(fineId);
-        respondWith(pending);
-        pending?.finally(() => setTimeout(sendOpenData, 120)).catch(() => {});
-      }
-
-      // Garage Valet
-      if (data.action === 'garage:valet' || data.type === 'garage:valet') {
-        respondWith(onValetRequest?.(data.plate || ''));
-      }
-
-      // Calls
-      if (data.action === 'call:start' || data.type === 'call:start') {
-        onStartCall?.(data.number || data.phoneNumber || '');
-      } else if (data.action === 'call:end' || data.type === 'call:end') {
-        onEndCall?.();
-      }
-
-      // Camera / Photo capture via native Rust GDI screen capture
-      if (
-        data.action === 'takePhoto' ||
-        data.action === 'camera:takePhoto' ||
-        data.action === 'camera:takePicture' ||
-        data.type === 'takePhoto' ||
-        data.type === 'camera:takePhoto' ||
-        data.type === 'camera:takePicture'
-      ) {
-        soundManager.click();
-        window.nightosAPI
-          ?.takeCameraPhoto?.()
-          .then((photoUrl) => {
-            respond(data.id, { success: true, ok: true, url: photoUrl, photo: photoUrl, data: { url: photoUrl } });
-            postToFrame(iframeRef.current, {
-              type: 'CAMERA_PHOTO_TAKEN',
-              url: photoUrl,
-              photo: photoUrl,
-            });
-            toast.success('Photo saved to NightOS Phone Gallery');
-          })
-          .catch((err) => {
-            console.warn('[NightPhone] Camera capture error:', err);
-            toast.error('Failed to capture in-game photo');
-          });
-      }
-
-      // GPS waypoint setting
-      if (data.action === 'gps:setWaypoint' || data.type === 'gps:setWaypoint') {
-        toast.info(data.label ? `GPS destination set: ${data.label}` : 'GPS waypoint marked on NightOS Map');
-        if (data.id) respond(data.id, { success: true });
-      }
-
-      // Universal NUI_CALL responder
-      if (data.type === 'NUI_CALL' && data.id) {
-        respond(data.id, { success: true, ok: true, data: { saved: true } });
-      }
-
-      // The phone OS hides its own UI after a successful `close` call, so the
-      // widget must close too or an empty phone frame stays on screen.
-      if (data.type === 'NUI_CALL' && data.endpoint === 'close') {
-        onClose();
-      }
+      Promise.resolve()
+        .then(() => (handler ? handler(data, host) : fail('not_supported')))
+        .catch((err: unknown) => {
+          console.warn(`[NightPhone] ${endpoint} failed:`, err);
+          return fail('request_failed');
+        })
+        .then((response) => {
+          postToFrame(iframeRef.current, { type: 'NUI_RESPONSE', id, response });
+          if (response.success && performance.now() - started > LATE_REPLY_MS) LATE_REPLY_RESYNC[endpoint]?.(host);
+        });
     },
-    [onClose, onTransaction, onValetRequest, onStartCall, onEndCall, onPayFine, sendOpenData]
+    [host]
   );
 
   useFrameMessages(iframeRef, isOpen, handleMessage);
@@ -372,11 +737,7 @@ export function NightPhone({
           backgroundColor: 'transparent',
           overflow: 'hidden',
         }}
-        onLoad={(e) => {
-          attachFrameCloseKeys(e);
-          sendOpenData();
-          setTimeout(sendOpenData, 200);
-        }}
+        onLoad={attachFrameCloseKeys}
       />
     </motion.div>
   );

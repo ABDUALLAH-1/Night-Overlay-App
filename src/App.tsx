@@ -92,7 +92,7 @@ export default function App() {
     transferMoney,
     payFine,
     payValetFee,
-    issueFine,
+    refreshFines,
     purchaseVehicle,
     setVehicleState,
     hasItem,
@@ -418,6 +418,12 @@ export default function App() {
   const [vehicleShopOpen, setVehicleShopOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [mapEditorOpen, setMapEditorOpen] = useState(false);
+
+  // Officers fine players from other computers; opening the phone or the ATM
+  // picks up fines issued since the characters were loaded.
+  useEffect(() => {
+    if ((phoneOpen || atmOpen) && character.citizenId) void refreshFines(character.citizenId);
+  }, [phoneOpen, atmOpen, character.citizenId, refreshFines]);
   // Stays mounted after the first open so an unsaved drawing survives closing it.
   const [mapEditorLoaded, setMapEditorLoaded] = useState(false);
   if (mapEditorOpen && !mapEditorLoaded) setMapEditorLoaded(true);
@@ -975,20 +981,22 @@ export default function App() {
         <NightMDT
           isOpen={mdtOpen}
           onClose={() => setMdtOpen(false)}
-          onIssueFine={(data) => {
-            const res = issueFine(data);
-            if (res.success && res.fine) {
-              soundManager.dispatchChime();
-              notify({
-                title: 'MDT • Citation Issued',
-                description: `Citation #${res.fine.id.slice(-4)} issued to Citizen #${data.citizenId} for $${data.amount.toLocaleString()}`,
-                type: 'success',
-              });
-              if (character.citizenId === data.citizenId) {
+          onFineIssued={(fine) => {
+            // The server already saved the fine; tell the officer, and refresh
+            // the list when the fined citizen is one of this account's characters.
+            soundManager.dispatchChime();
+            notify({
+              title: 'MDT • Citation Issued',
+              description: `Citation #${fine.id.slice(-4)} issued${fine.citizenId ? ` to Citizen #${fine.citizenId}` : ''} for $${fine.amount.toLocaleString()}`,
+              type: 'success',
+            });
+            if (fine.citizenId) {
+              void refreshFines(fine.citizenId);
+              if (character.citizenId === fine.citizenId) {
                 dispatchPhoneNotification({
                   app: 'banking',
                   title: language === 'ar' ? 'مخالفة مرورية جديدة' : 'New Citation Issued',
-                  subtitle: `${data.reason} - $${data.amount.toLocaleString()}`,
+                  subtitle: `${fine.reason} - $${fine.amount.toLocaleString()}`,
                 });
               }
             }

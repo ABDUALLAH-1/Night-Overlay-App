@@ -382,6 +382,25 @@ function processKillLogs(
 
 let rateLimitCooldownUntil = 0;
 
+type MapKind = 'regions' | 'interactives';
+
+// Map data lives on the server; only development servers accept edits.
+async function sendMapItem(kind: MapKind, method: 'POST' | 'DELETE', body: unknown): Promise<boolean> {
+  const res = await fetch(`/api/map/${kind}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
+    body: JSON.stringify(body),
+  });
+  return res.ok;
+}
+
+async function fetchMapItems(kind: MapKind): Promise<unknown[] | null> {
+  const res = await fetch(`/api/map/${kind}`);
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => ({}));
+  return Array.isArray(data[kind]) ? data[kind] : null;
+}
+
 export const coordinateEngine = {
   getState: () => coordinateState,
   subscribe: (listener: () => void) => {
@@ -578,16 +597,7 @@ export const coordinateEngine = {
     coordinateEngine.updatePosition(coordinateState.x, coordinateState.z);
 
     try {
-      if (typeof window !== 'undefined' && window.nightosAPI?.db?.saveRegion) {
-        await window.nightosAPI.db.saveRegion(zone);
-      } else {
-        await fetch('/api/map/regions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(zone),
-        });
-      }
-      return true;
+      return await sendMapItem('regions', 'POST', zone);
     } catch (err) {
       console.error('[CoordinateEngine] Error saving region:', err);
       return false;
@@ -599,16 +609,7 @@ export const coordinateEngine = {
     coordinateEngine.updatePosition(coordinateState.x, coordinateState.z);
 
     try {
-      if (typeof window !== 'undefined' && window.nightosAPI?.db?.deleteRegion) {
-        await window.nightosAPI.db.deleteRegion(id);
-      } else {
-        await fetch('/api/map/regions', {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id }),
-        });
-      }
-      return true;
+      return await sendMapItem('regions', 'DELETE', { id });
     } catch (err) {
       console.error('[CoordinateEngine] Error deleting region:', err);
       return false;
@@ -625,16 +626,7 @@ export const coordinateEngine = {
     coordinateEngine.updatePosition(coordinateState.x, coordinateState.z);
 
     try {
-      if (typeof window !== 'undefined' && window.nightosAPI?.db?.saveInteractive) {
-        await window.nightosAPI.db.saveInteractive(point);
-      } else {
-        await fetch('/api/map/interactives', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(point),
-        });
-      }
-      return true;
+      return await sendMapItem('interactives', 'POST', point);
     } catch (err) {
       console.error('[CoordinateEngine] Error saving interactive:', err);
       return false;
@@ -646,16 +638,7 @@ export const coordinateEngine = {
     coordinateEngine.updatePosition(coordinateState.x, coordinateState.z);
 
     try {
-      if (typeof window !== 'undefined' && window.nightosAPI?.db?.deleteInteractive) {
-        await window.nightosAPI.db.deleteInteractive(id);
-      } else {
-        await fetch('/api/map/interactives', {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id }),
-        });
-      }
-      return true;
+      return await sendMapItem('interactives', 'DELETE', { id });
     } catch (err) {
       console.error('[CoordinateEngine] Error deleting interactive:', err);
       return false;
@@ -664,31 +647,9 @@ export const coordinateEngine = {
 
   syncFromDatabase: async () => {
     try {
-      if (typeof window !== 'undefined' && window.nightosAPI?.db) {
-        if (window.nightosAPI.db.getRegions) {
-          const regions = await window.nightosAPI.db.getRegions();
-          if (Array.isArray(regions)) {
-            customZones = regions;
-          }
-        }
-        if (window.nightosAPI.db.getInteractives) {
-          const interactives = await window.nightosAPI.db.getInteractives();
-          if (Array.isArray(interactives)) {
-            customInteractives = interactives;
-          }
-        }
-      } else {
-        const regRes = await fetch('/api/map/regions');
-        if (regRes.ok) {
-          const data = await regRes.json();
-          if (Array.isArray(data.regions)) customZones = data.regions;
-        }
-        const intRes = await fetch('/api/map/interactives');
-        if (intRes.ok) {
-          const data = await intRes.json();
-          if (Array.isArray(data.interactives)) customInteractives = data.interactives;
-        }
-      }
+      const [regions, interactives] = await Promise.all([fetchMapItems('regions'), fetchMapItems('interactives')]);
+      if (regions) customZones = regions as BoundingZone[];
+      if (interactives) customInteractives = interactives as InteractivePoint[];
       coordinateEngine.updatePosition(coordinateState.x, coordinateState.z);
     } catch (err) {
       console.warn('[CoordinateEngine] Database sync fallback:', err);
