@@ -100,7 +100,7 @@ fn default_backend_url() -> &'static str {
     if cfg!(debug_assertions) {
         "http://127.0.0.1:20025"
     } else {
-        "https://nightrp.awtadlabs.com"
+        "https://nightui.awtadlabs.com"
     }
 }
 

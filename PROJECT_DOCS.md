@@ -365,7 +365,7 @@ Security properties:
 ## 8. NightUi Remote Backend & BFF Architecture
 
 ### 8.1 Overview & Hosting Infrastructure
-The **NightUi hosting server** (`https://nightui.awtadlabs.com`, id `3557fa02-0fa9-4684-b970-ffb174b15b3a`) is provisioned on Node.js 22 slim under Plan 3 ($100\%$ CPU, $600\,\text{MB}$ RAM, $3\,\text{GB}$ SSD storage). It runs the unified production API serving real-time proximity voice token minting, tactical radio directory, ER:LC live server telemetry, authenticated character management, and read-only Police MDT data.
+The **NightUi hosting server** (`https://nightui.awtadlabs.com`, id `3557fa02-0fa9-4684-b970-ffb174b15b3a`) runs `backend-standalone` (Express on port 20025, started with `node .`, Node.js >= 20.19) under Plan 1 (50% CPU, 200 MB RAM, 1 GB disk). Release builds of the app use it as their default backend. It runs the unified production API serving real-time proximity voice token minting, tactical radio directory, ER:LC live server telemetry, authenticated character management, and read-only Police MDT data.
 
 Night Town RP (`nightrp.awtadlabs.com`, id `a4952c32-fb41-4cd4-8e57-f4b2261a0b44`) remains completely separate and dedicated to the Discord bot, public website, and OAuth server.
 

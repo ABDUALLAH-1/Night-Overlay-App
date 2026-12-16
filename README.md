@@ -124,7 +124,7 @@ OAuth is used to identify the Roblox account (`openid profile`). The Avatar doma
 
 ## 🌐 NightUi Remote Hosting Backend & BFF Proxy
 
-The **NightUi hosting server** (`https://nightui.awtadlabs.com`, Node.js 22, Plan 3: 100 CPU / 600 MB RAM / 3 GB disk) operates as a high-reliability, zero-secret-leakage cloud backend for NightOS:
+The **NightUi hosting server** (`https://nightui.awtadlabs.com`, the release builds' default backend; Node.js >= 20.19, started with `node .` on port 20025; Plan 1: 50% CPU / 200 MB RAM / 1 GB disk) operates as a high-reliability, zero-secret-leakage cloud backend for NightOS:
 
 - **BFF Architecture:** The React overlay talks solely to same-origin `http://127.0.0.1:<port>/api/*`. The Rust local shell forwards every `/api/*`, `/health` and `/ready` request to the configured backend, streams SSE without buffering, rewrites `Set-Cookie`/`Location` for the `127.0.0.1` origin, rejects cross-origin requests and adds an `x-hwid` header derived from the Windows MachineGuid.
 - **Authentication:** The backend accepts a device token (`nightos_device` HttpOnly cookie or `Authorization: Bearer nightos_dt_...`) or a Roblox OAuth access token, plus an optional `X-NightOS-Citizen` header whose ownership is checked in MongoDB. No shared API secrets or credentials are ever shipped in the desktop client bundle.

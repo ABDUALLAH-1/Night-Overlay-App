@@ -47,17 +47,18 @@
 
 ### أ) استضافة الباك اند
 
-`https://nightrp.awtadlabs.com` حالياً يرجع صفحة استضافة "Awtad Host" وليس
-الباك اند. لازم نشر `backend-standalone` على منصة تدعم Node.js + SSE + اتصال
-MongoDB/Redis، ثم ضبط DNS + TLS.
+الباك اند (`backend-standalone`) يعمل على سيرفر Awtad "NightUi"
+(`https://nightui.awtadlabs.com`، Plan 1: 50% CPU، 200 MB RAM، 1 GB disk، أمر
+التشغيل `node .`، المنفذ 20025، Node.js >= 20.19). نسخ الـ release من التطبيق
+تستخدمه افتراضياً. `nightrp.awtadlabs.com` سيرفر آخر (البوت والموقع).
 
 ### ب) متغيرات البيئة على السيرفر
 
 ```
 NODE_ENV=production
-PORT=8080
-MONGO_URI=mongodb+srv://...
-MONGO_DB_NAME=night_town_rp
+PORT=20025
+MONGODB_URI=mongodb+srv://...
+MONGODB_DB=night_town_rp
 REDIS_URL=redis://...            # اختياري لكن مُفضّل
 LIVEKIT_URL=wss://...
 LIVEKIT_API_KEY=...
@@ -65,7 +66,7 @@ LIVEKIT_API_SECRET=...
 ERLC_SERVER_KEY=...
 DISCORD_CLIENT_ID=...
 DISCORD_CLIENT_SECRET=...        # جديد بعد تدوير القديم
-DISCORD_REDIRECT_URI=https://nightrp.awtadlabs.com/api/auth/discord/callback
+DISCORD_REDIRECT_URI=https://nightui.awtadlabs.com/api/auth/discord/callback
 ```
 
 ### ج) تدوير Discord client secret
