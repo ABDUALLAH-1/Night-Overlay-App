@@ -167,4 +167,3 @@ export function searchPostals(query: string): ErlcPostal[] {
       (p.description && p.description.toLowerCase().includes(clean))
   );
 }
-
