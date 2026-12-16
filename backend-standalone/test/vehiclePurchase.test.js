@@ -6,7 +6,7 @@
 const assert = require('node:assert');
 const { findCatalogueVehicle, purchaseVehicle } = require('../src/services/vehiclePurchase');
 
-function createMockDb({ characters = [], failVehicleInsert = false } = {}) {
+function createMockDb({ characters = [], failVehicleInsert = false, failRefund = false } = {}) {
   const store = { characters: characters.map((c) => ({ ...c })), vehicles: [] };
   const matches = (doc, filter) =>
     Object.entries(filter).every(([key, cond]) =>
@@ -27,6 +27,7 @@ function createMockDb({ characters = [], failVehicleInsert = false } = {}) {
         return { ...doc };
       },
       updateOne: async (filter, update) => {
+        if (failRefund) throw new Error('refund failed');
         const doc = store.characters.find((d) => matches(d, filter));
         if (doc) applyInc(doc, update.$inc);
       },
@@ -103,7 +104,17 @@ async function runTests() {
     console.log('✓ Refund on failed save passed');
   }
 
-  console.log('\nAll 5 vehicle purchase unit tests passed successfully!\n');
+  // Test 6: A failed refund keeps the original save error and does not crash
+  {
+    const db = createMockDb({ characters: [OWNER], failVehicleInsert: true, failRefund: true });
+    await assert.rejects(
+      purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'asea', paymentType: 'bank' }),
+      /write failed/
+    );
+    console.log('✓ Failed refund keeps original error passed');
+  }
+
+  console.log('\nAll 6 vehicle purchase unit tests passed successfully!\n');
 }
 
 runTests().catch((err) => {

@@ -6,6 +6,7 @@
 // ============================================================
 
 const catalogue = require('./vehicleCatalogue.json');
+const logger = require('../logger');
 
 const PAYMENT_TYPES = new Set(['cash', 'bank']);
 const PLATE_ATTEMPTS = 5;
@@ -106,7 +107,18 @@ async function purchaseVehicle(db, { citizenId, robloxId, model, paymentType }) 
   try {
     vehicle = await insertWithUniquePlate(db.collection('vehicles'), entry, citizenId);
   } catch (err) {
-    await characters.updateOne({ citizenId, robloxId }, { $inc: { [paymentType]: entry.price } });
+    try {
+      await characters.updateOne({ citizenId, robloxId }, { $inc: { [paymentType]: entry.price } });
+    } catch (refundErr) {
+      // The original error is rethrown below; this record is what lets
+      // staff return the money by hand.
+      logger.error('[VehiclePurchase] Refund failed after a failed vehicle save:', {
+        citizenId,
+        amount: entry.price,
+        paymentType,
+        error: refundErr.message,
+      });
+    }
     throw err;
   }
 
