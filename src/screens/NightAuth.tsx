@@ -177,6 +177,8 @@ export function NightAuth({ onAuthenticated }: NightAuthProps) {
       const res = await authApi.verifyRoblox(robloxUsername.trim(), discordUser!, deviceHwid);
       if (res.user) {
         setResolvedRoblox(res.user);
+      } else if (res.error) {
+        setRobloxError(res.error);
       }
     } catch (err: any) {
       setRobloxError(err?.message || (language === 'ar' ? 'تعذر التحقق من حساب روبلوكس' : 'Failed to verify Roblox account'));

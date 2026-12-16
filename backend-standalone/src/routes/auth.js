@@ -318,7 +318,12 @@ router.post('/api/auth/roblox-verify', publicLimiter, async (req, res) => {
       }
     }
 
-    const finalId = robloxId || '2823312235';
+    // An unresolved name must not fall back to a shared account: every player
+    // whose lookup failed would land in the same characters and money.
+    if (!robloxId) {
+      return res.status(404).json({ success: false, error: 'Roblox user not found. Check the username and try again.' });
+    }
+    const finalId = robloxId;
     const thumbnail = `https://www.roblox.com/headshot-thumbnail/image?userId=${finalId}&width=420&height=420&format=png`;
 
     const robloxUser = {

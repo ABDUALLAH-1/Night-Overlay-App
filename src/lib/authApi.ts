@@ -134,13 +134,13 @@ export const authApi = {
           deviceHwid,
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success) {
-          if (data.token) setDeviceToken(data.token);
-          return data;
-        }
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        if (data.token) setDeviceToken(data.token);
+        return data;
       }
+      // The backend answered: show its reason (e.g. an unknown username).
+      if (typeof data?.error === 'string') return { success: false, error: data.error };
     } catch {
       // Reported below as a hard failure.
     }
