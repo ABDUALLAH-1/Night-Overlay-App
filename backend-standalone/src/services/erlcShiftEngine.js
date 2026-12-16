@@ -5,6 +5,7 @@
 
 const { getDb } = require('../db');
 const logger = require('../logger');
+const { creditBank } = require('./moneyTransactions');
 
 const POLICE_TEAMS = new Set(['police', 'sheriff', 'state police', 'state trooper', 'highway patrol', 'swat']);
 const EMS_TEAMS = new Set(['fire', 'ems', 'medical', 'paramedic']);
@@ -141,38 +142,19 @@ class ErlcShiftEngine {
     }
   }
 
+  // The paycheck goes to characters.bank, the balance the app shows and
+  // spends. It used to land in bank_accounts.balance, which nothing reads.
   async _depositSalary(citizenId, amount, minutes, teamName) {
     try {
       const db = getDb();
       if (!db) return;
 
-      const bankAccounts = db.collection('bank_accounts');
-      const now = new Date();
-      const transaction = {
-        id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        type: 'deposit',
-        amount,
-        description: `Duty Paycheck: ${minutes} min shift (${teamName})`,
-        source: 'CITY_PAYROLL',
-        timestamp: now,
-      };
-
-      // Find account or create if missing
-      await bankAccounts.updateOne(
-        { citizenId },
-        {
-          $inc: { balance: amount },
-          $set: { updatedAt: now },
-          $push: {
-            transactions: {
-              $each: [transaction],
-              $slice: -50, // Keep last 50 transactions
-            },
-          },
-        },
-        { upsert: true }
-      );
-
+      const description = `Duty Paycheck: ${minutes} min shift (${teamName})`;
+      const credited = await creditBank(db, citizenId, amount, description);
+      if (!credited) {
+        logger.warn('[ERLC-Shift] Salary not paid: no character', { citizenId, amount });
+        return;
+      }
       logger.info(`[ERLC-Shift] Direct Deposit: $${amount} credited to citizen ${citizenId}`);
     } catch (err) {
       logger.warn('[ERLC-Shift] Salary deposit failed:', { error: err.message });
