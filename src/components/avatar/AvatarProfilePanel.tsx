@@ -9,7 +9,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Database,
-  ExternalLink,
   Fingerprint,
   Loader2,
   Lock,
@@ -23,7 +22,6 @@ import {
 import type { CharacterData } from '@/types';
 import type {
   AvatarDraft,
-  AvatarOAuthStatus,
   AvatarProfile,
   AvatarProfileSummary,
   AvatarUser,
@@ -81,8 +79,6 @@ function actionLabel(action: string): string {
 
 export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePanelProps) {
   const { language } = useTranslation();
-  const [oauth, setOauth] = useState<AvatarOAuthStatus | null>(null);
-  const [oauthPolling, setOauthPolling] = useState(false);
   const [summary, setSummary] = useState<AvatarProfileSummary | null>(null);
   const [profile, setProfile] = useState<AvatarProfile | null>(null);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
@@ -111,15 +107,6 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
     if (robloxSession?.robloxId) setManualId(robloxSession.robloxId);
     if (robloxSession?.robloxUsername) setManualName(robloxSession.robloxUsername);
   }, [robloxSession]);
-
-  const loadOAuth = useCallback(async () => {
-    try {
-      const status = await avatarApi.getOAuthStatus();
-      setOauth(status);
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  }, []);
 
   const loadProfile = useCallback(async () => {
     if (!citizenId || !robloxId) {
@@ -151,69 +138,8 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
   }, [citizenId, robloxId]);
 
   useEffect(() => {
-    void loadOAuth();
-  }, [loadOAuth]);
-
-  useEffect(() => {
     void loadProfile();
   }, [loadProfile]);
-
-  useEffect(() => {
-    if (!oauthPolling) return;
-
-    const interval = setInterval(() => {
-      void avatarApi
-        .getOAuthStatus()
-        .then((status) => {
-          setOauth(status);
-          if (status.connected) {
-            setOauthPolling(false);
-            setNotice('Roblox account connected.');
-          }
-        })
-        .catch(() => {});
-    }, 2000);
-
-    const timeout = setTimeout(() => setOauthPolling(false), 120_000);
-    return () => {
-      clearInterval(interval);
-      clearTimeout(timeout);
-    };
-  }, [oauthPolling]);
-
-  const connect = async () => {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const started = await avatarApi.startOAuth();
-      setNotice(
-        started.opened
-          ? 'Roblox authorization opened in your browser. Finish the consent screen and return here.'
-          : 'Open the authorization URL shown in the browser to connect Roblox.'
-      );
-      setOauthPolling(true);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const disconnect = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const status = await avatarApi.disconnectOAuth();
-      setOauth(status);
-      setOauthPolling(false);
-      setNotice('Roblox account disconnected. Manual User ID entry remains available.');
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const resolveManual = async () => {
     setResolving(true);
@@ -429,92 +355,24 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
                 <UserRound className="size-4" />
               </div>
               <div>
-                <div className="text-xs font-semibold text-foreground">Roblox OAuth</div>
-                <div className="text-[10px] text-muted-foreground">
-                  Authorization code + PKCE · tokens stay in the main process
-                </div>
+                <div className="text-xs font-semibold text-foreground">Roblox account</div>
+                <div className="text-[10px] text-muted-foreground">From your Night Town sign-in</div>
               </div>
             </div>
-            {oauth?.connected ? (
+            {robloxId ? (
               <Badge variant="success" className="text-[9px]">
-                connected
-              </Badge>
-            ) : oauth?.configured ? (
-              <Badge variant="warning" className="text-[9px]">
-                not connected
+                signed in
               </Badge>
             ) : (
               <Badge variant="outline" className="text-[9px]">
-                not configured
+                not signed in
               </Badge>
             )}
           </div>
 
-          {oauth?.user && (
+          {robloxId && (
             <div className="rounded-md border border-border/60 bg-background/40 px-2 py-1.5 text-[10px] font-mono text-foreground">
-              @{oauth.user.name} · UID {oauth.user.id}
-              <div className="text-[9px] text-muted-foreground">
-                storage: {oauth.storage}
-                {oauth.expiresAt ? ` · expires ${new Date(oauth.expiresAt).toLocaleTimeString()}` : ''}
-              </div>
-            </div>
-          )}
-
-          {!oauth?.configured && (
-            <div className="rounded-md border border-amber-500/25 bg-amber-500/[0.06] p-2 text-[10px] leading-snug text-amber-200/90">
-              OAuth is not configured. Set <span className="font-mono">ROBLOX_OAUTH_CLIENT_ID</span>{' '}
-              and register the loopback redirect URI to enable it. Manual User ID entry still works.
-            </div>
-          )}
-
-          {oauth?.error && (
-            <div className="text-[10px] text-amber-300/90">{oauth.error}</div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {oauth?.connected ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void disconnect()}
-                disabled={busy}
-                className="h-7 gap-1 text-[10px]"
-              >
-                <Unplug className="size-3" />
-                Disconnect
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => void connect()}
-                disabled={busy || !oauth?.configured}
-                className="h-7 gap-1 bg-primary text-[10px] text-primary-foreground hover:bg-primary/90 font-semibold"
-              >
-                {busy || oauthPolling ? (
-                  <Loader2 className="size-3 animate-spin" />
-                ) : (
-                  <ExternalLink className="size-3" />
-                )}
-                {oauthPolling ? 'Waiting for consent…' : 'Connect Roblox'}
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => void loadOAuth()}
-              className="h-7 gap-1 text-[10px]"
-            >
-              <RefreshCw className="size-3" />
-              Refresh
-            </Button>
-          </div>
-
-          {oauth?.redirectUri && (
-            <div className="text-[9px] font-mono break-all text-muted-foreground">
-              redirect: {oauth.redirectUri}
+              @{robloxSession?.robloxUsername || 'unknown'} · UID {robloxId}
             </div>
           )}
         </div>
