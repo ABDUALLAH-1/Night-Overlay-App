@@ -7,20 +7,14 @@ import type { ModuleRendererProps } from './context';
 
 /** Developer quick-action bar (Ctrl+Shift+D). */
 export function DevMenuModule({ ctx }: ModuleRendererProps) {
-  const { appState, language, notify, game } = ctx;
-  const { hasItem, isPolice } = game;
+  const { appState } = ctx;
   const devMenuOpen = ctx.isOpen('devMenu');
   const isDead = ctx.isOpen('death');
   const setDevMenuOpen = ctx.set('devMenu');
   const setIsDead = ctx.set('death');
   const setAtmOpen = ctx.set('atm');
   const setVehicleShopOpen = ctx.set('vehicleShop');
-  const setPhoneOpen = ctx.set('phone');
   const setInventoryOpen = ctx.set('inventory');
-  const setBadgeOpen = ctx.set('badge');
-  const setRadioOpen = ctx.set('radio');
-  const setPoliceHubOpen = ctx.set('policeHub');
-  const setMdtOpen = ctx.set('mdt');
   const setMapOpen = ctx.set('map');
   const setSettingsOpen = ctx.set('settings');
   const setPauseMenuOpen = ctx.set('pauseMenu');
@@ -37,70 +31,12 @@ export function DevMenuModule({ ctx }: ModuleRendererProps) {
             onToggleDealership={() => {
               setVehicleShopOpen((prev) => !prev);
             }}
-            onTogglePhone={() => {
-              if (!hasItem('phone')) {
-                notify({
-                  title: 'NightInventory',
-                  description: language === 'ar' ? 'لا تمتلك هاتف NightPhone في حقيبتك!' : 'You do not have a NightPhone in your inventory!',
-                  type: 'error',
-                });
-                return;
-              }
-              setPhoneOpen((prev) => !prev);
-            }}
+            onTogglePhone={() => ctx.request('phone', 'toggle')}
             onToggleInventory={() => setInventoryOpen((prev) => !prev)}
-            onToggleBadge={() => {
-              if (!isPolice()) {
-                notify({
-                  title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
-                  description: language === 'ar' ? 'شارة NightBadge مخصصة لقوات الشرطة فقط!' : 'NightBadge is restricted to police officers only!',
-                  type: 'error',
-                });
-                return;
-              }
-              if (!hasItem('police_badge') && !hasItem('id_card')) {
-                notify({
-                  title: 'NightInventory',
-                  description: language === 'ar' ? 'لا تمتلك شارة NightBadge في حقيبتك!' : 'You do not have a NightBadge in your inventory!',
-                  type: 'error',
-                });
-                return;
-              }
-              setBadgeOpen((prev) => !prev);
-            }}
-            onToggleRadio={() => {
-              if (!hasItem('radio')) {
-                notify({
-                  title: 'NightInventory',
-                  description: language === 'ar' ? 'لا تمتلك جهاز NightRadio في حقيبتك!' : 'You do not have a NightRadio in your inventory!',
-                  type: 'error',
-                });
-                return;
-              }
-              setRadioOpen((prev) => !prev);
-            }}
-            onTogglePoliceHub={() => {
-              if (!isPolice()) {
-                notify({
-                  title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
-                  description: language === 'ar' ? 'نظام NightPoliceHub مصرح لقوات الشرطة فقط!' : 'NightPoliceHub is restricted to police officers only!',
-                  type: 'error',
-                });
-                return;
-              }
-              setPoliceHubOpen((prev) => !prev);
-            }}
-            onToggleMDT={() => {
-              if (!isPolice()) {
-                notify({
-                  title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
-                  description: language === 'ar' ? 'حاسوب العمليات (NightMDT) مصرح لقوات الشرطة فقط!' : 'NightMDT Terminal is restricted to police officers only!',
-                  type: 'error',
-                });
-                return;
-              }
-              setMdtOpen((prev) => !prev);
-            }}
+            onToggleBadge={() => ctx.request('badge', 'toggle')}
+            onToggleRadio={() => ctx.request('radio', 'toggle')}
+            onTogglePoliceHub={() => ctx.request('policeHub', 'toggle')}
+            onToggleMDT={() => ctx.request('mdt', 'toggle')}
             onToggleDeath={() => {
               if (isDead) {
                 coordinateEngine.resetKillWatermark();

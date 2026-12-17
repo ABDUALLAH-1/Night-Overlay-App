@@ -46,6 +46,7 @@ import { useTranslation } from '@/i18n';
 export default function App() {
   const { language, t } = useTranslation();
   const [appState, setAppState] = useState<AppState>('LOADING');
+  const game = useGameStore();
   const {
     characters,
     selectedCharIndex,
@@ -58,8 +59,7 @@ export default function App() {
     isPolice,
     syncFromMongo,
     resetSession,
-  } = useGameStore();
-  const game = useGameStore();
+  } = game;
 
   // One open/closed flag per module (src/modules/manifest.ts).
   const panels = usePanels();
@@ -76,11 +76,7 @@ export default function App() {
   } = panels.open;
   const setInventoryOpen = panels.setter('inventory');
   const setPhoneOpen = panels.setter('phone');
-  const setRadioOpen = panels.setter('radio');
-  const setPoliceHubOpen = panels.setter('policeHub');
-  const setMdtOpen = panels.setter('mdt');
   const setIsDead = panels.setter('death');
-  const setBadgeOpen = panels.setter('badge');
   const setAtmOpen = panels.setter('atm');
   const setVehicleShopOpen = panels.setter('vehicleShop');
   const setMapOpen = panels.setter('map');
@@ -634,25 +630,7 @@ export default function App() {
           isRadioActive={voice.isRadioActive}
           voiceRange={voice.voiceRange}
           onCycleVoiceRange={voice.cycleVoiceRange}
-          onOpenBadge={() => {
-            if (!isPolice()) {
-              notify({
-                title: language === 'ar' ? 'تصريح أمني' : 'Access Denied',
-                description: language === 'ar' ? 'شارة الشرطة مخصصة لأفراد جهاز الشرطة فقط!' : 'Police badge is reserved for police officers only!',
-                type: 'error',
-              });
-              return;
-            }
-            if (!hasItem('police_badge') && !hasItem('id_card')) {
-              notify({
-                title: 'NightInventory',
-                description: language === 'ar' ? 'لا تمتلك شارة الشرطة في حقيبتك!' : 'You do not have a police badge in your inventory!',
-                type: 'error',
-              });
-              return;
-            }
-            setBadgeOpen((prev) => !prev);
-          }}
+          onOpenBadge={() => requestModule('badge', 'toggle')}
           onOpenMap={() => setMapOpen((prev) => !prev)}
         />
       )}
@@ -723,27 +701,25 @@ export default function App() {
             }}
             phoneOpen={phoneOpen}
             onTogglePhone={() => {
-              if (hasItem('phone')) setPhoneOpen((prev) => !prev);
+              requestModule('phone', 'toggle', { silent: true });
             }}
             inventoryOpen={inventoryOpen}
             onToggleInventory={() => setInventoryOpen((prev) => !prev)}
             radioOpen={radioOpen}
             onToggleRadio={() => {
-              if (hasItem('radio')) setRadioOpen((prev) => !prev);
+              requestModule('radio', 'toggle', { silent: true });
             }}
             policeHubOpen={policeHubOpen}
             onTogglePoliceHub={() => {
-              if (isPolice()) setPoliceHubOpen((prev) => !prev);
+              requestModule('policeHub', 'toggle', { silent: true });
             }}
             mdtOpen={mdtOpen}
             onToggleMDT={() => {
-              if (isPolice()) setMdtOpen((prev) => !prev);
+              requestModule('mdt', 'toggle', { silent: true });
             }}
             badgeOpen={badgeOpen}
             onToggleBadge={() => {
-              if (hasItem('police_badge') || hasItem('id_card')) {
-                setBadgeOpen((prev) => !prev);
-              }
+              requestModule('badge', 'toggle', { silent: true });
             }}
             onToggleDead={() => {
               if (isDead) {
