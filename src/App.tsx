@@ -29,7 +29,6 @@ import { NightDeath } from '@/components/hud/NightDeath';
 
 // In-Game Feature Systems
 import { NightATM } from '@/components/systems/NightATM';
-import { NightInventory } from '@/components/systems/NightInventory';
 import { NightPhone } from '@/components/systems/NightPhone';
 import { DynamicIslandNotification, dispatchPhoneNotification } from '@/components/systems/DynamicIslandNotification';
 import { NightRadio } from '@/components/systems/NightRadio';
@@ -721,54 +720,8 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* 24-Slot Drag-and-Drop Item Inventory */}
-      {appState === 'IN_GAME' && (
-        <NightInventory
-          isOpen={inventoryOpen}
-          onClose={() => setInventoryOpen(false)}
-          onOpenPhone={() => {
-            if (!hasItem('phone')) {
-              notify({
-                title: 'NightInventory',
-                description: language === 'ar' ? 'لا تمتلك هاتف في حقيبتك!' : 'You do not have a phone in your inventory!',
-                type: 'error',
-              });
-              return;
-            }
-            setPhoneOpen(true);
-          }}
-          onOpenRadio={() => {
-            if (!hasItem('radio')) {
-              notify({
-                title: 'NightInventory',
-                description: language === 'ar' ? 'لا تمتلك جهاز راديو في حقيبتك!' : 'You do not have a radio in your inventory!',
-                type: 'error',
-              });
-              return;
-            }
-            setRadioOpen(true);
-          }}
-          onOpenBadge={() => {
-            if (!isPolice()) {
-              notify({
-                title: language === 'ar' ? 'تصريح أمني' : 'Access Denied',
-                description: language === 'ar' ? 'شارة الشرطة مخصصة لأفراد جهاز الشرطة فقط!' : 'Police badge is reserved for police officers only!',
-                type: 'error',
-              });
-              return;
-            }
-            if (!hasItem('police_badge') && !hasItem('id_card')) {
-              notify({
-                title: 'NightInventory',
-                description: language === 'ar' ? 'لا تمتلك شارة الشرطة في حقيبتك!' : 'You do not have a police badge in your inventory!',
-                type: 'error',
-              });
-              return;
-            }
-            setBadgeOpen(true);
-          }}
-        />
-      )}
+      {/* Feature modules (src/modules), in manifest order */}
+      <PanelHost ctx={moduleCtx} />
 
       {/* Official Night Phone OS Embed */}
       {appState === 'IN_GAME' && (
@@ -1134,8 +1087,6 @@ export default function App() {
           void handleLogoutEverywhere();
         }}
       />
-
-      <PanelHost ctx={moduleCtx} />
 
       {updateRequired && <NightUpdateRequired />}
 
