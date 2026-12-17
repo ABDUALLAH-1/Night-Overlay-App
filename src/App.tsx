@@ -29,7 +29,6 @@ import { NightDeath } from '@/components/hud/NightDeath';
 
 // In-Game Feature Systems
 import { NightATM } from '@/components/systems/NightATM';
-import { NightPhone } from '@/components/systems/NightPhone';
 import { DynamicIslandNotification, dispatchPhoneNotification } from '@/components/systems/DynamicIslandNotification';
 import { NightRadio } from '@/components/systems/NightRadio';
 import { NightPoliceHub } from '@/components/systems/NightPoliceHub';
@@ -73,11 +72,8 @@ export default function App() {
     withdrawMoney,
     depositMoney,
     transferMoney,
-    payFine,
-    payValetFee,
     refreshFines,
     purchaseVehicle,
-    setVehicleState,
     hasItem,
     isPolice,
     syncFromMongo,
@@ -722,125 +718,6 @@ export default function App() {
 
       {/* Feature modules (src/modules), in manifest order */}
       <PanelHost ctx={moduleCtx} />
-
-      {/* Official Night Phone OS Embed */}
-      {appState === 'IN_GAME' && (
-        <NightPhone
-          isOpen={phoneOpen}
-          onClose={() => setPhoneOpen(false)}
-          character={character}
-          onStartCall={voice.startPhoneCall}
-          onEndCall={voice.endPhoneCall}
-          onValetRequest={async (plate) => {
-            const res = await payValetFee();
-            if (!res.success) {
-              notify({ title: 'Valet Service', description: res.error || 'Could not pay the $250 valet fee', type: 'error' });
-              return { success: false, error: res.error };
-            }
-            setVehicleState(plate, 'out');
-            notify({ title: 'Valet Service', description: `Vehicle [${plate}] dispatched to your location ($250 fee paid).`, type: 'success' });
-            return { success: true };
-          }}
-          onTransaction={async (type, amount, target) => {
-            if (type === 'withdraw') {
-              const res = await withdrawMoney(amount);
-              if (res.success) {
-                notify({
-                  title: 'Night Phone Pay',
-                  description: language === 'ar' ? `تم سحب $${amount.toLocaleString()} من البنك` : `Withdrew $${amount.toLocaleString()} from Bank`,
-                  type: 'success',
-                });
-                dispatchPhoneNotification({
-                  app: 'banking',
-                  title: language === 'ar' ? 'سحب نقدي' : 'Cash Withdrawal',
-                  subtitle: language === 'ar' ? `تم سحب $${amount.toLocaleString()} من حسابك بنجاح` : `Withdrew $${amount.toLocaleString()} from account`,
-                });
-                return { success: true };
-              } else {
-                notify({
-                  title: 'Night Phone Pay',
-                  description: res.error || (language === 'ar' ? 'فشلت عملية السحب' : 'Withdrawal failed'),
-                  type: 'error',
-                });
-                return { success: false, error: res.error };
-              }
-            } else if (type === 'deposit') {
-              const res = await depositMoney(amount);
-              if (res.success) {
-                notify({
-                  title: 'Night Phone Pay',
-                  description: language === 'ar' ? `تم إيداع $${amount.toLocaleString()} في البنك` : `Deposited $${amount.toLocaleString()} to Bank`,
-                  type: 'success',
-                });
-                dispatchPhoneNotification({
-                  app: 'banking',
-                  title: language === 'ar' ? 'إيداع بنكي' : 'Bank Deposit',
-                  subtitle: language === 'ar' ? `تم إيداع $${amount.toLocaleString()} في حسابك البنكي` : `Deposited $${amount.toLocaleString()} to bank account`,
-                });
-                return { success: true };
-              } else {
-                notify({
-                  title: 'Night Phone Pay',
-                  description: res.error || (language === 'ar' ? 'فشلت عملية الإيداع' : 'Deposit failed'),
-                  type: 'error',
-                });
-                return { success: false, error: res.error };
-              }
-            } else if (type === 'transfer' && target) {
-              const res = await transferMoney(amount, target);
-              if (res.success) {
-                notify({
-                  title: 'Night Phone Pay',
-                  description: language === 'ar' ? `تم تحويل $${amount.toLocaleString()} إلى المواطن #${target}` : `Transferred $${amount.toLocaleString()} to Citizen #${target}`,
-                  type: 'success',
-                });
-                dispatchPhoneNotification({
-                  app: 'banking',
-                  title: language === 'ar' ? 'حوالة بنكية صادرة' : 'Outgoing Wire Transfer',
-                  subtitle: language === 'ar' ? `تم تحويل $${amount.toLocaleString()} إلى المواطن #${target}` : `Transferred $${amount.toLocaleString()} to Citizen #${target}`,
-                });
-                return { success: true };
-              } else {
-                notify({
-                  title: 'Night Phone Pay',
-                  description: res.error || (language === 'ar' ? 'فشلت عملية التحويل' : 'Transfer failed'),
-                  type: 'error',
-                });
-                return { success: false, error: res.error };
-              }
-            }
-            return { success: false, error: 'unknown_type' };
-          }}
-          onPayFine={async (fineId) => {
-            const res = await payFine(fineId);
-            if (res.success && res.fine) {
-              soundManager.cash();
-              notify({
-                title: language === 'ar' ? 'سداد مخالفة' : 'Citation Paid',
-                description: language === 'ar'
-                  ? `تم سداد المخالفة بنجاح: "${res.fine.reason}" بقيمة $${res.fine.amount.toLocaleString()}`
-                  : `Successfully paid citation: "${res.fine.reason}" for $${res.fine.amount.toLocaleString()}`,
-                type: 'success',
-              });
-              dispatchPhoneNotification({
-                app: 'banking',
-                title: language === 'ar' ? 'سداد فاتورة' : 'Invoice Paid',
-                subtitle: language === 'ar'
-                  ? `تم خصم $${res.fine.amount.toLocaleString()} لسداد المخالفة`
-                  : `Deducted $${res.fine.amount.toLocaleString()} for citation payment`,
-              });
-              return { success: true };
-            } else {
-              notify({
-                title: language === 'ar' ? 'خطأ في السداد' : 'Payment Failed',
-                description: res.error || (language === 'ar' ? 'فشل سداد المخالفة' : 'Could not pay citation'),
-                type: 'error',
-              });
-              return { success: false, error: res.error };
-            }
-          }}
-        />
-      )}
 
       {/* Tactical LiveKit Radio */}
       {appState === 'IN_GAME' && (
