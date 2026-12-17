@@ -30,7 +30,6 @@ import { NightDeath } from '@/components/hud/NightDeath';
 // In-Game Feature Systems
 import { NightATM } from '@/components/systems/NightATM';
 import { DynamicIslandNotification, dispatchPhoneNotification } from '@/components/systems/DynamicIslandNotification';
-import { NightRadio } from '@/components/systems/NightRadio';
 import { NightPoliceHub } from '@/components/systems/NightPoliceHub';
 import { NightMDT } from '@/components/systems/NightMDT';
 import { NightBadge } from '@/components/systems/NightBadge';
@@ -718,15 +717,6 @@ export default function App() {
 
       {/* Feature modules (src/modules), in manifest order */}
       <PanelHost ctx={moduleCtx} />
-
-      {/* Tactical LiveKit Radio */}
-      {appState === 'IN_GAME' && (
-        <NightRadio
-          isOpen={radioOpen}
-          onClose={() => setRadioOpen(false)}
-          pttActive={voice.isRadioPttActive}
-        />
-      )}
 
       {/* Police Department Hub & Roster */}
       {appState === 'IN_GAME' && (

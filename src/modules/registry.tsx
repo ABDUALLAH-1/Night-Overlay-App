@@ -3,6 +3,7 @@ import type { ModuleId } from './manifest';
 import type { ModuleRendererProps } from './context';
 import { InventoryModule } from './inventory';
 import { PhoneModule } from './phone';
+import { RadioModule } from './radio';
 
 /**
  * Renderer per module id. A renderer always mounts and decides from
@@ -11,4 +12,5 @@ import { PhoneModule } from './phone';
 export const MODULE_RENDERERS: Partial<Record<ModuleId, ComponentType<ModuleRendererProps>>> = {
   inventory: InventoryModule,
   phone: PhoneModule,
+  radio: RadioModule,
 };
