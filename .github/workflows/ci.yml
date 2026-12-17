@@ -37,8 +37,9 @@ jobs:
           workspaces: src-tauri
 
       # tauri-winres needs rc.exe (Windows SDK) to embed the app icon and
-      # manifest; the runner image no longer puts it on PATH.
-      - name: Put the Windows SDK resource compiler on PATH
+      # manifest. src-tauri/.cargo/config.toml points RC at the build PC's
+      # copy, which does not exist here; an RC set in the environment wins.
+      - name: Point RC at the Windows SDK resource compiler
         shell: pwsh
         run: |
           $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\rc.exe" |
@@ -46,6 +47,7 @@ jobs:
           if (-not $rc) { throw "rc.exe not found in the Windows SDK" }
           Write-Output "Using $($rc.FullName)"
           $rc.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "RC=$($rc.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Cargo check
         working-directory: src-tauri

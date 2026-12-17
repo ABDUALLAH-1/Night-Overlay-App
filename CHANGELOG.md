@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Build & CI
-- CI puts the Windows SDK `rc.exe` on PATH so `cargo check` no longer fails in the `tauri-winres` build script.
+- CI sets `RC` to the Windows SDK `rc.exe` so `cargo check` no longer fails in the `tauri-winres` build script (`src-tauri/.cargo/config.toml` points `RC` at the build PC's copy).
 - `start-dev.bat` and `start-build.bat` build with `CARGO_BUILD_JOBS=1` and put build output and temp on D: when it exists.
 
 ### Overlay input (click fix)
