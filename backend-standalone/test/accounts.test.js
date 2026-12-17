@@ -146,7 +146,7 @@ async function call(method, path, { body, token, redirect = 'manual' } = {}) {
   try {
     data = JSON.parse(text);
   } catch {}
-  return { status: res.status, data, location: res.headers.get('location') };
+  return { status: res.status, data, location: res.headers.get('location'), setCookie: res.headers.get('set-cookie') };
 }
 
 function freshDbs({ link = true, extraLinks = [], exclusions = [] } = {}) {
@@ -255,6 +255,8 @@ async function runTests() {
       const me = await call('GET', '/api/auth/me', { token: done.data.token });
       assert.strictEqual(me.status, 200);
       assert.strictEqual(me.data.account.accountId, account.accountId);
+      assert.ok(me.setCookie?.startsWith(`nightos_session=${done.data.token};`), 'launch check renews the iframe cookie');
+      assert.ok(/HttpOnly/i.test(me.setCookie));
       const protectedRes = await call('GET', '/test/protected', { token: done.data.token });
       assert.strictEqual(protectedRes.data.user.id, ROBLOX_A);
       assert.strictEqual(protectedRes.data.accountId, account.accountId);

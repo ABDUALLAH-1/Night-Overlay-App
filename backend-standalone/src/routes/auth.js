@@ -152,7 +152,9 @@ router.post('/api/auth/login/poll', publicLimiter, async (req, res) => {
 
 /**
  * GET /api/auth/me  (app launch) -> { account, session }
- * Re-checks the Discord whitelist now when the bot is configured.
+ * Re-checks the Discord whitelist now when the bot is configured, and renews
+ * the session cookie: same-origin iframes authenticate with it, not the
+ * Bearer header the app sends.
  */
 router.get('/api/auth/me', publicLimiter, async (req, res) => {
   const token = extractSessionToken(req);
@@ -163,6 +165,7 @@ router.get('/api/auth/me', publicLimiter, async (req, res) => {
       if (resolved.status === 401 || resolved.status === 403) clearSessionCookies(res);
       return res.status(resolved.status).json(resolved.body);
     }
+    setSessionCookie(res, token);
     res.json({
       account: accounts.publicAccount(resolved.account),
       session: {
