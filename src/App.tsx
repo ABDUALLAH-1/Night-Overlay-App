@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Loader2, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
@@ -32,10 +32,6 @@ import { AvatarSetupPanel } from '@/components/avatar/AvatarSetupPanel';
 import { AvatarVerificationDialog } from '@/components/avatar/AvatarVerificationDialog';
 import { Toaster } from '@/components/ui/sonner';
 
-// Developer-only tools sit behind hotkeys, so players never download them.
-const NightMapEditor = lazy(() =>
-  import('@/components/dev/NightMapEditor').then((m) => ({ default: m.NightMapEditor }))
-);
 
 // Hooks & Libraries
 import { useOverlayKeybinds, runOverlaySystem, type KeybindHandlers } from '@/hooks/useOverlayKeybinds';
@@ -77,7 +73,6 @@ export default function App() {
     badge: badgeOpen,
     atm: atmOpen,
     vehicleShop: vehicleShopOpen,
-    mapEditor: mapEditorOpen,
   } = panels.open;
   const setInventoryOpen = panels.setter('inventory');
   const setPhoneOpen = panels.setter('phone');
@@ -309,9 +304,6 @@ export default function App() {
   useEffect(() => {
     if ((phoneOpen || atmOpen) && character.citizenId) void refreshFines(character.citizenId);
   }, [phoneOpen, atmOpen, character.citizenId, refreshFines]);
-  // Stays mounted after the first open so an unsaved drawing survives closing it.
-  const [mapEditorLoaded, setMapEditorLoaded] = useState(false);
-  if (mapEditorOpen && !mapEditorLoaded) setMapEditorLoaded(true);
 
   // Any API call can learn the session ended (whitelist lost, revoked
   // elsewhere) or that this build is too old; apiClient announces both.
@@ -767,13 +759,6 @@ export default function App() {
       </AnimatePresence>
 
       <PanelHost ctx={moduleCtx} late />
-
-      {/* Admin / Dev Map & Region Editor (draw polygons, safe/red zones, ATMs, Dealerships) */}
-      {mapEditorLoaded && (
-        <Suspense fallback={null}>
-          <NightMapEditor isOpen={mapEditorOpen} onClose={() => setMapEditorOpen(false)} />
-        </Suspense>
-      )}
 
       {/* Avatar entry gate: verifying overlay */}
       {avatarGateBusy && (
