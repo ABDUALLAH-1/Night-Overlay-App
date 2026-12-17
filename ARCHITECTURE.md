@@ -152,7 +152,7 @@ NightOS Overlay/
 │
 ├── public/                     # Static assets and prebuilt iframe apps (see public/VENDOR.md)
 ├── build-resources/            # Application icons, Windows packaging resources & BrandKit
-├── scripts/                    # Development, branding & build-patch automation scripts
+├── scripts/                    # Development, branding, database and test scripts
 ├── tests/                      # Avatar self-tests (helpers in tests/helpers/avatar)
 ├── backend-standalone/         # Standalone Express API backend for remote VPS deployment
 ├── package.json                # Dependencies & build scripts

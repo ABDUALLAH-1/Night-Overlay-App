@@ -11,6 +11,10 @@
 - Rust is the only owner of the window flags. Commands `set_game_mode`, `set_ignore_mouse_events`, `focus_window` and `restore_previous_focus` were replaced by one `set_overlay_mode(interactive)`. Force Overlay (tray) wakes the overlay without stealing focus.
 - `useMouseClickThrough` and the `window.electronAPI` alias are gone.
 
+### Cleanup
+- Removed unused vendored code: `public/police_hub/` (the overlay uses the native Police Hub), the `public/police_badge/` page (its images stay), the original ATM page with its jQuery/Materialize copies and 36 unused files (the images and sounds `NightATM` uses stay), and `public/vehicleshop/util.js` (an unreferenced jQuery copy).
+- Removed `useMouseClickThrough` and the Electron-era `scripts/build-patch.cjs`. `livekit-server-sdk` (used only by that script) is gone from the app's dependencies, and `mongodb` moved to dev dependencies (only `npm run db:reset` uses it).
+
 ### Naming
 - One product name, **NightOS Overlay** (npm package `nightos-overlay`). The bundle identifier stays `com.nightrp.nightui` so installed copies keep their data and upgrade in place, and the backend host stays `nightui.awtadlabs.com`.
 
