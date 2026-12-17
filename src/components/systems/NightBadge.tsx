@@ -26,7 +26,7 @@ export function NightBadge({
   rank,
   isPolice = false,
 }: NightBadgeProps) {
-  const { language } = useTranslation();
+  const { t } = useTranslation();
   const cardRef = useRef<HTMLDivElement>(null);
 
   // Only the civilian ID card takes clicks (close button); the police badge is pointer-events-none.
@@ -165,14 +165,12 @@ export function NightBadge({
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="text-xs font-bold tracking-wider text-amber-200">
-                    {language === 'ar' ? 'ولاية سان أندرياس' : 'STATE OF SAN ANDREAS'}
+                    {t('ui.badge.state_of_san_andreas')}
                   </h3>
                   <span className="text-[10px] font-mono text-zinc-400">• Night Town RP</span>
                 </div>
                 <p className="text-[10px] text-amber-400/80 font-mono tracking-wide">
-                  {language === 'ar'
-                    ? 'بطاقة الهوية الوطنية'
-                    : 'DEPARTMENT OF JUSTICE · IDENTIFICATION CARD'}
+                  {t('ui.badge.department_of_justice_identification_card')}
                 </p>
               </div>
             </div>
@@ -204,15 +202,15 @@ export function NightBadge({
 
               <div className="flex items-center gap-1 text-[9px] font-mono text-emerald-400">
                 <Sparkles className="size-2.5 animate-pulse" />
-                <span>{language === 'ar' ? 'مواطن معتمد' : 'VERIFIED CITIZEN'}</span>
+                <span>{t('ui.badge.verified_citizen')}</span>
               </div>
             </div>
 
             {/* Civilian Information Fields (Protected values like character name, DOB, ID, nationality stay English/raw!) */}
-            <div className={`col-span-8 flex flex-col gap-2 font-sans ${language === 'ar' ? 'text-right' : 'text-left'}`} dir={language === 'ar' ? 'rtl' : 'ltr'}>
+            <div className={`col-span-8 flex flex-col gap-2 font-sans ${t('ui.badge.text_left')}`} dir={t('ui.badge.ltr')}>
               <div>
                 <span className="text-[9px] font-mono text-zinc-400 block">
-                  {language === 'ar' ? 'الاسم الكامل' : 'FULL NAME'}
+                  {t('ui.badge.full_name')}
                 </span>
                 <span className="text-sm font-bold text-white tracking-wide block truncate">
                   {character.name}
@@ -222,7 +220,7 @@ export function NightBadge({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <span className="text-[9px] font-mono text-zinc-400 block">
-                    {language === 'ar' ? 'رقم الهوية' : 'CITIZEN ID'}
+                    {t('ui.badge.citizen_id')}
                   </span>
                   <span className="text-xs font-mono font-bold text-amber-300 block tracking-wider" dir="ltr">
                     {fullNationalId}
@@ -230,7 +228,7 @@ export function NightBadge({
                 </div>
                 <div>
                   <span className="text-[9px] font-mono text-zinc-400 block">
-                    {language === 'ar' ? 'الجنسية' : 'NATIONALITY'}
+                    {t('ui.badge.nationality')}
                   </span>
                   <span className="text-xs font-bold text-zinc-200 block" dir="ltr">
                     {character.nationality || 'American'}
@@ -241,15 +239,15 @@ export function NightBadge({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <span className="text-[9px] font-mono text-zinc-400 block">
-                    {language === 'ar' ? 'المهنة' : 'OCCUPATION'}
+                    {t('ui.badge.occupation')}
                   </span>
                   <span className="text-xs font-medium text-zinc-300 block truncate">
-                    {typeof character.job === 'object' && character.job ? character.job.label : (language === 'ar' ? 'مدني' : 'Civilian')}
+                    {typeof character.job === 'object' && character.job ? character.job.label : t('ui.badge.civilian')}
                   </span>
                 </div>
                 <div>
                   <span className="text-[9px] font-mono text-zinc-400 block">
-                    {language === 'ar' ? 'فصيلة الدم' : 'BLOOD TYPE'}
+                    {t('ui.badge.blood_type')}
                   </span>
                   <span className="text-xs font-mono font-bold text-red-400 block">O+</span>
                 </div>
@@ -264,7 +262,7 @@ export function NightBadge({
               <span className="tracking-widest">IDSAU&lt;&lt;{character.citizenId}&lt;&lt;&lt;&lt;&lt;&lt;01</span>
             </div>
             <span className="text-zinc-600">
-              {language === 'ar' ? 'اضغط [X] للإغلاق · تغلق تلقائياً' : 'Press [X] or Esc to close'}
+              {t('ui.badge.press_x_or_esc_to')}
             </span>
           </div>
         </motion.div>

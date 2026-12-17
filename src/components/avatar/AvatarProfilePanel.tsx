@@ -80,7 +80,7 @@ function actionLabel(action: string): string {
 }
 
 export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePanelProps) {
-  const { language } = useTranslation();
+  const { t } = useTranslation();
   const [oauth, setOauth] = useState<AvatarOAuthStatus | null>(null);
   const [oauthPolling, setOauthPolling] = useState(false);
   const [summary, setSummary] = useState<AvatarProfileSummary | null>(null);
@@ -249,9 +249,7 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
       } catch {}
 
       setNotice(
-        language === 'ar'
-          ? `تم ربط الحساب وتأكيده بنجاح: @${user.name} (${user.id})`
-          : `Account verified and linked successfully: @${user.name} (${user.id})`
+        t('ui.avatar_profile_panel.account_verified_and_linked_successfully', { name: user.name, id: user.id })
       );
     } catch (err) {
       setError(errorMessage(err));
@@ -277,9 +275,7 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
       );
     } catch {}
     setNotice(
-      language === 'ar'
-        ? `تم ربط الحساب وتأكيده بنجاح: @${resolvedUser.name} (${resolvedUser.id})`
-        : `Account verified and linked successfully: @${resolvedUser.name} (${resolvedUser.id})`
+      t('ui.avatar_profile_panel.account_verified_and_linked_successfully', { name: resolvedUser.name, id: resolvedUser.id })
     );
   };
 

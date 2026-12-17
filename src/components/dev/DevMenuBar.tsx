@@ -63,7 +63,7 @@ export function DevMenuBar({
   onToggleMapEditor,
 }: DevMenuBarProps) {
   const [isExpanded, setIsExpanded] = useState(false);
-  const { language } = useTranslation();
+  const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const { grantDevCash, activeCharacter, isPolice, setJob, toggleInventoryItem, hasItem } =
     useGameStore();
@@ -119,7 +119,7 @@ export function DevMenuBar({
                     <button
                       onClick={onClose}
                       className="p-1 rounded-md bg-muted/40 hover:bg-white/10 text-muted-foreground hover:text-white transition border border-border"
-                      title={language === 'ar' ? 'إخفاء شريط المطور (Ctrl+Shift+D)' : 'Hide Dev Toolbar (Ctrl+Shift+D)'}
+                      title={t('ui.dev_menu_bar.hide_dev_toolbar_ctrl_shift')}
                     >
                       <X size={13} />
                     </button>
@@ -133,7 +133,7 @@ export function DevMenuBar({
                       }
                     }}
                     className="p-1 rounded-md bg-destructive/15 hover:bg-destructive/30 text-destructive transition border border-destructive/30"
-                    title={language === 'ar' ? 'إغلاق البرنامج بالكامل (Quit NightOS)' : 'Quit NightOS Application'}
+                    title={t('ui.dev_menu_bar.quit_nightos_application')}
                   >
                     <LogOut size={13} />
                   </button>

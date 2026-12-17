@@ -3,6 +3,8 @@
  * true, so a new panel cannot silently break keys, gating or translations.
  */
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import { MODULE_MANIFEST, KEYBIND_ORDER, type ModuleManifest } from '../src/modules/manifest';
 import { DEFAULT_KEYBINDS, ROBLOX_RESERVED_KEYS } from '../src/lib/settingsStore';
 import { en } from '../src/i18n/locales/en';
@@ -88,6 +90,29 @@ test('English and Arabic have the same keys', () => {
   const missingEn = [...arKeys].filter((k) => !enKeys.has(k));
   assert.deepEqual(missingAr, [], `missing in ar: ${missingAr.join(', ')}`);
   assert.deepEqual(missingEn, [], `missing in en: ${missingEn.join(', ')}`);
+});
+
+test('English and Arabic use the same {placeholders} in every string', () => {
+  const placeholders = (v: unknown) => (typeof v === 'string' ? (v.match(/\{\w+\}/g) ?? []).sort().join() : '');
+  const bad = flatKeys(en).filter((k) => placeholders(lookup(en, k)) !== placeholders(lookup(ar, k)));
+  assert.deepEqual(bad, [], `placeholders differ: ${bad.join(', ')}`);
+});
+
+test('no inline Arabic/English string pairs (use the translation files)', () => {
+  const inline = /language\s*===\s*'ar'\s*\?\s*['`]/g;
+  const hits: string[] = [];
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const full = path.join(dir, name);
+      if (statSync(full).isDirectory()) walk(full);
+      else if (/\.tsx?$/.test(name)) {
+        const text = readFileSync(full, 'utf8');
+        for (const m of text.matchAll(inline)) hits.push(`${full}:${text.slice(0, m.index).split('\n').length}`);
+      }
+    }
+  };
+  walk('src');
+  assert.deepEqual(hits, [], `move these strings into src/i18n/locales: ${hits.join(', ')}`);
 });
 
 console.log(`module contract: ${passed} passed`);

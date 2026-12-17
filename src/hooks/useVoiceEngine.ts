@@ -32,7 +32,7 @@ export interface VoiceEngineStatus {
 }
 
 export function useVoiceEngine({ appState, character, coords }: UseVoiceEngineProps): VoiceEngineStatus {
-  const { language } = useTranslation();
+  const { language, t } = useTranslation();
   const [liveKitService] = useState(() => new LiveKitService());
   const serviceRef = useRef<LiveKitService>(liveKitService);
   const hotkeyManagerRef = useRef<HotkeyManager | null>(null);
@@ -193,14 +193,14 @@ export function useVoiceEngine({ appState, character, coords }: UseVoiceEnginePr
     serviceRef.current?.setVoiceRange(next);
 
     const labels: Record<VoiceRange, string> = {
-      5: language === 'ar' ? 'همس (5 أمتار)' : 'Whisper (5m)',
-      15: language === 'ar' ? 'عادي (15 متراً)' : 'Normal (15m)',
-      35: language === 'ar' ? 'صراخ (35 متراً)' : 'Shout (35m)',
+      5: t('ui.use_voice_engine.whisper_5m'),
+      15: t('ui.use_voice_engine.normal_15m'),
+      35: t('ui.use_voice_engine.shout_35m'),
     };
-    toast.info(language === 'ar' ? 'مدى الصوت' : 'Voice Range', {
+    toast.info(t('ui.use_voice_engine.voice_range'), {
       description: labels[next] || `${next}m`,
     });
-  }, [language, voiceRange]);
+  }, [t, voiceRange]);
 
   const setRadioFrequency = useCallback((freq: string) => {
     setRadioFrequencyState(freq);
@@ -223,7 +223,7 @@ export function useVoiceEngine({ appState, character, coords }: UseVoiceEnginePr
       const citizenId = local ? local[1] : digits;
       if (!citizenId) {
         toast.error('NightPhone', {
-          description: language === 'ar' ? 'رقم هاتف غير صالح.' : 'Invalid phone number.',
+          description: t('ui.use_voice_engine.invalid_phone_number'),
         });
         return;
       }
@@ -237,12 +237,10 @@ export function useVoiceEngine({ appState, character, coords }: UseVoiceEnginePr
       serviceRef.current.setPushToTalk(true);
     }
 
-    toast.success(language === 'ar' ? 'اتصال هاتفي' : 'Phone Call', {
-      description: language === 'ar'
-        ? `تم بدء الاتصال الصوتي المباشر مع #${targetPeerId.replace('citizen-', '')}`
-        : `Connected voice call with #${targetPeerId.replace('citizen-', '')}`,
+    toast.success(t('ui.use_voice_engine.phone_call'), {
+      description: t('ui.use_voice_engine.connected_voice_call_with_citizen', { citizen: targetPeerId.replace('citizen-', '') }),
     });
-  }, [language]);
+  }, [t]);
 
   const endPhoneCall = useCallback(() => {
     setActiveCallTarget(null);
@@ -252,12 +250,10 @@ export function useVoiceEngine({ appState, character, coords }: UseVoiceEnginePr
       serviceRef.current.setPushToTalk(false);
     }
 
-    toast.info(language === 'ar' ? 'اتصال هاتفي' : 'Phone Call', {
-      description: language === 'ar'
-        ? 'تم إنهاء المكالمة والعودة للصوت الموضعي.'
-        : 'Phone call ended. Returned to spatial proximity audio.',
+    toast.info(t('ui.use_voice_engine.phone_call'), {
+      description: t('ui.use_voice_engine.phone_call_ended_returned_to'),
     });
-  }, [language]);
+  }, [t]);
 
   return {
     isTalking,

@@ -5,7 +5,7 @@ import type { ModuleRendererProps } from './context';
 
 /** Night Phone (vendored iframe app; unchanged). */
 export function PhoneModule({ ctx }: ModuleRendererProps) {
-  const { appState, language, notify, voice, game } = ctx;
+  const { appState, t, notify, voice, game } = ctx;
   const { activeCharacter: character, payValetFee, setVehicleState, withdrawMoney, depositMoney, transferMoney, payFine } = game;
   const phoneOpen = ctx.isOpen('phone');
   const setPhoneOpen = ctx.set('phone');
@@ -34,19 +34,19 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
               if (res.success) {
                 notify({
                   title: 'Night Phone Pay',
-                  description: language === 'ar' ? `تم سحب $${amount.toLocaleString()} من البنك` : `Withdrew $${amount.toLocaleString()} from Bank`,
+                  description: t('ui.phone_module.withdrew_amount_from_bank', { amount: amount.toLocaleString() }),
                   type: 'success',
                 });
                 dispatchPhoneNotification({
                   app: 'banking',
-                  title: language === 'ar' ? 'سحب نقدي' : 'Cash Withdrawal',
-                  subtitle: language === 'ar' ? `تم سحب $${amount.toLocaleString()} من حسابك بنجاح` : `Withdrew $${amount.toLocaleString()} from account`,
+                  title: t('ui.phone_module.cash_withdrawal'),
+                  subtitle: t('ui.phone_module.withdrew_amount_from_account', { amount: amount.toLocaleString() }),
                 });
                 return { success: true };
               } else {
                 notify({
                   title: 'Night Phone Pay',
-                  description: res.error || (language === 'ar' ? 'فشلت عملية السحب' : 'Withdrawal failed'),
+                  description: res.error || t('ui.phone_module.withdrawal_failed'),
                   type: 'error',
                 });
                 return { success: false, error: res.error };
@@ -56,19 +56,19 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
               if (res.success) {
                 notify({
                   title: 'Night Phone Pay',
-                  description: language === 'ar' ? `تم إيداع $${amount.toLocaleString()} في البنك` : `Deposited $${amount.toLocaleString()} to Bank`,
+                  description: t('ui.phone_module.deposited_amount_to_bank', { amount: amount.toLocaleString() }),
                   type: 'success',
                 });
                 dispatchPhoneNotification({
                   app: 'banking',
-                  title: language === 'ar' ? 'إيداع بنكي' : 'Bank Deposit',
-                  subtitle: language === 'ar' ? `تم إيداع $${amount.toLocaleString()} في حسابك البنكي` : `Deposited $${amount.toLocaleString()} to bank account`,
+                  title: t('ui.phone_module.bank_deposit'),
+                  subtitle: t('ui.phone_module.deposited_amount_to_bank_account', { amount: amount.toLocaleString() }),
                 });
                 return { success: true };
               } else {
                 notify({
                   title: 'Night Phone Pay',
-                  description: res.error || (language === 'ar' ? 'فشلت عملية الإيداع' : 'Deposit failed'),
+                  description: res.error || t('ui.phone_module.deposit_failed'),
                   type: 'error',
                 });
                 return { success: false, error: res.error };
@@ -78,19 +78,19 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
               if (res.success) {
                 notify({
                   title: 'Night Phone Pay',
-                  description: language === 'ar' ? `تم تحويل $${amount.toLocaleString()} إلى المواطن #${target}` : `Transferred $${amount.toLocaleString()} to Citizen #${target}`,
+                  description: t('ui.phone_module.transferred_amount_to_citizen_target', { amount: amount.toLocaleString(), target }),
                   type: 'success',
                 });
                 dispatchPhoneNotification({
                   app: 'banking',
-                  title: language === 'ar' ? 'حوالة بنكية صادرة' : 'Outgoing Wire Transfer',
-                  subtitle: language === 'ar' ? `تم تحويل $${amount.toLocaleString()} إلى المواطن #${target}` : `Transferred $${amount.toLocaleString()} to Citizen #${target}`,
+                  title: t('ui.phone_module.outgoing_wire_transfer'),
+                  subtitle: t('ui.phone_module.transferred_amount_to_citizen_target', { amount: amount.toLocaleString(), target }),
                 });
                 return { success: true };
               } else {
                 notify({
                   title: 'Night Phone Pay',
-                  description: res.error || (language === 'ar' ? 'فشلت عملية التحويل' : 'Transfer failed'),
+                  description: res.error || t('ui.phone_module.transfer_failed'),
                   type: 'error',
                 });
                 return { success: false, error: res.error };
@@ -103,24 +103,20 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
             if (res.success && res.fine) {
               soundManager.cash();
               notify({
-                title: language === 'ar' ? 'سداد مخالفة' : 'Citation Paid',
-                description: language === 'ar'
-                  ? `تم سداد المخالفة بنجاح: "${res.fine.reason}" بقيمة $${res.fine.amount.toLocaleString()}`
-                  : `Successfully paid citation: "${res.fine.reason}" for $${res.fine.amount.toLocaleString()}`,
+                title: t('ui.phone_module.citation_paid'),
+                description: t('ui.phone_module.successfully_paid_citation_reason_for', { reason: res.fine.reason, amount: res.fine.amount.toLocaleString() }),
                 type: 'success',
               });
               dispatchPhoneNotification({
                 app: 'banking',
-                title: language === 'ar' ? 'سداد فاتورة' : 'Invoice Paid',
-                subtitle: language === 'ar'
-                  ? `تم خصم $${res.fine.amount.toLocaleString()} لسداد المخالفة`
-                  : `Deducted $${res.fine.amount.toLocaleString()} for citation payment`,
+                title: t('ui.phone_module.invoice_paid'),
+                subtitle: t('ui.phone_module.deducted_amount_for_citation_payment', { amount: res.fine.amount.toLocaleString() }),
               });
               return { success: true };
             } else {
               notify({
-                title: language === 'ar' ? 'خطأ في السداد' : 'Payment Failed',
-                description: res.error || (language === 'ar' ? 'فشل سداد المخالفة' : 'Could not pay citation'),
+                title: t('ui.phone_module.payment_failed'),
+                description: res.error || t('ui.phone_module.could_not_pay_citation'),
                 type: 'error',
               });
               return { success: false, error: res.error };

@@ -26,7 +26,7 @@ interface DynamicIslandNotificationProps {
 }
 
 export function DynamicIslandNotification({ onOpenPhone }: DynamicIslandNotificationProps) {
-  const { language } = useTranslation();
+  const { t } = useTranslation();
   const [current, setCurrent] = useState<PhoneNotificationData | null>(null);
 
   useEffect(() => {
@@ -130,7 +130,7 @@ export function DynamicIslandNotification({ onOpenPhone }: DynamicIslandNotifica
 
             {/* Click to open badge */}
             <div className="flex items-center gap-1 text-[10px] text-muted-foreground group-hover:text-white transition-colors pl-1">
-              <span>{language === 'ar' ? 'فتح' : 'Open'}</span>
+              <span>{t('ui.dynamic_island_notification.open')}</span>
               <ChevronRight className="size-3.5" />
             </div>
           </div>
