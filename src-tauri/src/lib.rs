@@ -4,6 +4,7 @@ pub mod device;
 pub mod input;
 pub mod overlay;
 pub mod server;
+pub mod session;
 pub mod state;
 pub mod watcher;
 
@@ -153,6 +154,10 @@ pub fn run() {
             commands::set_keybinds,
             commands::get_diagnostics,
             commands::exit_app,
+            session::session_token_get,
+            session::session_token_set,
+            session::session_token_clear,
+            session::open_sign_in_page,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NightOS Tauri application");
