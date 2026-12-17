@@ -13,7 +13,7 @@ use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::webview::WebviewWindowBuilder;
-use tauri::{Emitter, Manager, WebviewUrl};
+use tauri::WebviewUrl;
 
 /// Rotating log file in the app log directory (what "Copy diagnostics"
 /// points to); debug builds also print to stdout.
