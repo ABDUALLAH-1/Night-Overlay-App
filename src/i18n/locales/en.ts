@@ -194,6 +194,14 @@ export const en: TranslationSchema = {
     open_hint: 'Press {key} to open NightOS',
     return_hint: '{key} or Esc: back to the game',
   },
+  systems: {
+    inventory_title: 'NightInventory',
+    access_denied: 'Access Denied',
+    no_phone: 'You do not have a NightPhone in your inventory!',
+    no_radio: 'You do not have a NightRadio in your inventory!',
+    police_hub_only: 'NightPoliceHub is restricted to police officers only!',
+    mdt_only: 'NightMDT Terminal is restricted to police officers only!',
+  },
   hud: {
     health: 'Health',
     armor: 'Armor',

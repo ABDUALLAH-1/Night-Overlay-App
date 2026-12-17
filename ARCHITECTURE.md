@@ -101,6 +101,7 @@ NightOS Overlay/
 │   │   ├── NightLoadingScreen.tsx # High-fidelity asset preloader & boot screen
 │   │   ├── NightCharacters.tsx # Persona Selector & Creator (Max 2 characters)
 │   │   ├── NightAuth.tsx       # Authentication & security gate
+│   │   ├── PreGameRouter.tsx   # Loading → sign-in → characters, shown while the overlay is interactive
 │   │   └── InGameScreen.tsx    # In-game control & HUD container
 │   │
 │   ├── components/
@@ -146,6 +147,7 @@ NightOS Overlay/
 │       ├── coordinateEngine.ts # 2D GPS & Zone tracking engine
 │       ├── soundManager.ts     # Audio playback manager
 │       ├── settingsStore.ts    # Persistent settings storage
+│       ├── overlaySystems.ts   # Registry of keybind-toggled panels and their roleplay rules
 │       └── utils.ts            # clsx / twMerge utility
 │
 ├── public/                     # Static assets and prebuilt iframe apps (see public/VENDOR.md)

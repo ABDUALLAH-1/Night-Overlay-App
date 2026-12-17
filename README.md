@@ -242,7 +242,7 @@ The product is **NightOS Overlay** everywhere. Two old names stay on purpose: th
 ### Adding a panel
 1. Create `src/components/systems/NightThing.tsx` and render it from `App.tsx` with an `isOpen` state and an `onClose`.
 2. **Widget** (stays beside the game, like the phone or radio): call `useRegisterWidgetRect('thing', isOpen, ref)` so it can be clicked with `Alt` held while the overlay is passive. **Menu** (needs the mouse and keyboard, like the ATM or the MDT): add its open flag to `isMenuOpen` in `App.tsx`. The overlay is interactive while it is open and hands focus back to Roblox when it closes.
-3. For a hotkey, add the action to `KeybindAction` and `DEFAULT_KEYBINDS` in `src/lib/settingsStore.ts`, and to `TOGGLE_SYSTEMS` in `src/hooks/useOverlayKeybinds.ts`. Only F-keys work while Roblox has focus (`GLOBAL_HOTKEY_ACTIONS`).
+3. For a hotkey, add the action to `KeybindAction` and `DEFAULT_KEYBINDS` in `src/lib/settingsStore.ts`, and an entry (with its item or police rule) to `OVERLAY_SYSTEMS` in `src/lib/overlaySystems.ts`. Only F-keys work while Roblox has focus (`GLOBAL_HOTKEY_ACTIONS`).
 4. A rarely used, heavy panel can load on demand with `React.lazy`, as the dev bar and map editor do.
 
 ### Adding an iframe app

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Loader2, Settings, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
+import { Loader2, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 
 // Types
@@ -8,9 +8,7 @@ import type { AppState, CharacterData, ZoneType } from '@/types';
 import type { AvatarDraft, AvatarVerificationResult } from '@/shared/avatar';
 
 // Screens
-import { NightLoadingScreen } from '@/screens/NightLoadingScreen';
-import { NightAuth } from '@/screens/NightAuth';
-import { NightCharacters } from '@/screens/NightCharacters';
+import { PreGameRouter } from '@/screens/PreGameRouter';
 import { InGameScreen } from '@/screens/InGameScreen';
 import { NightUpdateRequired } from '@/screens/NightUpdateRequired';
 import { authApi, serverMessage, type Account, type ServerMessage } from '@/lib/authApi';
@@ -450,11 +448,12 @@ export default function App() {
       const promptText = language === 'ar'
         ? (nearbyInteractive.type === 'atm' ? 'استخدام الصراف الآلي' : nearbyInteractive.type === 'vehicleshop' ? 'معرض السيارات' : nearbyInteractive.label)
         : nearbyInteractive.label;
-      setNearbyPrompt(`[E] - ${promptText}`);
+      // E only reaches the overlay while it is interactive, so show F8 first.
+      setNearbyPrompt(`[${overlayMode.interactive ? 'E' : interactKey}] - ${promptText}`);
     } else {
       setNearbyPrompt(null);
     }
-  }, [appState, nearbyInteractive, atmOpen, vehicleShopOpen, language]);
+  }, [appState, nearbyInteractive, atmOpen, vehicleShopOpen, language, overlayMode.interactive, interactKey]);
 
   // Listen to Game Session Updates from Tauri Core (PlaceID Matching & Roblox Identity)
   useEffect(() => {
@@ -576,9 +575,9 @@ export default function App() {
     const api = window.nightosAPI;
     if (!api?.onHotkeyToggle) return;
     return api.onHotkeyToggle((system: string) => {
-      runOverlaySystem(system, overlayHandlers, language);
+      runOverlaySystem(system, overlayHandlers, t);
     });
-  }, [overlayHandlers, language]);
+  }, [overlayHandlers, t]);
 
   // Send keybinds to the native hook once at startup; later edits sync from the store.
   useEffect(() => {
@@ -1128,53 +1127,25 @@ export default function App() {
         }}
       />
 
-      {/* Pre-game settings: identity, keybinds and voice must be reachable
-          before spawning so the player can fix a missing Roblox identity. */}
-      {showPreGame && (appState === 'SELECT_CHARACTER' || appState === 'CREATE_CHARACTER') && (
-        <button
-          type="button"
-          onClick={() => setSettingsOpen(true)}
-          className="fixed top-4 right-4 z-[9995] pointer-events-auto flex items-center gap-2 rounded-lg border border-white/10 bg-[#0b0e14]/90 px-3 py-2 text-xs font-medium text-zinc-300 transition-colors hover:border-white/25 hover:text-white"
-          title="Settings (Escape)"
-        >
-          <Settings className="size-4" />
-          <span>Settings</span>
-        </button>
-      )}
-
       {updateRequired && <NightUpdateRequired />}
 
-      {/* Primary State Router: Fullscreen Sequence (Loading -> Sign-In -> 2-Persona Screen -> Enter City) */}
+      <PreGameRouter
+        appState={appState}
+        visible={showPreGame}
+        onLoadingReady={handleLoadingReady}
+        authReason={authReason}
+        onAuthenticated={applyAccount}
+        characters={characters}
+        selectedCharIndex={selectedCharIndex}
+        robloxSession={robloxSession}
+        onSelectCharacter={selectCharacter}
+        onDeleteCharacter={deleteCharacter}
+        onFinish={handleFinishCharacter}
+        onEnterTown={handleEnterTown}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
+
       <AnimatePresence mode="sync">
-        {appState === 'LOADING' && (
-          <NightLoadingScreen
-            active={showPreGame}
-            key="loading"
-            onReady={handleLoadingReady}
-          />
-        )}
-
-        {showPreGame && appState === 'SIGN_IN' && (
-          <NightAuth
-            key="auth"
-            reason={authReason}
-            onAuthenticated={applyAccount}
-          />
-        )}
-
-        {showPreGame && (appState === 'SELECT_CHARACTER' || appState === 'CREATE_CHARACTER') && (
-          <NightCharacters
-            key="charcreator"
-            characters={characters}
-            selectedCharIndex={selectedCharIndex}
-            robloxSession={robloxSession}
-            onSelectCharacter={selectCharacter}
-            onDeleteCharacter={deleteCharacter}
-            onFinish={handleFinishCharacter}
-            onPlay={handleEnterTown}
-          />
-        )}
-
         {appState === 'IN_GAME' && (
           <InGameScreen
             key="ingame"

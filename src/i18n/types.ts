@@ -194,6 +194,14 @@ export interface TranslationSchema {
     open_hint: string;
     return_hint: string;
   };
+  systems: {
+    inventory_title: string;
+    access_denied: string;
+    no_phone: string;
+    no_radio: string;
+    police_hub_only: string;
+    mdt_only: string;
+  };
   hud: {
     health: string;
     armor: string;
