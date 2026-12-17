@@ -8,7 +8,6 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import { coordinateEngine } from '@/lib/coordinateEngine';
 import type { CharacterData, OwnedVehicle, InventoryItem, CharacterJob, CharacterFine } from '@/types';
 
 // Standard Starter Inventory for newly created characters (24 total slots)
@@ -172,6 +171,16 @@ async function postMoneyTransaction(tx: {
   return { success: true, cash, bank, fine: body.fine };
 }
 
+/** Job ids the backend treats as police (its default POLICE_JOB_IDS). */
+export const POLICE_JOB_IDS = ['police', 'sheriff', 'state_police', 'highway_patrol', 'swat'];
+
+/** Exact, case-insensitive job id match; a job's label never counts. */
+export function isPoliceJob(job: CharacterJob | string | undefined | null): boolean {
+  if (!job) return false;
+  const id = String(typeof job === 'string' ? job : (job.name ?? '')).trim().toLowerCase();
+  return id !== '' && POLICE_JOB_IDS.includes(id);
+}
+
 export const gameStore = {
   // Snapshot getter for useSyncExternalStore
   getState: (): GameStoreState => state,
@@ -284,11 +293,7 @@ export const gameStore = {
     const imei = `35${Math.floor(1000000000000 + Math.random() * 9000000000000)}`;
     const phoneNumber = newChar.phone || `555-0${citizenId}`;
 
-    const isPolice =
-      newChar.job &&
-      (typeof newChar.job === 'string'
-        ? newChar.job.toLowerCase().includes('police')
-        : newChar.job.name.toLowerCase().includes('police'));
+    const isPolice = isPoliceJob(newChar.job);
 
     const starterInventory: (InventoryItem | null)[] = [
       {
@@ -810,35 +815,9 @@ export const gameStore = {
     });
   },
 
-  isPolice: (): boolean => {
-    const char = gameStore.getActiveCharacter();
-    const job = char.job;
-    const jobName = job ? (typeof job === 'object' ? job.name : String(job)) : '';
-    const lower = jobName.toLowerCase();
-    const isJobPolice = (
-      lower.includes('police') ||
-      lower.includes('sheriff') ||
-      lower.includes('lspd') ||
-      lower.includes('cop') ||
-      lower === 'leo'
-    );
-    if (isJobPolice) return true;
-
-    // Check live ER:LC server team
-    try {
-      const liveTeam = coordinateEngine.getState().team;
-      if (liveTeam) {
-        const liveLower = String(liveTeam).toLowerCase();
-        if (liveLower.includes('police') || liveLower.includes('sheriff')) {
-          return true;
-        }
-      }
-    } catch {
-      // ignore
-    }
-
-    return false;
-  },
+  // Same rule as the backend (isPoliceJob in backend-standalone/src/middleware/auth.js):
+  // exact job ids only. The server decides access; this only hides what it would refuse.
+  isPolice: (): boolean => isPoliceJob(gameStore.getActiveCharacter().job),
 
   setJob: (job: CharacterJob | string) => {
     const char = gameStore.getActiveCharacter();
