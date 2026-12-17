@@ -1,0 +1,39 @@
+# Owner decisions
+
+Decisions the owner has made about NightOS Overlay, newest first. Each one holds until the owner changes it. Add new ones here in the PR that acts on them.
+
+## 17 December 2026
+
+**GitHub and NightUi are the only homes of the project.** Source code, docs, decisions and PR reviews live in this repository. The running backend, its secrets and the database backups live on the NightUi server (Awtad). The owner's PC is only used to download released builds and test them in Roblox. An outside agent with access to this repo alone should be able to understand the whole project.
+
+**Builds run on GitHub.** CI checks every pull request. Pushing a `vX.Y.Z` tag builds the installer and publishes it as a GitHub release (README, "Release"). Nothing is built on the owner's PC.
+
+**Work is task-based; the phase plan is cancelled.** The Lead splits the owner's asks into tasks for the agents. There is no roadmap of phases to follow. The old phase plan (`docs/FOUNDATION-PLAN.md`) is in the git history only.
+
+**Current focus: fix and harden what exists.** Audit findings and fixes come before new features. New features start only when the owner asks for them.
+
+**The roles and permissions redesign is parked.** Not to be started until the owner reopens it.
+
+**A team of Claude agents, coordinated by a Lead.** The owner talks only to the Lead (the project chat). Standing agents each own one area: Backend, API & Auth; Database; Desktop Overlay; UI & RP Features; QA, Build & Release. Lanes and rules are in [`CLAUDE.md`](../CLAUDE.md). Every change is a pull request that QA reviews before merge.
+
+**Claude only.** Files and settings left by other AI tools were removed from the project.
+
+**Repository clean-up.** Files that only made sense on one PC, the unused Docker stack, the database wipe script and finished plans were removed (list in `CHANGELOG.md`). They remain in the git history.
+
+## 16–17 December 2026
+
+**Sign-in needs both Discord and Roblox, through their official OAuth pages.** No fallback: if either is down, nobody signs in. Discord is the account and must be a member of the Night Town server, with the whitelist role and none of the blocked roles (banned, not whitelisted). Roblox is the player identity (name, ID, avatar). A NightBot Roblox link, when there is one, must match. Details: [`ACCOUNTS.md`](ACCOUNTS.md).
+
+**One product name: NightOS Overlay.** The bundle identifier `com.nightrp.nightui` and the host `nightui.awtadlabs.com` keep their old names so installs upgrade in place.
+
+**The overlay is passive by default.** Every click and key goes to Roblox. F8 makes the overlay interactive; menus make it interactive while they are open.
+
+## Standing rules (since the revival, 15–16 December 2026)
+
+- **Revive, don't rewrite.** Improve the existing app; no rebuild from scratch.
+- **No file is deleted** without the owner approving the exact list.
+- **Production database writes and production deploys** happen only on the owner's own words, with a backup first.
+- **Secrets** are set by the owner in the NightUi environment through the Awtad panel. Never in chat or git.
+- **Hotkeys are F-keys only.** F9, F11 and F12 belong to Roblox and are never used.
+- **Money, prices, jobs and permissions are decided on the server**, never trusted from the client.
+- **Language:** the owner gets answers in Egyptian Arabic when writing in Arabic; agents work and write in English.
