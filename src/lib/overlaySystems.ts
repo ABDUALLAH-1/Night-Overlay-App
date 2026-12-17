@@ -1,54 +1,26 @@
-import type { TranslationKey } from '@/i18n';
+import { getModule, KEYBIND_ORDER, type DeniedMessage, type ModuleId, type ModuleManifest } from '@/modules/manifest';
 import type { KeybindAction } from '@/lib/settingsStore';
 
-type Setter = (val: boolean | ((prev: boolean) => boolean)) => void;
-
-export interface SystemSetters {
-  setPhoneOpen: Setter;
-  setInventoryOpen: Setter;
-  setRadioOpen: Setter;
-  setPoliceHubOpen: Setter;
-  setMdtOpen: Setter;
-  setMapOpen?: Setter;
+export interface AccessContext {
+  hasItem: (name: string) => boolean;
+  isPolice: () => boolean;
 }
 
-/** A panel that a keybind toggles in game, with the roleplay rule that gates it. */
-export interface OverlaySystem {
-  action: KeybindAction;
-  setter: (s: SystemSetters) => Setter | undefined;
-  /** Inventory item the player must carry. */
-  requiresItem?: string;
-  policeOnly?: boolean;
-  /** Toast shown when the rule refuses the key. */
-  denied?: { title: TranslationKey; description: TranslationKey };
+/**
+ * The roleplay rule that gates a module, from its manifest. Returns null when
+ * the player may open it, otherwise the toast for the rule that refused
+ * (police first, then items), or `{}` when that rule has no toast.
+ */
+export function checkModuleAccess(module: ModuleManifest, ctx: AccessContext): Partial<DeniedMessage> | null {
+  const rules = module.requires;
+  if (!rules) return null;
+  if (rules.police && !ctx.isPolice()) return module.denied?.police ?? {};
+  if (rules.anyItem && !rules.anyItem.some((item) => ctx.hasItem(item))) return module.denied?.item ?? {};
+  return null;
 }
 
-// Checked in this order, so a legacy duplicate key keeps opening the same system.
-export const OVERLAY_SYSTEMS: readonly OverlaySystem[] = [
-  {
-    action: 'phone',
-    setter: (s) => s.setPhoneOpen,
-    requiresItem: 'phone',
-    denied: { title: 'systems.inventory_title', description: 'systems.no_phone' },
-  },
-  { action: 'inventory', setter: (s) => s.setInventoryOpen },
-  {
-    action: 'radio',
-    setter: (s) => s.setRadioOpen,
-    requiresItem: 'radio',
-    denied: { title: 'systems.inventory_title', description: 'systems.no_radio' },
-  },
-  { action: 'map', setter: (s) => s.setMapOpen },
-  {
-    action: 'policeHub',
-    setter: (s) => s.setPoliceHubOpen,
-    policeOnly: true,
-    denied: { title: 'systems.access_denied', description: 'systems.police_hub_only' },
-  },
-  {
-    action: 'mdt',
-    setter: (s) => s.setMdtOpen,
-    policeOnly: true,
-    denied: { title: 'systems.access_denied', description: 'systems.mdt_only' },
-  },
-];
+/** Modules a keybind toggles in game, in lookup order. */
+export const OVERLAY_SYSTEMS: readonly { action: KeybindAction; id: ModuleId }[] = KEYBIND_ORDER.map((id) => ({
+  action: getModule(id).keybind!,
+  id,
+}));

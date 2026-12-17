@@ -2,6 +2,13 @@ import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Loader2, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
+import { notify } from '@/lib/notify';
+import { usePanels } from '@/modules/usePanels';
+import { PanelHost } from '@/modules/PanelHost';
+import type { ModuleContext } from '@/modules/context';
+import type { ModuleId } from '@/modules/manifest';
+import { getModule } from '@/modules/manifest';
+import { checkModuleAccess } from '@/lib/overlaySystems';
 
 // Types
 import type { AppState, CharacterData, ZoneType } from '@/types';
@@ -54,28 +61,6 @@ import { avatarApi, AvatarApiError } from '@/lib/avatarApi';
 import { coordinateEngine, useCoordinates, type ErlcKillLog } from '@/lib/coordinateEngine';
 import { useTranslation } from '@/i18n';
 
-const notify = (props: {
-  title: string;
-  description?: string;
-  type?: 'success' | 'error' | 'inform' | 'warning';
-}) => {
-  switch (props.type) {
-    case 'success':
-      toast.success(props.title, { description: props.description });
-      break;
-    case 'error':
-      toast.error(props.title, { description: props.description });
-      break;
-    case 'warning':
-      toast.warning(props.title, { description: props.description });
-      break;
-    case 'inform':
-    default:
-      toast.info(props.title, { description: props.description });
-      break;
-  }
-};
-
 export default function App() {
   const { language, t } = useTranslation();
   const [appState, setAppState] = useState<AppState>('LOADING');
@@ -100,6 +85,40 @@ export default function App() {
     updatePin,
     resetSession,
   } = useGameStore();
+  const game = useGameStore();
+
+  // One open/closed flag per module (src/modules/manifest.ts).
+  const panels = usePanels();
+  const {
+    inventory: inventoryOpen,
+    phone: phoneOpen,
+    radio: radioOpen,
+    policeHub: policeHubOpen,
+    mdt: mdtOpen,
+    death: isDead,
+    badge: badgeOpen,
+    atm: atmOpen,
+    vehicleShop: vehicleShopOpen,
+    map: mapOpen,
+    pauseMenu: pauseMenuOpen,
+    settings: settingsOpen,
+    devMenu: devMenuOpen,
+    mapEditor: mapEditorOpen,
+  } = panels.open;
+  const setInventoryOpen = panels.setter('inventory');
+  const setPhoneOpen = panels.setter('phone');
+  const setRadioOpen = panels.setter('radio');
+  const setPoliceHubOpen = panels.setter('policeHub');
+  const setMdtOpen = panels.setter('mdt');
+  const setIsDead = panels.setter('death');
+  const setBadgeOpen = panels.setter('badge');
+  const setAtmOpen = panels.setter('atm');
+  const setVehicleShopOpen = panels.setter('vehicleShop');
+  const setMapOpen = panels.setter('map');
+  const setPauseMenuOpen = panels.setter('pauseMenu');
+  const setSettingsOpen = panels.setter('settings');
+  const setDevMenuOpen = panels.setter('devMenu');
+  const setMapEditorOpen = panels.setter('mapEditor');
 
   // The signed-in account is the only source of the player's identity.
   const [account, setAccount] = useState<Account | null>(null);
@@ -261,19 +280,7 @@ export default function App() {
     resetSession();
     setAccount(null);
     setRobloxSession({});
-    setSettingsOpen(false);
-    setPauseMenuOpen(false);
-    setMapOpen(false);
-    setMapEditorOpen(false);
-    setMdtOpen(false);
-    setPoliceHubOpen(false);
-    setPhoneOpen(false);
-    setInventoryOpen(false);
-    setAtmOpen(false);
-    setRadioOpen(false);
-    setBadgeOpen(false);
-    setVehicleShopOpen(false);
-    setDevMenuOpen(false);
+    panels.closeWhere((m) => Boolean(m.closeOnSignOut));
     setAuthReason(reason);
     setAppState('SIGN_IN');
   };
@@ -323,17 +330,6 @@ export default function App() {
   });
 
   const currentZone: ZoneType = appState === 'IN_GAME' ? activeZone : null;
-  const [atmOpen, setAtmOpen] = useState(false);
-  const [phoneOpen, setPhoneOpen] = useState(false);
-  const [inventoryOpen, setInventoryOpen] = useState(false);
-  const [badgeOpen, setBadgeOpen] = useState(false);
-  const [isDead, setIsDead] = useState(false);
-  const [policeHubOpen, setPoliceHubOpen] = useState(false);
-  const [radioOpen, setRadioOpen] = useState(false);
-  const [mdtOpen, setMdtOpen] = useState(false);
-  const [vehicleShopOpen, setVehicleShopOpen] = useState(false);
-  const [mapOpen, setMapOpen] = useState(false);
-  const [mapEditorOpen, setMapEditorOpen] = useState(false);
 
   // Officers fine players from other computers; opening the phone or the ATM
   // picks up fines issued since the characters were loaded.
@@ -343,9 +339,6 @@ export default function App() {
   // Stays mounted after the first open so an unsaved drawing survives closing it.
   const [mapEditorLoaded, setMapEditorLoaded] = useState(false);
   if (mapEditorOpen && !mapEditorLoaded) setMapEditorLoaded(true);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [pauseMenuOpen, setPauseMenuOpen] = useState(false);
-  const [devMenuOpen, setDevMenuOpen] = useState(false);
 
   // Any API call can learn the session ended (whitelist lost, revoked
   // elsewhere) or that this build is too old; apiClient announces both.
@@ -374,16 +367,7 @@ export default function App() {
   // display-only and take clicks only while the player holds Alt, so the
   // keyboard never leaves the game.
   const isMenuOpen =
-    settingsOpen ||
-    mapOpen ||
-    mapEditorOpen ||
-    pauseMenuOpen ||
-    inventoryOpen ||
-    policeHubOpen ||
-    mdtOpen ||
-    vehicleShopOpen ||
-    devMenuOpen ||
-    atmOpen ||
+    panels.anyOpen((m) => Boolean(m.takesInput)) ||
     avatarGateBusy ||
     baselineSetupOpen ||
     avatarGateResult !== null ||
@@ -419,7 +403,7 @@ export default function App() {
     };
   }, [overlayRequest]);
 
-  const isFullScreenModal = showPreGame || isDead || settingsOpen || mapOpen || mapEditorOpen;
+  const isFullScreenModal = showPreGame || panels.anyOpen((m) => Boolean(m.backdrop));
 
   // ─── Coordinate Engine: Automatic Safe / Red Zone Detection ───
   useEffect(() => {
@@ -470,7 +454,7 @@ export default function App() {
         unsubscribe();
       };
     }
-  }, []);
+  }, [setDevMenuOpen]);
 
   // Secret Developer Hotkey Listener: Ctrl + Shift + D (DevMenuBar) and Ctrl + Shift + M (Map Editor)
   useEffect(() => {
@@ -487,7 +471,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleSecretKey);
     return () => window.removeEventListener('keydown', handleSecretKey);
-  }, []);
+  }, [setDevMenuOpen, setMapEditorOpen]);
 
   // Auto-close ATM or Dealership when walking away from interaction coordinates
   useEffect(() => {
@@ -497,7 +481,7 @@ export default function App() {
     if (nearbyInteractive?.type !== 'vehicleshop') {
       setVehicleShopOpen((open) => (open ? false : open));
     }
-  }, [nearbyInteractive?.type]);
+  }, [nearbyInteractive?.type, setAtmOpen, setVehicleShopOpen]);
 
   // ─── ER:LC Server API KillLog Listener ───
   // Automated detection of player deaths via official ER:LC Server API KillLogs
@@ -518,7 +502,7 @@ export default function App() {
     return () => {
       unsubscribe();
     };
-  }, [appState, language]);
+  }, [appState, language, setIsDead]);
 
   // ─── ER:LC Central Live Polling Engine ───
   // The renderer reads the local server proxy, which owns the API key, the
@@ -550,23 +534,13 @@ export default function App() {
       hasItem,
       isPolice,
       nearbyInteractive,
-      setAtmOpen,
-      setPhoneOpen,
-      setInventoryOpen,
-      setRadioOpen,
-      setPoliceHubOpen,
-      setMdtOpen,
-      setBadgeOpen,
-      setVehicleShopOpen,
-      setMapOpen,
-      setSettingsOpen,
-      setPauseMenuOpen,
+      panels,
       interactive: overlayMode.interactive,
       interactionIdle: overlayMode.requested && !isMenuOpen,
       requestInteraction: overlayMode.request,
       releaseInteraction: overlayMode.release,
     }),
-    [appState, hasItem, isPolice, nearbyInteractive, overlayMode, isMenuOpen]
+    [appState, hasItem, isPolice, nearbyInteractive, panels, overlayMode, isMenuOpen]
   );
 
   // Global hotkeys from the Rust keyboard hook (fired only while the game, not
@@ -626,6 +600,40 @@ export default function App() {
   if (!isAwake) {
     return null;
   }
+
+  // Opens or toggles a module through its roleplay rules (src/modules/manifest.ts).
+  const requestModule = (id: ModuleId, how: 'open' | 'toggle', options?: { silent?: boolean }) => {
+    const denied = checkModuleAccess(getModule(id), { hasItem, isPolice });
+    if (denied) {
+      if (!options?.silent && denied.title && denied.description) {
+        notify({ title: t(denied.title), description: t(denied.description), type: 'error' });
+      }
+      return;
+    }
+    panels.setter(id)(how === 'open' ? true : (prev) => !prev);
+  };
+
+  const moduleCtx: ModuleContext = {
+    appState,
+    setAppState,
+    game,
+    voice,
+    account,
+    robloxSession,
+    language,
+    t,
+    notify,
+    panels,
+    isOpen: (id) => panels.open[id],
+    set: panels.setter,
+    request: requestModule,
+    onLogout: () => {
+      void handleLogout();
+    },
+    onLogoutEverywhere: () => {
+      void handleLogoutEverywhere();
+    },
+  };
 
   return (
     <div
@@ -1127,6 +1135,8 @@ export default function App() {
         }}
       />
 
+      <PanelHost ctx={moduleCtx} />
+
       {updateRequired && <NightUpdateRequired />}
 
       <PreGameRouter
@@ -1287,6 +1297,8 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      <PanelHost ctx={moduleCtx} late />
 
       {/* Admin / Dev Map & Region Editor (draw polygons, safe/red zones, ATMs, Dealerships) */}
       {mapEditorLoaded && (

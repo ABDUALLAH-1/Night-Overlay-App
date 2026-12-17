@@ -200,7 +200,27 @@ export interface TranslationSchema {
     no_phone: string;
     no_radio: string;
     police_hub_only: string;
+    badge_denied_title: string;
+    badge_police_only: string;
+    no_badge: string;
     mdt_only: string;
+  };
+  modules: {
+    failed: string;
+    inventory: string;
+    phone: string;
+    radio: string;
+    policeHub: string;
+    mdt: string;
+    death: string;
+    badge: string;
+    atm: string;
+    vehicleShop: string;
+    map: string;
+    pauseMenu: string;
+    settings: string;
+    devMenu: string;
+    mapEditor: string;
   };
   hud: {
     health: string;

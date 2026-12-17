@@ -3,21 +3,19 @@ import type { AppState } from '@/types';
 import type { InteractivePoint } from '@/lib/coordinateEngine';
 import { toast } from 'sonner';
 import { settingsStore, normalizeKey } from '@/lib/settingsStore';
-import { OVERLAY_SYSTEMS, type SystemSetters } from '@/lib/overlaySystems';
+import { OVERLAY_SYSTEMS, checkModuleAccess } from '@/lib/overlaySystems';
+import { getModule } from '@/modules/manifest';
+import type { PanelControls } from '@/modules/usePanels';
 import { useTranslation, type TranslationKey } from '@/i18n';
 
 type Translate = (key: TranslationKey) => string;
 
-export interface KeybindHandlers extends SystemSetters {
+export interface KeybindHandlers {
   appState: AppState;
   hasItem: (name: string) => boolean;
   isPolice: () => boolean;
   nearbyInteractive: InteractivePoint | null;
-  setAtmOpen: (val: boolean | ((prev: boolean) => boolean)) => void;
-  setBadgeOpen?: (val: boolean | ((prev: boolean) => boolean)) => void;
-  setVehicleShopOpen?: (val: boolean | ((prev: boolean) => boolean)) => void;
-  setSettingsOpen?: (val: boolean | ((prev: boolean) => boolean)) => void;
-  setPauseMenuOpen?: (val: boolean | ((prev: boolean) => boolean)) => void;
+  panels: PanelControls;
   /** The overlay currently takes the mouse and keyboard. */
   interactive: boolean;
   /** Interactive only because the player pressed "Use Overlay"; no menu is open. */
@@ -27,17 +25,7 @@ export interface KeybindHandlers extends SystemSetters {
 }
 
 function closeAllSystems(h: KeybindHandlers) {
-  h.setInventoryOpen(false);
-  h.setPhoneOpen(false);
-  h.setRadioOpen(false);
-  h.setAtmOpen(false);
-  h.setPoliceHubOpen(false);
-  h.setMdtOpen(false);
-  h.setBadgeOpen?.(false);
-  h.setVehicleShopOpen?.(false);
-  h.setMapOpen?.(false);
-  h.setSettingsOpen?.(false);
-  h.setPauseMenuOpen?.(false);
+  h.panels.closeWhere((m) => Boolean(m.closeWithAll));
 }
 
 /**
@@ -66,10 +54,10 @@ export function runOverlaySystem(system: string, h: KeybindHandlers, t: Translat
 
   // Pause Menu in game; Settings in pre-game menus
   if (system === 'settings') {
-    if (h.appState === 'IN_GAME' && h.setPauseMenuOpen) {
-      h.setPauseMenuOpen((prev) => !prev);
+    if (h.appState === 'IN_GAME') {
+      h.panels.setter('pauseMenu')((prev) => !prev);
     } else {
-      h.setSettingsOpen?.((prev) => !prev);
+      h.panels.setter('settings')((prev) => !prev);
     }
     return true;
   }
@@ -78,12 +66,11 @@ export function runOverlaySystem(system: string, h: KeybindHandlers, t: Translat
 
   const toggle = OVERLAY_SYSTEMS.find((entry) => entry.action === system);
   if (toggle) {
-    const allowed =
-      (!toggle.requiresItem || h.hasItem(toggle.requiresItem)) && (!toggle.policeOnly || h.isPolice());
-    if (!allowed && toggle.denied) {
-      toast.error(t(toggle.denied.title), { description: t(toggle.denied.description) });
-    } else {
-      toggle.setter(h)?.((prev) => !prev);
+    const denied = checkModuleAccess(getModule(toggle.id), h);
+    if (!denied) {
+      h.panels.setter(toggle.id)((prev) => !prev);
+    } else if (denied.title && denied.description) {
+      toast.error(t(denied.title), { description: t(denied.description) });
     }
     return true;
   }
@@ -97,11 +84,11 @@ export function runOverlaySystem(system: string, h: KeybindHandlers, t: Translat
     // Coordinate gated: only near an ATM or the dealership
     case 'interact':
       if (h.nearbyInteractive?.type === 'atm') {
-        h.setAtmOpen((prev) => !prev);
+        h.panels.setter('atm')((prev) => !prev);
         return true;
       }
       if (h.nearbyInteractive?.type === 'vehicleshop') {
-        h.setVehicleShopOpen?.((prev) => !prev);
+        h.panels.setter('vehicleShop')((prev) => !prev);
         return true;
       }
       return false;
