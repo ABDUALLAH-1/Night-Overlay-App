@@ -1,37 +1,94 @@
 /**
  * Single-origin API client for the desktop shell.
  *
- * Every `/api/*` request must carry the device session token issued by the
- * backend after a device is bound. Installing this wrapper once at startup
- * keeps all existing `fetch('/api/...')` call sites unchanged, including the
- * compiled iframe bundles that run on the same origin.
+ * Every `/api/*` request from the main window carries the account session
+ * token as a Bearer header. The token is kept in Windows Credential Manager
+ * by the Rust shell and only held in memory here. Same-origin iframes have
+ * their own `fetch`, so they authenticate with the HttpOnly session cookie the
+ * backend sets on sign-in and on every launch check (GET /api/auth/me).
  */
 
-const TOKEN_KEY = 'nightos_device_token';
-const TOKEN_PREFIX = 'nightos_dt_';
+import { invoke } from '@tauri-apps/api/core';
+import { isTauriEnvironment } from '@/lib/tauriApi';
 
+const TOKEN_PREFIX = 'nightos_st_';
+// Written by the old device-token sign-in; nothing reads them any more.
+const LEGACY_STORAGE_KEYS = ['nightos_device_token', 'night_auth_session', 'night_roblox_session'];
+
+/** Window events the app listens to; `detail` is the server's JSON body. */
+export const SIGNED_OUT_EVENT = 'night:signed-out';
+export const UPDATE_REQUIRED_EVENT = 'night:update-required';
+
+// Server refusals that end the session (see backend accounts.REFUSALS).
+const SESSION_ENDING_ERRORS = new Set([
+  'session_invalid',
+  'legacy_token_retired',
+  'banned',
+  'not_member',
+  'blocked_role',
+  'not_whitelisted',
+]);
+
+let sessionToken: string | null = null;
 let installed = false;
 
-export function getDeviceToken(): string | null {
+function isSessionToken(token: unknown): token is string {
+  return typeof token === 'string' && token.startsWith(TOKEN_PREFIX);
+}
+
+export function getSessionToken(): string | null {
+  return sessionToken;
+}
+
+/** Reads the saved token once at launch and drops the old localStorage keys. */
+export async function loadSessionToken(): Promise<string | null> {
   try {
-    const token = localStorage.getItem(TOKEN_KEY);
-    return token && token.startsWith(TOKEN_PREFIX) ? token : null;
+    for (const key of LEGACY_STORAGE_KEYS) localStorage.removeItem(key);
   } catch {
-    return null;
+    // Storage can be unavailable in hardened webviews; there is nothing to clean.
+  }
+  if (!isTauriEnvironment) return sessionToken;
+  try {
+    const saved = await invoke<string | null>('session_token_get');
+    sessionToken = isSessionToken(saved) ? saved : null;
+  } catch (err) {
+    console.warn('[NightOS] Could not read the saved session:', err);
+    sessionToken = null;
+  }
+  return sessionToken;
+}
+
+/** Keeps the token for this run and, in the desktop shell, across restarts. */
+export async function saveSessionToken(token: string): Promise<void> {
+  if (!isSessionToken(token)) throw new Error('not a session token');
+  sessionToken = token;
+  if (!isTauriEnvironment) return;
+  await invoke('session_token_set', { token });
+}
+
+export async function clearSessionToken(): Promise<void> {
+  sessionToken = null;
+  if (!isTauriEnvironment) return;
+  try {
+    await invoke('session_token_clear');
+  } catch (err) {
+    console.warn('[NightOS] Could not remove the saved session:', err);
   }
 }
 
-export function setDeviceToken(token?: string | null): void {
-  try {
-    if (token && token.startsWith(TOKEN_PREFIX)) {
-      localStorage.setItem(TOKEN_KEY, token);
-    } else if (!token) {
-      localStorage.removeItem(TOKEN_KEY);
-    }
-  } catch {
-    // Storage can be unavailable in hardened environments; requests will fall
-    // back to the development-only path in that case.
+async function watchResponse(response: Response, sentToken: string | null): Promise<Response> {
+  if (response.status !== 401 && response.status !== 403 && response.status !== 410) return response;
+
+  const body = await response.clone().json().catch(() => null);
+  const error = typeof body?.error === 'string' ? body.error : '';
+
+  if (response.status === 410 && error === 'gone') {
+    window.dispatchEvent(new CustomEvent(UPDATE_REQUIRED_EVENT, { detail: body }));
+  } else if (sentToken && sentToken === sessionToken && SESSION_ENDING_ERRORS.has(error)) {
+    await clearSessionToken();
+    window.dispatchEvent(new CustomEvent(SIGNED_OUT_EVENT, { detail: body }));
   }
+  return response;
 }
 
 export function installApiClient(): void {
@@ -61,19 +118,11 @@ export function installApiClient(): void {
     }
 
     const headers = new Headers(request.headers);
-    const token = getDeviceToken();
+    const token = sessionToken;
     if (token && !headers.has('authorization')) {
       headers.set('authorization', `Bearer ${token}`);
     }
 
-    return nativeFetch(new Request(request, { headers })).then(async (response) => {
-      // A rotated or revoked token must not keep blocking the next launch. Other
-      // 401s (a wrong radio channel password, say) leave the session alone.
-      if (response.status === 401 && token) {
-        const body = await response.clone().json().catch(() => null);
-        if (body?.error === 'invalid_token') setDeviceToken(null);
-      }
-      return response;
-    });
+    return nativeFetch(new Request(request, { headers })).then((response) => watchResponse(response, token));
   };
 }

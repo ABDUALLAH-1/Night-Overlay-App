@@ -132,7 +132,6 @@ export interface NightOSOverlayAPI {
     updateCharacterPin?: (citizenId: string, newPin: string) => Promise<{ success: boolean; revision?: string | null }>;
     getDevice?: (deviceId: string) => Promise<any>;
     saveDevice?: (deviceData: any) => Promise<boolean>;
-    registerUser?: (robloxId: string, robloxUsername: string) => Promise<boolean>;
     transferItem?: (
       fromCitizenId: string,
       toCitizenId: string,
@@ -146,10 +145,6 @@ export interface NightOSOverlayAPI {
   setPlayerIdentity?: (username?: string, id?: string) => void;
   captureScreen?: (rect?: { x: number; y: number; width: number; height: number }) => Promise<string | null>;
   takeCameraPhoto?: () => Promise<string>;
-  auth?: {
-    getHwid: () => Promise<string>;
-    openExternal: (url: string) => void;
-  };
 }
 
 export type ElectronAPI = NightOSOverlayAPI;

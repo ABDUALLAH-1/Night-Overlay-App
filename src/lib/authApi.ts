@@ -1,156 +1,139 @@
-import { setDeviceToken } from './apiClient';
+/**
+ * Account sign-in (see docs/ACCOUNTS.md): the backend runs Discord then Roblox
+ * OAuth in the system browser; the app only starts a login, opens its page and
+ * polls until the backend hands over a session token once.
+ */
 
-export interface DiscordUser {
-  id: string;
-  username: string;
-  discriminator?: string;
-  globalName?: string;
-  avatarUrl?: string;
-}
+import { invoke } from '@tauri-apps/api/core';
+import { clearSessionToken, getSessionToken, saveSessionToken } from './apiClient';
+import { isTauriEnvironment } from './tauriApi';
+import type { Language } from '@/i18n';
 
-export interface RobloxIdentity {
+export interface Account {
+  accountId: string;
   robloxId: string;
-  robloxUsername: string;
-  robloxDisplayName: string;
-  robloxThumbnail?: string;
+  username: string;
+  displayName: string;
+  picture: string | null;
+  discord: { id: string; username: string; globalName: string | null };
+  roles: string[];
+  createdAt: string;
 }
 
-export interface AuthSession {
-  verified: boolean;
-  deviceHwid?: string;
-  discordUser?: DiscordUser;
-  robloxUser?: RobloxIdentity;
+/** A refusal from the backend, in both languages. */
+export interface ServerMessage {
+  error: string;
+  message?: string;
+  messageAr?: string;
 }
 
-const STORAGE_KEY = 'night_auth_session';
+/** The server's reason in the player's language, or null when it sent none. */
+export function serverMessage(body: ServerMessage | null | undefined, language: Language): string | null {
+  if (!body) return null;
+  const localized: Record<Language, string | undefined> = { en: body.message, ar: body.messageAr };
+  return localized[language] || body.message || null;
+}
+
+export interface LoginStart {
+  loginId: string;
+  pollSecret: string;
+  url: string;
+  expiresAt: string;
+}
+
+export type LoginPoll =
+  | { status: 'pending'; steps: { discord: boolean; roblox: boolean }; lastError: ServerMessage | null }
+  | ({ status: 'error' } & ServerMessage)
+  | { status: 'complete'; account: Account };
+
+export type LaunchCheck =
+  | { kind: 'signed_in'; account: Account }
+  | { kind: 'signed_out'; reason: ServerMessage | null }
+  | { kind: 'update_required'; reason: ServerMessage | null }
+  | { kind: 'offline' };
+
+export class AuthRequestError extends Error {
+  readonly status: number;
+  readonly body: ServerMessage | null;
+
+  constructor(status: number, body: ServerMessage | null) {
+    super(body?.message || body?.error || `HTTP ${status}`);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+async function readJson(res: Response): Promise<any> {
+  return res.json().catch(() => null);
+}
+
+async function postJson(path: string, payload: unknown): Promise<any> {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const body = await readJson(res);
+  if (!res.ok) throw new AuthRequestError(res.status, body);
+  return body;
+}
 
 export const authApi = {
-  getStoredSession(): AuthSession | null {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch {}
-    return null;
+  startLogin(): Promise<LoginStart> {
+    return postJson('/api/auth/login/start', { deviceLabel: isTauriEnvironment ? 'NightOS Desktop' : 'NightOS Web' });
   },
 
-  setStoredSession(session: AuthSession): void {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-      if (session.robloxUser) {
-        localStorage.setItem(
-          'night_roblox_session',
-          JSON.stringify({
-            robloxId: session.robloxUser.robloxId,
-            robloxUsername: session.robloxUser.robloxUsername,
-          })
-        );
-        window.dispatchEvent(
-          new CustomEvent('night:identity-updated', {
-            detail: {
-              robloxId: session.robloxUser.robloxId,
-              robloxUsername: session.robloxUser.robloxUsername,
-            },
-          })
-        );
-      }
-    } catch {}
+  /** Opens the backend's sign-in page in the player's own browser. */
+  async openSignInPage(url: string): Promise<void> {
+    if (isTauriEnvironment) {
+      await invoke('open_sign_in_page', { url });
+    } else {
+      window.open(url, '_blank', 'noopener');
+    }
   },
 
-  clearSession(): void {
+  /** One poll. On `complete` the token is already saved. */
+  async pollLogin(login: LoginStart): Promise<LoginPoll> {
+    const body = await postJson('/api/auth/login/poll', { loginId: login.loginId, pollSecret: login.pollSecret });
+    if (body?.status === 'complete') {
+      await saveSessionToken(body.token);
+      return { status: 'complete', account: body.account };
+    }
+    return body as LoginPoll;
+  },
+
+  /** Launch check: the backend re-checks the Discord whitelist here. */
+  async checkSession(): Promise<LaunchCheck> {
+    if (!getSessionToken()) return { kind: 'signed_out', reason: null };
+    let res: Response;
     try {
-      localStorage.removeItem(STORAGE_KEY);
-      localStorage.removeItem('night_roblox_session');
-    } catch {}
+      res = await fetch('/api/auth/me');
+    } catch {
+      return { kind: 'offline' };
+    }
+    const body = await readJson(res);
+    if (res.ok && body?.account) return { kind: 'signed_in', account: body.account };
+    if (res.status === 410) return { kind: 'update_required', reason: body };
+    if (res.status === 401 || res.status === 403) {
+      await clearSessionToken();
+      return { kind: 'signed_out', reason: body };
+    }
+    return { kind: 'offline' };
   },
 
   async logout(): Promise<void> {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
     } catch {
-      // Local credentials are cleared even when the backend is unreachable.
+      // The saved token is removed even when the backend is unreachable.
     }
-    setDeviceToken(null);
-    this.clearSession();
+    await clearSessionToken();
   },
 
-  async checkDevice(): Promise<{ verified: boolean; deviceHwid?: string; user?: any }> {
-    try {
-      const res = await fetch('/api/auth/check-device');
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.token) setDeviceToken(data.token);
-        return data;
-      }
-    } catch {}
-    return { verified: false };
-  },
-
-  async startDiscord(): Promise<{ success: boolean; configured: boolean; authUrl?: string; state?: string }> {
-    try {
-      const res = await fetch('/api/auth/discord/start');
-      if (res.ok) {
-        return await res.json();
-      }
-    } catch {
-      // Backend offline fallback
-    }
-    return { success: false, configured: false };
-  },
-
-  async devDiscordLogin(username: string): Promise<{ success: boolean; discordUser: DiscordUser; linkedRoblox: RobloxIdentity | null }> {
-    try {
-      // The HWID is optional; a failed lookup must not read as an unreachable backend.
-      const deviceHwid = await window.nightosAPI?.auth?.getHwid?.().catch(() => undefined);
-      const res = await fetch('/api/auth/discord/dev-login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, deviceHwid }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.token) setDeviceToken(data.token);
-        return data;
-      }
-    } catch {
-      // Reported below as a hard failure: a fake local session would leave the
-      // user inside the app without an API token.
-    }
-
-    throw new Error('NightOS backend is unreachable. Check the server URL and try again.');
-  },
-
-  async verifyRoblox(
-    robloxUsername: string,
-    discordUser: DiscordUser,
-    deviceHwid?: string
-  ): Promise<{ success: boolean; user?: RobloxIdentity; error?: string }> {
-    try {
-      const res = await fetch('/api/auth/roblox-verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          robloxUsername,
-          discordUser,
-          deviceHwid,
-        }),
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.success) {
-        if (data.token) setDeviceToken(data.token);
-        return data;
-      }
-      // The backend answered: show its reason (e.g. an unknown username).
-      if (typeof data?.error === 'string') return { success: false, error: data.error };
-    } catch {
-      // Reported below as a hard failure.
-    }
-
-    throw new Error('Roblox verification failed. Check the backend connection.');
-  },
-
-  async fetchRobloxSkin(robloxId: string): Promise<{ success: boolean; snapshot?: any; thumbnail?: string }> {
-    const res = await fetch(`/api/auth/roblox-skin?robloxId=${encodeURIComponent(robloxId)}`);
-    if (!res.ok) throw new Error('Failed to fetch avatar skin');
-    return res.json();
+  /** Signs this account out on every device, this one included. */
+  async logoutEverywhere(): Promise<void> {
+    const res = await fetch('/api/auth/sessions/revoke-all', { method: 'POST' });
+    if (!res.ok) throw new AuthRequestError(res.status, await readJson(res));
+    await clearSessionToken();
   },
 };

@@ -17,9 +17,6 @@ import {
   Sliders,
   Info,
   User,
-  Database,
-  CheckCircle2,
-  Edit2,
   Check,
   Languages,
   Monitor,
@@ -50,16 +47,27 @@ import { Switch } from '@/components/ui/switch';
 import { AvatarProfilePanel } from '@/components/avatar/AvatarProfilePanel';
 import { useTranslation } from '@/i18n';
 import type { CharacterData } from '@/types';
+import type { Account } from '@/lib/authApi';
 
 interface NightSettingsProps {
   isOpen: boolean;
   onClose: () => void;
   robloxSession?: { robloxId?: string; robloxUsername?: string };
   character?: CharacterData | null;
+  account?: Account | null;
   onLogout?: () => void;
+  onLogoutEverywhere?: () => void;
 }
 
-export function NightSettings({ isOpen, onClose, robloxSession, character, onLogout }: NightSettingsProps) {
+export function NightSettings({
+  isOpen,
+  onClose,
+  robloxSession,
+  character,
+  account,
+  onLogout,
+  onLogoutEverywhere,
+}: NightSettingsProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { keybinds, preferences } = useSettingsStore();
   const { t, language, setLanguage } = useTranslation();
@@ -67,9 +75,6 @@ export function NightSettings({ isOpen, onClose, robloxSession, character, onLog
   const [recordingAction, setRecordingAction] = useState<KeybindAction | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const [manualUser, setManualUser] = useState(robloxSession?.robloxUsername || '');
-  const [manualId, setManualId] = useState(robloxSession?.robloxId || '');
-  const [isEditingIdentity, setIsEditingIdentity] = useState(false);
   const [displayConfig, setDisplayConfig] = useState<DisplayConfig | null>(null);
 
   useEffect(() => {
@@ -118,17 +123,6 @@ export function NightSettings({ isOpen, onClose, robloxSession, character, onLog
       });
     }
   };
-
-  useEffect(() => {
-    const username = robloxSession?.robloxUsername;
-    const id = robloxSession?.robloxId;
-    if (username) {
-      setManualUser((prev) => (prev !== username ? username : prev));
-    }
-    if (id) {
-      setManualId((prev) => (prev !== id ? id : prev));
-    }
-  }, [robloxSession?.robloxUsername, robloxSession?.robloxId]);
 
   useRegisterWidgetRect('settings', isOpen, containerRef);
 
@@ -635,107 +629,82 @@ export function NightSettings({ isOpen, onClose, robloxSession, character, onLog
               </div>
             </section>
 
-            {/* 3. ROBLOX IDENTITY & MONGO PERSISTENCE VAULT */}
-            <section className="flex flex-col gap-2 pt-1">
-              <div className="flex items-center justify-between">
+            {/* 3. ACCOUNT: Discord + Roblox, signed in together */}
+            {account && (
+              <section className="flex flex-col gap-2 pt-1">
                 <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                   <User className="size-3.5 text-primary" />
-                  Roblox Cloud Identity &amp; Vault
+                  {t('auth.account')}
                 </span>
-                <Badge variant="outline" className="text-[10px] text-emerald-400 border-emerald-500/30 bg-emerald-500/10 gap-1 py-0 px-2">
-                  <CheckCircle2 className="size-3" />
-                  Isolated Vault
-                </Badge>
-              </div>
 
-              <Card className="bg-card border-border">
-                <CardContent className="p-3.5 flex flex-col gap-3 text-xs">
-                  <div className="flex items-center justify-between">
+                <Card className="bg-card border-border">
+                  <CardContent className="p-3.5 flex flex-col gap-3 text-xs">
+                    <p className="text-[11px] text-muted-foreground">{t('auth.account_desc')}</p>
+
                     <div className="flex items-center gap-3">
-                      <div className="size-9 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-bold text-sm">
-                        {robloxSession?.robloxUsername ? robloxSession.robloxUsername.charAt(0).toUpperCase() : 'R'}
-                      </div>
-                      <div className="flex flex-col">
-                        <span className="text-foreground font-medium text-sm flex items-center gap-1.5">
-                          @{robloxSession?.robloxUsername || 'Auto-Detecting Roblox Player...'}
-                        </span>
-                        <span className="text-muted-foreground text-[11px] font-mono">
-                          UID: {robloxSession?.robloxId || 'Scanning Log Stream...'}
+                      {account.picture ? (
+                        <img src={account.picture} alt="" className="size-10 rounded-lg border border-border bg-background object-cover" />
+                      ) : (
+                        <div className="size-10 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-bold text-sm">
+                          {account.username.charAt(0).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="flex min-w-0 flex-col">
+                        <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{t('auth.roblox_account')}</span>
+                        <span className="truncate text-sm font-medium text-foreground">{account.displayName}</span>
+                        <span className="truncate font-mono text-[11px] text-muted-foreground">
+                          @{account.username} · {account.robloxId}
                         </span>
                       </div>
                     </div>
 
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setIsEditingIdentity(!isEditingIdentity)}
-                      className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/40"
-                    >
-                      <Edit2 className="size-3.5 mr-1" />
-                      {isEditingIdentity ? t('common.cancel') : (language === 'ar' ? 'تعديل يدوي' : 'Manual Edit')}
-                    </Button>
-                  </div>
-
-                  {isEditingIdentity && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      className="pt-2 border-t border-border/50 flex flex-col gap-2"
-                    >
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="flex flex-col gap-1">
-                          <label className="text-[10px] text-muted-foreground">Roblox Username</label>
-                          <input
-                            type="text"
-                            value={manualUser}
-                            onChange={(e) => setManualUser(e.target.value)}
-                            placeholder="Roblox Username"
-                            className="bg-card border border-border rounded px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-primary"
-                          />
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <label className="text-[10px] text-muted-foreground">Roblox User ID</label>
-                          <input
-                            type="text"
-                            value={manualId}
-                            onChange={(e) => setManualId(e.target.value)}
-                            placeholder="Roblox User ID"
-                            className="bg-card border border-border rounded px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-primary"
-                          />
-                        </div>
+                    <div className="flex items-center gap-3 border-t border-border/50 pt-3">
+                      <div className="size-10 rounded-lg bg-[#5865F2]/15 border border-[#5865F2]/30 flex items-center justify-center text-[#8b93ff] font-bold text-sm">
+                        {account.discord.username.charAt(0).toUpperCase()}
                       </div>
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          if (window.nightosAPI?.setPlayerIdentity) {
-                            window.nightosAPI.setPlayerIdentity(manualUser.trim() || undefined, manualId.trim() || undefined);
-                            toast.success(language === 'ar' ? 'تحديث الهوية' : 'Identity Updated', {
-                              description: language === 'ar' ? 'تم ربط الحساب وتحديث الشخصيات بنجاح' : 'Account linked and characters updated successfully',
-                            });
-                          }
-                          setIsEditingIdentity(false);
-                        }}
-                        className="h-7 text-xs bg-primary hover:bg-primary/90 text-primary-foreground gap-1 self-end font-semibold"
-                      >
-                        <Check className="size-3" />
-                        {language === 'ar' ? 'حفظ وربط الحساب' : 'Save & Link Account'}
-                      </Button>
-                    </motion.div>
-                  )}
+                      <div className="flex min-w-0 flex-col">
+                        <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{t('auth.discord_account')}</span>
+                        <span className="truncate text-sm font-medium text-foreground">
+                          {account.discord.globalName || account.discord.username}
+                        </span>
+                        <span className="truncate font-mono text-[11px] text-muted-foreground">@{account.discord.username}</span>
+                      </div>
+                    </div>
 
-                  <div className="pt-2 border-t border-border/40 flex items-center justify-between text-[11px] text-muted-foreground">
-                    <span className="flex items-center gap-1.5">
-                      <Database className="size-3.5 text-primary" />
-                      MongoDB Atlas Cluster: <strong className="text-foreground font-mono">MainNTRP</strong>
-                    </span>
-                    <span className="text-[10px] text-emerald-400/90 font-mono">
-                      Strict Multi-Tenant Isolation
-                    </span>
-                  </div>
-                </CardContent>
-              </Card>
-            </section>
+                    <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/50 pt-3">
+                      {onLogout && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            sound.click();
+                            onLogout();
+                          }}
+                          className="gap-2 text-xs"
+                        >
+                          <LogOut className="size-3.5" />
+                          {t('auth.sign_out')}
+                        </Button>
+                      )}
+                      {onLogoutEverywhere && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            sound.click();
+                            if (window.confirm(t('auth.sign_out_everywhere_confirm'))) onLogoutEverywhere();
+                          }}
+                          className="gap-2 text-xs text-destructive border-destructive/30 hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          <LogOut className="size-3.5" />
+                          {t('auth.sign_out_everywhere')}
+                        </Button>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              </section>
+            )}
 
             {/* 4. AVATAR IDENTITY LOCK */}
             <AvatarProfilePanel character={character} robloxSession={robloxSession} />
@@ -784,20 +753,6 @@ export function NightSettings({ isOpen, onClose, robloxSession, character, onLog
                 <span>{t('settings.reset_defaults')}</span>
               </Button>
 
-              {onLogout && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    sound.click();
-                    onLogout();
-                  }}
-                  className="gap-2 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                >
-                  <LogOut className="size-3.5" />
-                  <span>{language === 'ar' ? 'تسجيل الخروج' : 'Sign out'}</span>
-                </Button>
-              )}
             </div>
 
             <Button

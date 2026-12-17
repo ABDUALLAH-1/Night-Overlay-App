@@ -227,15 +227,6 @@ export const tauriApi: NightOSOverlayAPI = {
     }
   },
 
-  auth: {
-    getHwid: async () => {
-      return invoke('get_device_hwid');
-    },
-    openExternal: (url: string) => {
-      window.open(url, '_blank');
-    },
-  },
-
   db: {
     getStatus: async () => ({ connected: true, database: 'night_town_rp', error: null }),
     getCharacters: async (robloxId?: string) => {
@@ -357,18 +348,6 @@ export const tauriApi: NightOSOverlayAPI = {
           : { success: false, error: body.message || body.error || 'Transfer failed' };
       } catch {
         return { success: false, error: 'Server unreachable' };
-      }
-    },
-    registerUser: async (robloxId: string, robloxUsername: string) => {
-      try {
-        const res = await fetch('/api/auth/roblox-verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
-          body: JSON.stringify({ robloxId, robloxUsername }),
-        });
-        return res.ok;
-      } catch {
-        return false;
       }
     },
   },

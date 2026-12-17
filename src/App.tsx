@@ -12,8 +12,9 @@ import { NightLoadingScreen } from '@/screens/NightLoadingScreen';
 import { NightAuth } from '@/screens/NightAuth';
 import { NightCharacters } from '@/screens/NightCharacters';
 import { InGameScreen } from '@/screens/InGameScreen';
-import { authApi } from '@/lib/authApi';
-import { getDeviceToken } from '@/lib/apiClient';
+import { NightUpdateRequired } from '@/screens/NightUpdateRequired';
+import { authApi, serverMessage, type Account, type ServerMessage } from '@/lib/authApi';
+import { loadSessionToken, SIGNED_OUT_EVENT, UPDATE_REQUIRED_EVENT } from '@/lib/apiClient';
 import { isTauriEnvironment } from '@/lib/tauriApi';
 
 // HUD & Overlay Components
@@ -78,7 +79,7 @@ const notify = (props: {
 };
 
 export default function App() {
-  const { language } = useTranslation();
+  const { language, t } = useTranslation();
   const [appState, setAppState] = useState<AppState>('LOADING');
   const {
     characters,
@@ -102,16 +103,11 @@ export default function App() {
     resetSession,
   } = useGameStore();
 
-  const [robloxSession, setRobloxSession] = useState<{ robloxId?: string; robloxUsername?: string }>(() => {
-    try {
-      const stored = localStorage.getItem('night_roblox_session');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed?.robloxId) return parsed;
-      }
-    } catch {}
-    return {};
-  });
+  // The signed-in account is the only source of the player's identity.
+  const [account, setAccount] = useState<Account | null>(null);
+  const [authReason, setAuthReason] = useState<string | null>(null);
+  const [updateRequired, setUpdateRequired] = useState(false);
+  const [robloxSession, setRobloxSession] = useState<{ robloxId?: string; robloxUsername?: string }>({});
   // A plain browser (`npm run dev:web`) never gets a Roblox session, so it starts awake.
   const [isOverlayActive, setIsOverlayActive] = useState<boolean>(() => !isTauriEnvironment);
   const [forceOverlay, setForceOverlay] = useState(false);
@@ -284,102 +280,23 @@ export default function App() {
         .then((s) => {
           const active = s?.isTargetActive ?? s?.isInGame ?? Boolean(s?.placeId);
           setIsOverlayActive(Boolean(active));
-          if (s?.robloxId) {
-            setRobloxSession({ robloxId: s.robloxId, robloxUsername: s.robloxUsername });
-            syncFromMongo(s.robloxId);
-            if (api.db?.registerUser && s.robloxUsername) {
-              api.db.registerUser(s.robloxId, s.robloxUsername);
-            }
-          } else {
-            syncFromMongo();
-          }
         })
-        .catch(() => syncFromMongo());
-    } else {
-      syncFromMongo();
+        .catch(() => {});
     }
-  }, [syncFromMongo]);
+  }, []);
 
-  useEffect(() => {
-    const handleIdentity = (e: Event) => {
-      const detail = (e as CustomEvent<{ robloxId: string; robloxUsername: string }>).detail;
-      if (detail?.robloxId) {
-        setRobloxSession({ robloxId: detail.robloxId, robloxUsername: detail.robloxUsername });
-        syncFromMongo(detail.robloxId);
-        const api = window.nightosAPI;
-        if (api?.db?.registerUser && detail.robloxUsername) {
-          api.db.registerUser(detail.robloxId, detail.robloxUsername).catch(() => {});
-        }
-      }
-    };
-    window.addEventListener('night:identity-updated', handleIdentity);
-    return () => window.removeEventListener('night:identity-updated', handleIdentity);
-  }, [syncFromMongo]);
-
-  const handleLoadingReady = async () => {
-    // 1. The backend is the source of truth: check-device rotates the device
-    //    token and refuses devices whose binding was revoked (logout).
-    try {
-      const res = await authApi.checkDevice();
-      if (res.verified && res.user?.robloxId) {
-        authApi.setStoredSession({
-          verified: true,
-          robloxUser: {
-            robloxId: res.user.robloxId,
-            robloxUsername: res.user.robloxUsername,
-            robloxDisplayName: res.user.robloxDisplayName || res.user.robloxUsername,
-            robloxThumbnail: res.user.robloxThumbnail,
-          },
-          discordUser: {
-            id: res.user.discordId,
-            username: res.user.discordUsername,
-            avatarUrl: res.user.discordAvatar,
-          },
-        });
-        setRobloxSession({
-          robloxId: res.user.robloxId,
-          robloxUsername: res.user.robloxUsername,
-        });
-        syncFromMongo(res.user.robloxId);
-        setAppState('SELECT_CHARACTER');
-        return;
-      }
-    } catch {}
-
-    // 2. Vite web development has no proxy-injected HWID, so keep supporting a
-    //    cached session as long as it still has a device token.
-    const localSession = authApi.getStoredSession();
-    if (localSession?.verified && localSession.robloxUser?.robloxId && getDeviceToken()) {
-      setRobloxSession({
-        robloxId: localSession.robloxUser.robloxId,
-        robloxUsername: localSession.robloxUser.robloxUsername,
-      });
-      syncFromMongo(localSession.robloxUser.robloxId);
-      setAppState('SELECT_CHARACTER');
-      return;
-    }
-
-    // 3. Unauthenticated device -> route to Sign In portal
-    setAppState('SIGN_IN');
-  };
-
-  const handleAuthSuccess = (identity: {
-    robloxId: string;
-    robloxUsername: string;
-    robloxDisplayName?: string;
-    discordUser?: any;
-  }) => {
-    setRobloxSession({
-      robloxId: identity.robloxId,
-      robloxUsername: identity.robloxUsername,
-    });
-    syncFromMongo(identity.robloxId);
+  const applyAccount = (signedIn: Account) => {
+    setAccount(signedIn);
+    setAuthReason(null);
+    setRobloxSession({ robloxId: signedIn.robloxId, robloxUsername: signedIn.username });
+    window.nightosAPI?.setPlayerIdentity?.(signedIn.username, signedIn.robloxId);
+    syncFromMongo(signedIn.robloxId);
     setAppState('SELECT_CHARACTER');
   };
 
-  const handleLogout = async () => {
-    await authApi.logout();
+  const showSignIn = (reason: string | null) => {
     resetSession();
+    setAccount(null);
     setRobloxSession({});
     setSettingsOpen(false);
     setPauseMenuOpen(false);
@@ -394,8 +311,44 @@ export default function App() {
     setBadgeOpen(false);
     setVehicleShopOpen(false);
     setDevMenuOpen(false);
+    setAuthReason(reason);
     setAppState('SIGN_IN');
   };
+
+  const handleLoadingReady = async () => {
+    await loadSessionToken();
+    const check = await authApi.checkSession();
+    switch (check.kind) {
+      case 'signed_in':
+        applyAccount(check.account);
+        return;
+      case 'update_required':
+        setUpdateRequired(true);
+        return;
+      case 'offline':
+        setAuthReason(t('auth.offline'));
+        setAppState('SIGN_IN');
+        return;
+      case 'signed_out':
+        setAuthReason(serverMessage(check.reason, language));
+        setAppState('SIGN_IN');
+    }
+  };
+
+  const handleLogout = async () => {
+    await authApi.logout();
+    showSignIn(null);
+  };
+
+  const handleLogoutEverywhere = async () => {
+    try {
+      await authApi.logoutEverywhere();
+      showSignIn(null);
+    } catch {
+      toast.error(t('auth.sign_out_failed'));
+    }
+  };
+
 
   const { x, z, activeZone, activeZoneDetails, nearbyInteractive } = useCoordinates();
 
@@ -430,6 +383,26 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pauseMenuOpen, setPauseMenuOpen] = useState(false);
   const [devMenuOpen, setDevMenuOpen] = useState(false);
+
+  // Any API call can learn the session ended (whitelist lost, revoked
+  // elsewhere) or that this build is too old; apiClient announces both.
+  const showSignInRef = useRef<(reason: string | null) => void>(() => {});
+  useEffect(() => {
+    showSignInRef.current = showSignIn;
+  });
+  useEffect(() => {
+    const onSignedOut = (e: Event) => {
+      const detail = (e as CustomEvent<ServerMessage | null>).detail;
+      showSignInRef.current(serverMessage(detail, language));
+    };
+    const onUpdateRequired = () => setUpdateRequired(true);
+    window.addEventListener(SIGNED_OUT_EVENT, onSignedOut);
+    window.addEventListener(UPDATE_REQUIRED_EVENT, onUpdateRequired);
+    return () => {
+      window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut);
+      window.removeEventListener(UPDATE_REQUIRED_EVENT, onUpdateRequired);
+    };
+  }, [language]);
   const [_inGamePanelHovered, setInGamePanelHovered] = useState(false);
   const playerId = character?.citizenId || '000';
 
@@ -518,13 +491,6 @@ export default function App() {
       const unsubscribe = api.onGameSessionUpdate((session) => {
         const active = session.isTargetActive ?? session.isInGame ?? Boolean(session.placeId);
         setIsOverlayActive(Boolean(active));
-        if (session.robloxId && session.robloxId !== robloxSession.robloxId) {
-          setRobloxSession({ robloxId: session.robloxId, robloxUsername: session.robloxUsername });
-          syncFromMongo(session.robloxId);
-          if (api.db?.registerUser && session.robloxUsername) {
-            api.db.registerUser(session.robloxId, session.robloxUsername);
-          }
-        }
         if (!session.isTargetActive) {
           setDevMenuOpen(false);
         }
@@ -533,7 +499,7 @@ export default function App() {
         unsubscribe();
       };
     }
-  }, [robloxSession.robloxId, syncFromMongo]);
+  }, []);
 
   // Secret Developer Hotkey Listener: Ctrl + Shift + D (DevMenuBar) and Ctrl + Shift + M (Map Editor)
   useEffect(() => {
@@ -604,30 +570,6 @@ export default function App() {
 
     return () => clearInterval(interval);
   }, [appState, robloxSession.robloxId, robloxSession.robloxUsername]);
-
-  // ─── Shared identity cookie for every embedded surface ───
-  // The MDT, police hub, badge and death screen are same-origin iframes and
-  // read this signed cookie server-side; they never trust the page itself.
-  useEffect(() => {
-    const robloxId = robloxSession.robloxId;
-    const citizenId = appState === 'IN_GAME' ? character?.citizenId : '';
-
-    if (!robloxId || !citizenId) {
-      fetch('/api/session', { method: 'DELETE', credentials: 'same-origin' }).catch(() => {});
-      return;
-    }
-
-    fetch('/api/session', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        citizenId,
-        robloxId,
-        robloxUsername: robloxSession.robloxUsername || '',
-      }),
-    }).catch((err) => console.warn('[NightOS] Could not persist the shared session:', err));
-  }, [appState, character?.citizenId, robloxSession.robloxId, robloxSession.robloxUsername]);
 
   // One rule set for the in-window keydown handler and the global hotkeys.
   // Setters are stable, so only the gating inputs rebuild it.
@@ -1196,8 +1138,12 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         robloxSession={robloxSession}
         character={character}
+        account={account}
         onLogout={() => {
           void handleLogout();
+        }}
+        onLogoutEverywhere={() => {
+          void handleLogoutEverywhere();
         }}
       />
 
@@ -1215,6 +1161,8 @@ export default function App() {
         </button>
       )}
 
+      {updateRequired && <NightUpdateRequired />}
+
       {/* Primary State Router: Fullscreen Sequence (Loading -> Sign-In -> 2-Persona Screen -> Enter City) */}
       <AnimatePresence mode="sync">
         {appState === 'LOADING' && (
@@ -1227,7 +1175,8 @@ export default function App() {
         {appState === 'SIGN_IN' && (
           <NightAuth
             key="auth"
-            onAuthenticated={handleAuthSuccess}
+            reason={authReason}
+            onAuthenticated={applyAccount}
           />
         )}
 

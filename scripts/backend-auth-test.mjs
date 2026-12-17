@@ -1,147 +1,83 @@
 /*
- * Integration test for the NightOS device-token auth flow.
+ * Smoke test for the account sign-in contract (docs/ACCOUNTS.md) against a
+ * running backend. The Discord and Roblox steps need a browser, so this checks
+ * everything around them; backend-standalone/test/accounts.test.js covers the
+ * full flow with fake providers.
  *
  * Usage:
  *   node scripts/backend-auth-test.mjs http://127.0.0.1:20026
- *
- * Requires a backend instance with a reachable MongoDB.
  */
 
 import assert from 'node:assert/strict';
 
 const base = (process.argv[2] || 'http://127.0.0.1:20026').replace(/\/$/, '');
-const hwid = 'nightos-integration-test-hwid';
-const robloxId = '2823312235';
 
-async function json(response) {
-  const text = await response.text();
+async function call(method, path, { body, token } = {}) {
+  const headers = { 'content-type': 'application/json' };
+  if (token) headers.authorization = `Bearer ${token}`;
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+    redirect: 'manual',
+  });
+  const text = await res.text();
+  let data = text;
   try {
-    return JSON.parse(text);
+    data = JSON.parse(text);
   } catch {
-    return { raw: text };
+    // Pages answer HTML.
   }
+  return { status: res.status, data, headers: res.headers };
 }
 
 async function run() {
-  const devLogin = await fetch(`${base}/api/auth/discord/dev-login`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ username: 'TokenTest', deviceHwid: hwid }),
-  });
+  for (const path of ['/api/auth/check-device', '/api/auth/roblox-verify']) {
+    const method = path.endsWith('check-device') ? 'GET' : 'POST';
+    const res = await call(method, path);
+    assert.equal(res.status, 410, `${path} must be retired`);
+    assert.equal(res.data.error, 'gone');
+  }
+  const devLogin = await call('POST', '/api/auth/discord/dev-login', { body: { username: 'x' } });
+  assert.equal(devLogin.status, 404, 'dev-login must not exist');
+  console.log('ok - old token routes are retired');
 
-  if (devLogin.status === 404) {
-    const check = await fetch(`${base}/api/auth/check-device`, { headers: { 'x-hwid': hwid } });
-    assert.equal(check.status, 200);
-    const checked = await json(check);
-    assert.equal(checked.verified, true, 'device must already be bound for the production test');
-    assert.match(checked.token, /^nightos_dt_[0-9a-f]{64}$/);
+  const me = await call('GET', '/api/auth/me');
+  assert.equal(me.status, 401);
+  assert.ok(me.data.message && me.data.messageAr, 'refusals come in English and Arabic');
+  const oldToken = await call('GET', '/api/auth/me', { token: `nightos_dt_${'0'.repeat(64)}` });
+  assert.equal(oldToken.status, 401);
+  console.log('ok - /api/auth/me needs a session token');
 
-    const fresh = await fetch(`${base}/api/player/${robloxId}/characters`, {
-      headers: { authorization: `Bearer ${checked.token}` },
-    });
-    assert.notEqual(fresh.status, 401, 'device token must be accepted in production');
-    console.log('ok - production check-device issues a working token');
+  const start = await call('POST', '/api/auth/login/start', { body: { deviceLabel: 'smoke test' } });
+  if (start.status === 503) {
+    assert.equal(start.data.error, 'sign_in_unavailable');
+    console.log('ok - sign-in reports 503 while OAuth or the Discord gate is not configured');
+  } else {
+    assert.equal(start.status, 200);
+    const { loginId, pollSecret, url } = start.data;
+    assert.ok(loginId && pollSecret && url.endsWith(`/api/auth/login/${loginId}/page`));
 
-    const anonymous = await fetch(`${base}/api/player/${robloxId}/characters`);
-    assert.equal(anonymous.status, 401, 'anonymous access must be rejected in production');
-    console.log('ok - anonymous access rejected in production');
+    const page = await call('GET', `/api/auth/login/${loginId}/page`);
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get('content-security-policy') || '', /default-src/);
 
-    const action = await fetch(`${base}/api/mdt/action`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        cookie: `nightos_device=${checked.token}`,
-      },
-      body: JSON.stringify({ event: 'integration_test', data: { ok: true } }),
-    });
-    assert.equal(action.status, 200);
-    console.log('ok - cookie-authenticated MDT action accepted in production');
+    const wrongSecret = await call('POST', '/api/auth/login/poll', { body: { loginId, pollSecret: 'x'.repeat(43) } });
+    assert.equal(wrongSecret.status, 404, 'the poll secret is required');
 
-    console.log('\nAll production device-token tests passed.');
-    return;
+    const pending = await call('POST', '/api/auth/login/poll', { body: { loginId, pollSecret } });
+    assert.equal(pending.status, 200);
+    assert.equal(pending.data.status, 'pending');
+    assert.deepEqual(pending.data.steps, { discord: false, roblox: false });
+    console.log('ok - a login starts, serves its page and polls as pending');
   }
 
-  assert.equal(devLogin.status, 200);
-  const login = await json(devLogin);
-  assert.equal(login.success, true);
-  assert.match(login.token, /^nightos_dt_[0-9a-f]{64}$/);
-  const loginCookies = devLogin.headers.getSetCookie();
-  const loginCookie = loginCookies.find((value) => value.startsWith('nightos_device='));
-  assert.ok(loginCookie, 'device cookie was not set');
-  assert.match(loginCookie, /HttpOnly/i);
-  assert.match(loginCookie, /SameSite=Lax/i);
-  console.log('ok - dev-login issues a device token + HttpOnly cookie');
-
-  const check = await fetch(`${base}/api/auth/check-device`, { headers: { 'x-hwid': hwid } });
-  assert.equal(check.status, 200);
-  const checked = await json(check);
-  assert.equal(checked.verified, true);
-  assert.match(checked.token, /^nightos_dt_[0-9a-f]{64}$/);
-  assert.notEqual(checked.token, login.token, 'check-device must rotate the token');
-  console.log('ok - check-device rotates the token');
-
-  const stale = await fetch(`${base}/api/player/${robloxId}/characters`, {
-    headers: { authorization: `Bearer ${login.token}` },
-  });
-  assert.equal(stale.status, 401, 'rotated token must be rejected');
-  console.log('ok - rotated token is rejected');
-
-  const fresh = await fetch(`${base}/api/player/${robloxId}/characters`, {
-    headers: { authorization: `Bearer ${checked.token}` },
-  });
-  assert.notEqual(fresh.status, 401, 'fresh token must be accepted');
-  console.log(`ok - fresh token accepted (HTTP ${fresh.status})`);
-
-  const anonymous = await fetch(`${base}/api/mdt/events`);
-  assert.equal(anonymous.status, 401, 'anonymous SSE must be rejected');
-  console.log('ok - anonymous SSE rejected');
-
-  const action = await fetch(`${base}/api/mdt/action`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      cookie: `nightos_device=${checked.token}`,
-    },
-    body: JSON.stringify({ event: 'integration_test', data: { ok: true } }),
-  });
-  assert.equal(action.status, 200, 'cookie-authenticated MDT action must be accepted');
-  console.log('ok - cookie-authenticated MDT action accepted');
-
-  const controller = new AbortController();
-  const stream = await fetch(`${base}/api/mdt/events`, {
-    headers: { cookie: `nightos_device=${checked.token}` },
-    signal: controller.signal,
-  });
-  assert.equal(stream.status, 200);
-  assert.match(stream.headers.get('content-type') || '', /text\/event-stream/);
-  const reader = stream.body.getReader();
-  const chunk = await reader.read();
-  controller.abort();
-  assert.match(new TextDecoder().decode(chunk.value || new Uint8Array()), /connected/);
-  console.log('ok - cookie-authenticated SSE streams');
-
-  const logout = await fetch(`${base}/api/auth/logout`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${checked.token}`, 'x-hwid': hwid },
-  });
+  const logout = await call('POST', '/api/auth/logout');
   assert.equal(logout.status, 200);
-  console.log('ok - logout accepted');
-
-  const afterLogout = await fetch(`${base}/api/auth/check-device`, { headers: { 'x-hwid': hwid } });
-  const afterData = await json(afterLogout);
-  assert.equal(afterData.verified, false, 'logout must remove the device binding');
-  console.log('ok - logout removes the device binding');
-
-  const signedOut = await fetch(`${base}/api/player/${robloxId}/characters`, {
-    headers: { authorization: `Bearer ${checked.token}` },
-  });
-  assert.equal(signedOut.status, 401, 'revoked token must be rejected');
-  console.log('ok - revoked token is rejected');
-
-  console.log('\nAll device-token tests passed.');
+  console.log('ok - logout without a session is harmless');
 }
 
-run().catch((error) => {
-  console.error('\nDevice-token test failed:', error);
-  process.exitCode = 1;
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
 });
