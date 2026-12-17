@@ -373,15 +373,4 @@ router.get('/api/avatar/audit', async (req, res) => {
   }
 });
 
-/**
- * POST /api/session & DELETE /api/session
- */
-router.post('/api/session', (req, res) => {
-  res.json({ success: true, session: req.body });
-});
-
-router.delete('/api/session', (req, res) => {
-  res.json({ success: true });
-});
-
 module.exports = router;
