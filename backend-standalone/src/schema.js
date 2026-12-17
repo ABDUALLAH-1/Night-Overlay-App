@@ -71,6 +71,27 @@ const INDEXES = {
   // mistake and is left as it is.
   avatar_audit_logs: [[{ robloxId: 1, timestamp: -1 }]],
   avatar_audits: [[{ robloxId: 1, timestamp: -1 }]],
+  // An account is keyed by its Discord user; the Roblox link is required and
+  // just as unique, so one Roblox user can never sit in two accounts.
+  accounts: [
+    [{ accountId: 1 }, { unique: true }],
+    [{ 'discord.id': 1 }, { unique: true }],
+    [{ 'roblox.id': 1 }, { unique: true }],
+    [{ status: 1 }],
+  ],
+  sessions: [
+    [{ tokenHash: 1 }, { unique: true }],
+    [{ sessionId: 1 }, { unique: true }],
+    [{ accountId: 1, revokedAt: 1 }],
+    [{ expiresAt: 1 }, { expireAfterSeconds: 0 }],
+  ],
+  login_requests: [
+    [{ loginId: 1 }, { unique: true }],
+    [{ 'roblox.state': 1 }, { sparse: true }],
+    [{ 'discord.state': 1 }, { sparse: true }],
+    [{ expiresAt: 1 }, { expireAfterSeconds: 0 }],
+  ],
+  account_audit: [[{ accountId: 1, createdAt: -1 }], [{ type: 1, createdAt: -1 }], [{ discordId: 1, createdAt: -1 }]],
 };
 
 // Only collections NightOS alone writes, and only the fields it relies on.
@@ -114,6 +135,21 @@ const VALIDATORS = {
   phone_data: {
     required: ['deviceId', 'namespace', 'updatedAt'],
     properties: { deviceId: str(80), namespace: str(40), updatedAt: date },
+  },
+  accounts: {
+    required: ['accountId', 'discord', 'roblox', 'roles', 'status', 'createdAt'],
+    properties: {
+      accountId: str(40),
+      discord: { bsonType: 'object', required: ['id'], properties: { id: str(25) } },
+      roblox: { bsonType: 'object', required: ['id'], properties: { id: str(25) } },
+      roles: { bsonType: 'array', items: { enum: ['player', 'staff', 'admin'] } },
+      status: { enum: ['active', 'banned'] },
+      createdAt: date,
+    },
+  },
+  sessions: {
+    required: ['sessionId', 'tokenHash', 'accountId', 'expiresAt', 'createdAt'],
+    properties: { sessionId: str(40), tokenHash: str(64), accountId: str(40), expiresAt: date, createdAt: date },
   },
 };
 
