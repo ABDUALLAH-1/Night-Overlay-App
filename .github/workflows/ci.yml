@@ -31,9 +31,21 @@ jobs:
       - name: Module contract tests
         run: npm run test:modules
 
+      - name: Translation check (no untranslated Arabic, no new inline language checks)
+        run: node scripts/check-i18n.cjs
+
+      # The avatar tests bundle backend modules, which need its packages.
+      - name: Install backend dependencies
+        working-directory: backend-standalone
+        run: npm ci
+
+      - name: Avatar tests
+        run: npm run test:avatar
+
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
+          components: clippy
 
       - uses: Swatinem/rust-cache@f13886b937689c021905a6b90929199931d60db1 # v2.8.1
         with:
@@ -56,12 +68,12 @@ jobs:
         working-directory: src-tauri
         run: cargo check --locked
 
+      - name: Clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+
       - name: Rust unit tests
         run: npm run test:rust
-
-      - name: Install backend dependencies
-        working-directory: backend-standalone
-        run: npm ci
 
       - name: Backend tests
         working-directory: backend-standalone
