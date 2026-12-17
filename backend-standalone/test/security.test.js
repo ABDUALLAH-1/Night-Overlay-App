@@ -25,13 +25,16 @@ dbModule.getDb = () => db;
 const ACCOUNTS = {
   player: { accountId: 'acc_player', roblox: { id: '5001' }, roles: ['player'] },
   staff: { accountId: 'acc_staff', roblox: { id: '5002' }, roles: ['player', 'staff'] },
+  cop: { accountId: 'acc_cop', roblox: { id: '5003' }, roles: ['player'] },
 };
+const USERNAMES = { 5001: 'Ann', 5002: 'Bob', 5003: 'Carl' };
 const auth = require('../src/middleware/auth');
 auth.requireAuth = (req, res, next) => {
   const account = ACCOUNTS[req.headers['x-test-account']];
   if (!account) return res.status(401).json({ error: 'unauthorized' });
   req.account = account;
-  req.robloxUser = { id: account.roblox.id, username: 'u', displayName: 'u', accountId: account.accountId };
+  const username = USERNAMES[account.roblox.id];
+  req.robloxUser = { id: account.roblox.id, username, displayName: username, accountId: account.accountId };
   next();
 };
 
@@ -42,6 +45,23 @@ erlcService.runServerCommand = async (command) => {
   sent.push(command);
   return { message: 'ok' };
 };
+const LIVE = {
+  serverName: 'Night Town',
+  currentPlayers: 3,
+  maxPlayers: 50,
+  players: [
+    { Player: 'Ann:5001', Team: 'Civilian', Location: { LocationX: 1, LocationZ: 2 } },
+    { Player: 'Bob:5002', Team: 'Civilian', Location: { LocationX: 3, LocationZ: 4 } },
+    { Player: 'Carl:5003', Team: 'Police', Location: { LocationX: 5, LocationZ: 6 } },
+  ],
+  vehicles: [{ Name: 'Car', Owner: 'Bob' }],
+  modCalls: [{ Caller: 'Bob:5002' }],
+  killLogs: [
+    { Killed: 'Ann:5001', Killer: 'Bob:5002', Timestamp: 1 },
+    { Killed: 'Bob:5002', Killer: 'Carl:5003', Timestamp: 2 },
+  ],
+};
+erlcService.fetchLiveServerData = async () => LIVE;
 
 const erlcRoutes = require('../src/routes/erlc');
 const avatarRoutes = require('../src/routes/avatar');
@@ -65,6 +85,7 @@ async function runTests() {
     characters: [
       { citizenId: '101', robloxId: '5001', name: 'Ann' },
       { citizenId: '202', robloxId: '5002', name: 'Bob' },
+      { citizenId: '303', robloxId: '5003', name: 'Carl', job: { name: 'police', label: 'Police' } },
     ],
   });
 
@@ -167,7 +188,33 @@ async function runTests() {
       console.log('✓ Avatar route guards passed');
     }
 
-    // Test 4: CORS allows NightUi and the app's local origins only
+    // Test 4: Live server data needs a session; the whole server is police and staff only
+    {
+      for (const path of ['/api/erlc/player?robloxId=5002', '/api/erlc/server', '/api/server/live', '/api/server/shifts', '/api/server/events']) {
+        assert.strictEqual((await call('GET', path)).status, 401, `${path} without a session`);
+      }
+      for (const path of ['/api/erlc/server', '/api/server/live']) {
+        const res = await call('GET', path, { as: 'player' });
+        assert.strictEqual(res.status, 403, `${path} for a player`);
+        assert.strictEqual(res.body.error, 'police_or_staff_required');
+        assert.strictEqual((await call('GET', path, { as: 'cop' })).status, 200, `${path} for police`);
+        assert.strictEqual((await call('GET', path, { as: 'staff' })).status, 200, `${path} for staff`);
+      }
+      assert.strictEqual((await call('GET', '/api/server/shifts', { as: 'player' })).status, 200);
+
+      // A player asking for someone else gets themselves, and only their own kill logs
+      const self = await call('GET', '/api/erlc/player?robloxId=5002&username=Bob', { as: 'player' });
+      assert.strictEqual(self.status, 200);
+      assert.strictEqual(self.body.player.Player, 'Ann:5001');
+      assert.deepStrictEqual(self.body.killLogs.map((k) => k.Timestamp), [1]);
+
+      const lookup = await call('GET', '/api/erlc/player?robloxId=5002', { as: 'cop' });
+      assert.strictEqual(lookup.body.player.Player, 'Bob:5002', 'police may look up anyone');
+      assert.strictEqual(lookup.body.killLogs.length, 2);
+      console.log('✓ Live server data guards passed');
+    }
+
+    // Test 5: CORS allows NightUi and the app's local origins only
     {
       for (const origin of [
         'https://nightui.awtadlabs.com',

@@ -21,7 +21,9 @@ function createRateLimiter({ windowMs = 60000, maxRequests = 100, name = 'rate-l
   if (interval.unref) interval.unref();
 
   return function rateLimiterMiddleware(req, res, next) {
-    const clientIp = req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || req.socket.remoteAddress || 'unknown';
+    // req.ip honours `trust proxy` (one hop: the Awtad proxy). Headers the
+    // caller sends, like X-Forwarded-For, are never trusted on their own.
+    const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
     const now = Date.now();
 
     let record = hits.get(clientIp);
