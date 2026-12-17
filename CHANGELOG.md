@@ -27,7 +27,7 @@
 - Removed files that only made sense on one PC: `start-dev.bat`, `start-build.bat`, `backend-standalone/start-backend.bat`, `Generate-BrandKit.bat` (hard-coded PC paths; builds now run on GitHub).
 - Removed the unused local Docker stack: `docker-compose.yml`, `livekit.yaml` (dev key `devkey/secret`), `backend-standalone/Dockerfile`. The backend runs on NightUi.
 - Removed `scripts/full-reset-db.cjs`, `scripts/reset-db.mjs` and `npm run db:reset` (a whole-database wipe tool), and with them the app's `mongodb` dev dependency. Removed the duplicate `scripts/apply-brand-kit.cjs` (`npm run brand` stays).
-- Removed the 18.7 MB Thmanyah font guideline PDF from `public/` (it shipped inside the app). The fonts and both license PDFs stay.
+- Moved the 18.7 MB Thmanyah font guideline PDF out of `public/` (it shipped inside the app) to `docs/brand/thmanyah-font-guide.pdf`. The fonts and both license PDFs stay in `public/`.
 - `src-tauri/gen/schemas/` is no longer tracked: Tauri regenerates it on every build.
 - Removed finished or cancelled plans: `docs/archive/` (revival plans and report, migration plans, data audit), `docs/FOUNDATION-PLAN.md` (phases cancelled) and `docs/PRODUCTION-READINESS.md` (December 11, superseded by README, ARCHITECTURE and ACCOUNTS). All are in the git history.
 - New `docs/DECISIONS.md`: the owner's decisions and the reasons.
