@@ -4,7 +4,7 @@
 
 ### Build & CI
 - Release workflow: pushing a `vX.Y.Z` tag builds the Windows installer on GitHub and publishes it as a release. A PR that changes the workflow runs it as a dry run.
-- CI also runs the translation check, the avatar tests and clippy (`-D warnings`). The translation check fails on untranslated Arabic and on any new inline `language === 'ar'` (per-file baseline in `scripts/i18n-inline-baseline.json`).
+- CI also runs the translation check, the avatar tests and clippy (`-D warnings`). The translation check fails on untranslated Arabic and on any net increase in inline `language === 'ar'` checks (baseline in `scripts/i18n-inline-baseline.json`).
 - CI sets `RC` to the Windows SDK `rc.exe` so `cargo check` no longer fails in the `tauri-winres` build script (`src-tauri/.cargo/config.toml` points `RC` at the build PC's copy).
 
 ### Overlay input (click fix)
