@@ -243,11 +243,14 @@ start-build.bat
 It produces `release\NightOS-Setup.exe` (NSIS). The release `.exe` embeds `dist/` and serves `public/` itself.
 
 ### 5. Release
+Releases are built on GitHub, not on a PC.
 1. Everything for the release is merged into `main` and CI on `main` is green.
 2. When the release needs new backend code, the backend is deployed to NightUi first (only on the owner's go-ahead, with a database backup).
-3. Bump `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and move the `Unreleased` notes in `CHANGELOG.md` under the new version.
-4. Build with `start-build.bat` and smoke-test the installer on a clean Windows account: install, sign in, open each panel, F8 in and out.
-5. Tag `vX.Y.Z` on `main` and attach `NightOS-Setup.exe` to a GitHub release.
+3. In a PR, bump `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` (all three must match), and move the `Unreleased` notes in `CHANGELOG.md` under the new version. Merge it.
+4. Tag `main` with `vX.Y.Z` and push the tag. The **Release** workflow (`.github/workflows/release.yml`) checks the tag matches the versions, builds the installer on Windows and publishes `NightOS-Overlay-Setup-X.Y.Z.exe` with its SHA-256 as a GitHub release.
+5. The owner downloads it from the release page and tests it in Roblox: install, sign in, open each panel, F8 in and out.
+
+The installer is not code-signed, so Windows SmartScreen may warn on first run ("More info" → "Run anyway").
 
 ### Naming
 The product is **NightOS Overlay** everywhere. Two old names stay on purpose: the bundle identifier `com.nightrp.nightui` (changing it would move players' saved data and break in-place upgrades) and the backend host `nightui.awtadlabs.com` (the Awtad server is named NightUi).
