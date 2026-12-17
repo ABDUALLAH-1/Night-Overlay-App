@@ -1,6 +1,5 @@
 /**
- * Tauri v2 Bridge Adapter for NightOS Overlay
- * Provides 100% drop-in compatibility with window.electronAPI.
+ * Tauri v2 bridge, mounted as `window.nightosAPI`.
  */
 
 import { invoke } from '@tauri-apps/api/core';
@@ -32,7 +31,7 @@ export const isTauriEnvironment =
 
 const localWidgetRects = new Map<string, WidgetRect>();
 
-// ─── Global keybinds (see docs/REVIVAL-CONTRACT.md) ───────────────────────
+// ─── Global keybinds (see ARCHITECTURE.md, section 9) ───────────────────────
 const VK_CAPSLOCK = 0x14;
 
 let lastKeybinds: Record<string, string> | null = null;
@@ -142,10 +141,6 @@ export const tauriApi: NightOSOverlayAPI = {
     return invoke('get_diagnostics');
   },
 
-  setIgnoreMouseEvents: (ignore: boolean) => {
-    invoke('set_ignore_mouse_events', { ignore }).catch(() => {});
-  },
-
   getGameSession: async (): Promise<GameSessionPayload> => {
     return invoke('get_game_session');
   },
@@ -172,18 +167,6 @@ export const tauriApi: NightOSOverlayAPI = {
     invoke('force_overlay').catch(() => {});
   },
 
-  focusWindow: () => {
-    if (!isTauriEnvironment) return;
-    invoke('focus_window').catch(() => {
-      getCurrentWebviewWindow().setFocus().catch(() => {});
-    });
-  },
-
-  restorePreviousFocus: () => {
-    if (!isTauriEnvironment) return;
-    invoke('restore_previous_focus').catch(() => {});
-  },
-
   onForceOverlay: (callback: () => void) => onTauriEvent('night:force-overlay', () => callback()),
 
   updateKeybinds: (binds: Record<string, string>) => {
@@ -207,8 +190,9 @@ export const tauriApi: NightOSOverlayAPI = {
     }).catch(() => {});
   },
 
-  setInGameMode: (inGame: boolean) => {
-    invoke('set_game_mode', { inGame }).catch(() => {});
+  setOverlayMode: (interactive: boolean) => {
+    if (!isTauriEnvironment) return;
+    invoke('set_overlay_mode', { interactive }).catch(() => {});
   },
 
   setPlayerIdentity: (username?: string, id?: string) => {
@@ -353,9 +337,6 @@ export const tauriApi: NightOSOverlayAPI = {
   },
 };
 
-// Mount window.nightosAPI & backward-compatible window.electronAPI
 if (isTopLevelWindow) {
-  const target = window as unknown as { nightosAPI: NightOSOverlayAPI; electronAPI: NightOSOverlayAPI };
-  target.nightosAPI = tauriApi;
-  if (isTauriEnvironment || !window.electronAPI) target.electronAPI = tauriApi;
+  window.nightosAPI = tauriApi;
 }

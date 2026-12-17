@@ -119,7 +119,6 @@ export function NightRadio({ isOpen, onClose, pttActive = false }: NightRadioPro
             exit={{ opacity: 0, scale: 0.9 }}
             transition={{ type: 'spring', damping: 24, stiffness: 300 }}
             className="fixed z-[6500] pointer-events-auto select-none"
-            data-interactive="true"
             style={{
               left: `${position.x}px`,
               top: `${position.y}px`,

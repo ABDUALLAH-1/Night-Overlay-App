@@ -47,11 +47,11 @@ const NightMapEditor = lazy(() =>
 
 // Hooks & Libraries
 import { useOverlayKeybinds, runOverlaySystem, type KeybindHandlers } from '@/hooks/useOverlayKeybinds';
-import { useMouseClickThrough } from '@/hooks/useMouseClickThrough';
+import { useOverlayMode } from '@/hooks/useOverlayMode';
 import { useVoiceEngine } from '@/hooks/useVoiceEngine';
 import { useGameStore } from '@/lib/gameStore';
 import { soundManager } from '@/lib/soundManager';
-import { settingsStore } from '@/lib/settingsStore';
+import { settingsStore, formatKeyDisplay } from '@/lib/settingsStore';
 import { avatarApi, AvatarApiError } from '@/lib/avatarApi';
 import { coordinateEngine, useCoordinates, type ErlcKillLog } from '@/lib/coordinateEngine';
 import { useTranslation } from '@/i18n';
@@ -112,20 +112,6 @@ export default function App() {
   const [isOverlayActive, setIsOverlayActive] = useState<boolean>(() => !isTauriEnvironment);
   const [forceOverlay, setForceOverlay] = useState(false);
   const isAwake = isOverlayActive || forceOverlay;
-
-  // Listen for Force Overlay event from the system tray (taskbar arrow) or Tauri core
-  useEffect(() => {
-    const api = window.nightosAPI;
-    const unsub = api?.onForceOverlay?.(() => {
-      setForceOverlay(true);
-    });
-    const handleForce = () => setForceOverlay(true);
-    window.addEventListener('night:force-overlay', handleForce);
-    return () => {
-      unsub?.();
-      window.removeEventListener('night:force-overlay', handleForce);
-    };
-  }, []);
 
   // ─── Avatar identity lock ──────────────────────────────────────────────────
   // The baseline is written once during first-time character creation. Entry is
@@ -385,50 +371,57 @@ export default function App() {
   const [_inGamePanelHovered, setInGamePanelHovered] = useState(false);
   const playerId = character?.citizenId || '000';
 
-  // Strict Full-Screen Modals Rule:
-  // ONLY Loading Screen, Character Creation, Death Screen, Settings, Map, and Map Editor block the game/background completely.
-  const isFullScreenModal =
-    appState === 'LOADING' ||
-    appState === 'SIGN_IN' ||
-    appState === 'SELECT_CHARACTER' ||
-    appState === 'CREATE_CHARACTER' ||
-    isDead ||
+  // Menus the player opened: while any is open the overlay is interactive.
+  // Phone, radio, badge and the death screen are not menus: they stay
+  // display-only and take clicks only while the player holds Alt, so the
+  // keyboard never leaves the game.
+  const isMenuOpen =
     settingsOpen ||
     mapOpen ||
-    mapEditorOpen;
-
-  // Modal mode: menus that take the whole window's mouse and keyboard focus.
-  // Phone, radio and badge are widgets instead: they stay in the rect
-  // hit-test so the player can keep looking around and clicking in the game.
-  const isModalMode =
-    isFullScreenModal ||
+    mapEditorOpen ||
     pauseMenuOpen ||
     inventoryOpen ||
     policeHubOpen ||
     mdtOpen ||
     vehicleShopOpen ||
     devMenuOpen ||
-    atmOpen;
+    atmOpen ||
+    avatarGateBusy ||
+    baselineSetupOpen ||
+    avatarGateResult !== null ||
+    avatarGateError !== null ||
+    updateRequired;
 
-  // Web-preview click-through: active ONLY during in-game mode when no modal menu is open (inert under Tauri)
-  useMouseClickThrough(appState === 'IN_GAME' && !isModalMode);
+  const overlayMode = useOverlayMode(isMenuOpen);
+  const isPreGame = appState !== 'IN_GAME';
+  // Loading, sign-in and character select never cover the game on their own:
+  // they show only after the player presses "Use Overlay" (or opens settings).
+  const showPreGame = isPreGame && overlayMode.interactive;
+  const interactKey = formatKeyDisplay(settingsStore.getKey('interactMode'));
 
-  // Inform Tauri Rust hit-test engine whether we are in active gameplay or a modal menu.
-  // Leaving modal mode hands keyboard focus back to the game.
-  const wasModalRef = useRef(false);
+  // Entering town gives the mouse and keyboard back to the game.
+  const releaseInteraction = overlayMode.release;
+  useEffect(() => {
+    if (appState === 'IN_GAME') releaseInteraction();
+  }, [appState, releaseInteraction]);
+
+  // Tray "Force Overlay" (no game detected) wakes the overlay and opens it.
+  const overlayRequest = overlayMode.request;
   useEffect(() => {
     const api = window.nightosAPI;
-    if (api?.setInGameMode) {
-      api.setInGameMode(appState === 'IN_GAME' && !isModalMode);
-    }
-    if (isModalMode) {
-      api?.focusWindow?.();
-      window.focus();
-    } else if (wasModalRef.current) {
-      api?.restorePreviousFocus?.();
-    }
-    wasModalRef.current = isModalMode;
-  }, [isModalMode, appState]);
+    const handleForce = () => {
+      setForceOverlay(true);
+      overlayRequest();
+    };
+    const unsub = api?.onForceOverlay?.(handleForce);
+    window.addEventListener('night:force-overlay', handleForce);
+    return () => {
+      unsub?.();
+      window.removeEventListener('night:force-overlay', handleForce);
+    };
+  }, [overlayRequest]);
+
+  const isFullScreenModal = showPreGame || isDead || settingsOpen || mapOpen || mapEditorOpen;
 
   // ─── Coordinate Engine: Automatic Safe / Red Zone Detection ───
   useEffect(() => {
@@ -569,8 +562,12 @@ export default function App() {
       setMapOpen,
       setSettingsOpen,
       setPauseMenuOpen,
+      interactive: overlayMode.interactive,
+      interactionIdle: overlayMode.requested && !isMenuOpen,
+      requestInteraction: overlayMode.request,
+      releaseInteraction: overlayMode.release,
     }),
-    [appState, hasItem, isPolice, nearbyInteractive]
+    [appState, hasItem, isPolice, nearbyInteractive, overlayMode, isMenuOpen]
   );
 
   // Global hotkeys from the Rust keyboard hook (fired only while the game, not
@@ -634,7 +631,7 @@ export default function App() {
   return (
     <div
       className={`w-screen h-screen overflow-hidden text-white font-sans relative ${
-        appState === 'IN_GAME' && !isModalMode
+        !overlayMode.interactive
           ? 'bg-transparent pointer-events-none'
           : (isFullScreenModal ? 'bg-[#05070a] pointer-events-auto' : 'bg-transparent pointer-events-auto')
       }`}
@@ -643,6 +640,16 @@ export default function App() {
       <Toaster position="top-right" richColors theme="dark" closeButton />
       {isFullScreenModal && (
         <div className="fixed inset-0 bg-[#05070a]/90 backdrop-blur-md z-[500]" />
+      )}
+
+      {isPreGame && !showPreGame && (
+        <OverlayHint text={t('overlay.open_hint', { key: interactKey })} />
+      )}
+
+      {appState === 'IN_GAME' && overlayMode.requested && !isMenuOpen && (
+        <div className="fixed inset-0 z-[400] bg-black/30">
+          <OverlayHint text={t('overlay.return_hint', { key: interactKey })} />
+        </div>
       )}
 
       {/* rw_zones Real-time Overlay (Safe Area & Danger Area) */}
@@ -1123,7 +1130,7 @@ export default function App() {
 
       {/* Pre-game settings: identity, keybinds and voice must be reachable
           before spawning so the player can fix a missing Roblox identity. */}
-      {(appState === 'SELECT_CHARACTER' || appState === 'CREATE_CHARACTER') && (
+      {showPreGame && (appState === 'SELECT_CHARACTER' || appState === 'CREATE_CHARACTER') && (
         <button
           type="button"
           onClick={() => setSettingsOpen(true)}
@@ -1141,12 +1148,13 @@ export default function App() {
       <AnimatePresence mode="sync">
         {appState === 'LOADING' && (
           <NightLoadingScreen
+            active={showPreGame}
             key="loading"
             onReady={handleLoadingReady}
           />
         )}
 
-        {appState === 'SIGN_IN' && (
+        {showPreGame && appState === 'SIGN_IN' && (
           <NightAuth
             key="auth"
             reason={authReason}
@@ -1154,7 +1162,7 @@ export default function App() {
           />
         )}
 
-        {(appState === 'SELECT_CHARACTER' || appState === 'CREATE_CHARACTER') && (
+        {showPreGame && (appState === 'SELECT_CHARACTER' || appState === 'CREATE_CHARACTER') && (
           <NightCharacters
             key="charcreator"
             characters={characters}
@@ -1473,6 +1481,15 @@ export default function App() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Display-only pill at the top centre; the window may be passive under it. */
+function OverlayHint({ text }: { text: string }) {
+  return (
+    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[401] pointer-events-none select-none rounded-full border border-white/10 bg-[#0b0e14]/85 px-4 py-1.5 text-xs font-medium text-zinc-200 shadow-lg backdrop-blur">
+      {text}
     </div>
   );
 }

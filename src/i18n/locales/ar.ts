@@ -190,6 +190,10 @@ export const ar: TranslationSchema = {
     commercial_zone: 'منطقة تجارية',
     residential_zone: 'منطقة سكنية',
   },
+  overlay: {
+    open_hint: 'اضغط {key} لفتح NightOS',
+    return_hint: '{key} أو Esc: رجوع للعبة',
+  },
   hud: {
     health: 'الصحة',
     armor: 'الدرع',

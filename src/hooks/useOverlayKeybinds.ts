@@ -21,18 +21,55 @@ export interface KeybindHandlers {
   setMapOpen?: (val: boolean | ((prev: boolean) => boolean)) => void;
   setSettingsOpen?: (val: boolean | ((prev: boolean) => boolean)) => void;
   setPauseMenuOpen?: (val: boolean | ((prev: boolean) => boolean)) => void;
+  /** The overlay currently takes the mouse and keyboard. */
+  interactive: boolean;
+  /** Interactive only because the player pressed "Use Overlay"; no menu is open. */
+  interactionIdle: boolean;
+  requestInteraction: () => void;
+  releaseInteraction: () => void;
 }
 
 // Checked in this order, so a legacy duplicate key keeps opening the same system.
 const TOGGLE_SYSTEMS: KeybindAction[] = ['phone', 'inventory', 'radio', 'map', 'policeHub', 'mdt'];
 
+function closeAllSystems(h: KeybindHandlers) {
+  h.setInventoryOpen(false);
+  h.setPhoneOpen(false);
+  h.setRadioOpen(false);
+  h.setAtmOpen(false);
+  h.setPoliceHubOpen(false);
+  h.setMdtOpen(false);
+  h.setBadgeOpen?.(false);
+  h.setVehicleShopOpen?.(false);
+  h.setMapOpen?.(false);
+  h.setSettingsOpen?.(false);
+  h.setPauseMenuOpen?.(false);
+}
+
 /**
  * Runs one overlay system (`phone`, `inventory`, `radio`, `map`, `policeHub`,
- * `mdt`, `closeActive`, `settings`, `interact`) with the roleplay rules.
- * Shared by the in-window keydown handler and the global `hotkey-toggle` event.
- * Returns true when the key press was consumed.
+ * `mdt`, `closeActive`, `settings`, `interact`, `interactMode`) with the
+ * roleplay rules. Shared by the in-window keydown handler and the global
+ * `hotkey-toggle` event. Returns true when the key press was consumed.
  */
 export function runOverlaySystem(system: string, h: KeybindHandlers, language: string): boolean {
+  // "Use Overlay": the same key gives the mouse and keyboard back to the game.
+  if (system === 'interactMode') {
+    if (h.interactive) {
+      closeAllSystems(h);
+      h.releaseInteraction();
+    } else {
+      h.requestInteraction();
+    }
+    return true;
+  }
+
+  // Escape with no menu open leaves interaction mode instead of opening one.
+  if (system === 'settings' && h.interactionIdle) {
+    h.releaseInteraction();
+    return true;
+  }
+
   // Pause Menu in game; Settings in pre-game menus
   if (system === 'settings') {
     if (h.appState === 'IN_GAME' && h.setPauseMenuOpen) {
@@ -47,17 +84,8 @@ export function runOverlaySystem(system: string, h: KeybindHandlers, language: s
 
   switch (system) {
     case 'closeActive':
-      h.setInventoryOpen(false);
-      h.setPhoneOpen(false);
-      h.setRadioOpen(false);
-      h.setAtmOpen(false);
-      h.setPoliceHubOpen(false);
-      h.setMdtOpen(false);
-      h.setBadgeOpen?.(false);
-      h.setVehicleShopOpen?.(false);
-      h.setMapOpen?.(false);
-      h.setSettingsOpen?.(false);
-      h.setPauseMenuOpen?.(false);
+      closeAllSystems(h);
+      h.releaseInteraction();
       return true;
 
     case 'phone':
@@ -126,62 +154,41 @@ export function runOverlaySystem(system: string, h: KeybindHandlers, language: s
 }
 
 /**
- * useOverlayKeybinds Hook
- * Strict Roleplay Rule Enforcement:
- * 1. Inventory Items: Phone, Radio, Badge cannot open without physical item in inventory.
- * 2. Team Restrictions: Police Hub & MDT cannot open unless on Police team.
- * 3. Coordinate Interaction: [E] only interacts with ATM/Shops within designated coordinates (PERMANENTLY LOCKED TO 'E').
- * 4. Dynamic Customization: Keys mapped through settingsStore.
- * 5. Escape Key: Strictly reserved for opening and closing the Settings Menu.
+ * In-window keys (the overlay has focus). Roleplay rules:
+ * 1. Phone, radio and badge need the item in the inventory.
+ * 2. Police hub and MDT need the police team.
+ * 3. [E] interacts only near an ATM or the dealership (permanently locked).
+ * 4. Other keys come from settingsStore.
+ * 5. Escape opens and closes the pause menu, or leaves interaction mode.
  */
-export function useOverlayKeybinds({
-  appState,
-  hasItem,
-  isPolice,
-  nearbyInteractive,
-  setAtmOpen,
-  setPhoneOpen,
-  setInventoryOpen,
-  setRadioOpen,
-  setPoliceHubOpen,
-  setMdtOpen,
-  setBadgeOpen,
-  setVehicleShopOpen,
-  setMapOpen,
-  setSettingsOpen,
-  setPauseMenuOpen,
-}: KeybindHandlers) {
+export function useOverlayKeybinds(handlers: KeybindHandlers) {
   const { language } = useTranslation();
 
   useEffect(() => {
-    const handlers: KeybindHandlers = {
-      appState,
-      hasItem,
-      isPolice,
-      nearbyInteractive,
-      setAtmOpen,
-      setPhoneOpen,
-      setInventoryOpen,
-      setRadioOpen,
-      setPoliceHubOpen,
-      setMdtOpen,
-      setBadgeOpen,
-      setVehicleShopOpen,
-      setMapOpen,
-      setSettingsOpen,
-      setPauseMenuOpen,
-    };
+    const { appState } = handlers;
 
     const handleKey = (e: KeyboardEvent) => {
-      if (appState !== 'IN_GAME') return;
+      const pressedKey = normalizeKey(e.key);
+
+      if (pressedKey === normalizeKey(settingsStore.getKey('interactMode'))) {
+        e.preventDefault();
+        runOverlaySystem('interactMode', handlers, language);
+        return;
+      }
+
+      if (appState !== 'IN_GAME') {
+        if (e.key === 'Escape' && handlers.interactionIdle) {
+          e.preventDefault();
+          handlers.releaseInteraction();
+        }
+        return;
+      }
 
       const activeTag = document.activeElement?.tagName;
       const isInputActive =
         activeTag === 'INPUT' ||
         activeTag === 'TEXTAREA' ||
         (document.activeElement as HTMLElement)?.isContentEditable;
-
-      const pressedKey = normalizeKey(e.key);
 
       // ─── 0. Pause Menu / Settings (Escape or the configured key) ───
       const settingsKey = normalizeKey(settingsStore.getKey('settings'));
@@ -211,22 +218,5 @@ export function useOverlayKeybinds({
 
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [
-    appState,
-    hasItem,
-    isPolice,
-    nearbyInteractive,
-    setAtmOpen,
-    setPhoneOpen,
-    setInventoryOpen,
-    setRadioOpen,
-    setPoliceHubOpen,
-    setMdtOpen,
-    setBadgeOpen,
-    setVehicleShopOpen,
-    setMapOpen,
-    setSettingsOpen,
-    setPauseMenuOpen,
-    language,
-  ]);
+  }, [handlers, language]);
 }

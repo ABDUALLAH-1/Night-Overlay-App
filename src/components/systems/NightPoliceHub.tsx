@@ -300,7 +300,6 @@ export function NightPoliceHub({ isOpen, onClose }: NightPoliceHubProps) {
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.94 }}
           transition={{ type: 'spring', damping: 24, stiffness: 320 }}
-          data-interactive="true"
           className="fixed z-[7000] pointer-events-auto select-none flex flex-col"
           style={{
             left: `${position.x}px`,

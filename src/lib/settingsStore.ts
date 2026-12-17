@@ -2,7 +2,7 @@
  * NightOS Settings & Keybinds Store
  * - Authoritative Single Source of Truth for Keybinds and System Preferences.
  * - Enforces Strict Roleplay Rule: 'E' is permanently locked to ATM & Car Dealership.
- * - Real-time synchronization across Overlay React components & Electron OS hooks.
+ * - Real-time synchronization across overlay React components and the native keyboard hook.
  * - Persistent in localStorage with fallback defaults.
  */
 
@@ -22,6 +22,7 @@ export type KeybindAction =
   | 'voiceRange'
   | 'closeActive'
   | 'settings'
+  | 'interactMode'
   | 'atm'
   | 'vehicleShop';
 
@@ -65,6 +66,7 @@ export const GLOBAL_HOTKEY_ACTIONS: KeybindAction[] = [
   'mdt',
   'closeActive',
   'settings',
+  'interactMode',
 ];
 
 /**
@@ -156,6 +158,15 @@ const DEFAULT_KEYBINDS: Record<KeybindAction, KeybindItem> = {
     currentKey: 'Escape',
     isLocked: false,
     description: 'Toggle system preferences and keybindings',
+  },
+  interactMode: {
+    id: 'interactMode',
+    label: 'Use Overlay',
+    category: 'general',
+    defaultKey: 'F8',
+    currentKey: 'F8',
+    isLocked: false,
+    description: 'Take the mouse and keyboard from the game to use NightOS (sign in, type in the phone); press again or Escape to give them back',
   },
 
   // Police & Emergency
@@ -303,7 +314,7 @@ const listeners = new Set<() => void>();
 function notifySubscribers() {
   listeners.forEach((listener) => listener());
   saveToStorage();
-  syncWithElectron();
+  syncWithNative();
 }
 
 function saveToStorage() {
@@ -315,7 +326,7 @@ function saveToStorage() {
   }
 }
 
-function syncWithElectron() {
+function syncWithNative() {
   if (typeof window === 'undefined') return;
   const api = window.nightosAPI;
   if (!api) return;
@@ -409,7 +420,7 @@ export const settingsStore = {
    * this covers the first send at startup.
    */
   syncKeybinds(): void {
-    syncWithElectron();
+    syncWithNative();
   },
 
   /**

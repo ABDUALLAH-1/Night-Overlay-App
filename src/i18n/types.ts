@@ -190,6 +190,10 @@ export interface TranslationSchema {
     commercial_zone: string;
     residential_zone: string;
   };
+  overlay: {
+    open_hint: string;
+    return_hint: string;
+  };
   hud: {
     health: string;
     armor: string;

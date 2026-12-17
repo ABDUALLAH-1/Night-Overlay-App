@@ -1,11 +1,9 @@
 import { useEffect, type RefObject } from 'react';
 
 /**
- * useRegisterWidgetRect Hook
- * Automatically registers the bounding rectangle of an interactive widget with the
- * Electron main process OS-level cursor hit-test engine.
- * When the cursor is inside this box, the window becomes interactive;
- * when outside, the window is 100% click-through to the background game.
+ * Registers a widget's box with the native hit-test. In passive mode the
+ * window takes clicks inside it only while the player holds Alt, and never
+ * takes keyboard focus; everywhere else the game keeps every click.
  */
 export function useRegisterWidgetRect(
   id: string,

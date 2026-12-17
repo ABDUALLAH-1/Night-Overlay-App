@@ -73,8 +73,6 @@ export interface NightOSOverlayAPI {
   getVersion: () => Promise<string>;
   /** Version, log directory and display config for support reports */
   getDiagnostics?: () => Promise<Diagnostics>;
-  /** Dynamic mouse click-through toggle */
-  setIgnoreMouseEvents: (ignore: boolean) => void;
   /** Query current game session */
   getGameSession: () => Promise<GameSessionPayload>;
   /** Listen for live game session changes */
@@ -87,25 +85,19 @@ export interface NightOSOverlayAPI {
   onPlayerDeath?: (callback: (data: unknown) => void) => () => void;
   /** Quit the application */
   quit: () => void;
-  /** Request OS window focus */
-  focusWindow?: () => void;
-  /** Give focus back to the window that was in front before `focusWindow` (no-op outside Tauri) */
-  restorePreviousFocus?: () => void;
   /** Force the overlay to show / wake up (bypassing Roblox place detection) */
   forceOverlay?: () => void;
   /** Listen for force overlay event from System Tray */
   onForceOverlay?: (callback: () => void) => () => void;
   /** Dynamically synchronize keybind mappings with native engine */
   updateKeybinds: (binds: Record<string, string>) => void;
-  /** Whether [E] should be a global hotkey (player is near an ATM or the dealership) */
 
-  // ─── Precision OS-Level Hit-Test Engine ──────────────────────────────
-  /** Register an active interactive widget bounding box */
+  // ─── Passive / interactive window (owned by Rust) ────────────────────
+  /** Passive (false) never takes clicks or focus; interactive (true) takes both, then gives focus back to the game. */
+  setOverlayMode: (interactive: boolean) => void;
+  /** Widget box that takes clicks in passive mode while the player holds Alt */
   registerWidgetRect: (rect: WidgetRect) => void;
-  /** Unregister an interactive widget bounding box */
   unregisterWidgetRect: (id: string) => void;
-  /** Set whether the overlay is currently in gameplay mode or onboarding menu */
-  setInGameMode: (inGame: boolean) => void;
 
   // ─── Real MongoDB Atlas Database Bridge ──────────────────────────────
   db?: {
@@ -147,12 +139,9 @@ export interface NightOSOverlayAPI {
   takeCameraPhoto?: () => Promise<string>;
 }
 
-export type ElectronAPI = NightOSOverlayAPI;
-
 declare global {
   interface Window {
     nightosAPI?: NightOSOverlayAPI;
-    electronAPI?: NightOSOverlayAPI;
   }
 }
 
