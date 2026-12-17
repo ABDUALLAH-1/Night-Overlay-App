@@ -30,7 +30,6 @@ import { NightDeath } from '@/components/hud/NightDeath';
 // In-Game Feature Systems
 import { NightATM } from '@/components/systems/NightATM';
 import { DynamicIslandNotification, dispatchPhoneNotification } from '@/components/systems/DynamicIslandNotification';
-import { NightPoliceHub } from '@/components/systems/NightPoliceHub';
 import { NightMDT } from '@/components/systems/NightMDT';
 import { NightBadge } from '@/components/systems/NightBadge';
 import { NightDealership } from '@/components/systems/NightDealership';
@@ -717,14 +716,6 @@ export default function App() {
 
       {/* Feature modules (src/modules), in manifest order */}
       <PanelHost ctx={moduleCtx} />
-
-      {/* Police Department Hub & Roster */}
-      {appState === 'IN_GAME' && (
-        <NightPoliceHub
-          isOpen={policeHubOpen}
-          onClose={() => setPoliceHubOpen(false)}
-        />
-      )}
 
       {/* Mobile Data Terminal */}
       {appState === 'IN_GAME' && (
