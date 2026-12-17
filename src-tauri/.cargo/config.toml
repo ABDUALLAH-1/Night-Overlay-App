@@ -1,11 +1,17 @@
-[env]
-CC = "C:/Users/EL10_gazy/w64devkit/bin/gcc.exe"
-RC = "C:/Users/EL10_gazy/.cargo/bin/rc.exe"
-
-[target.x86_64-pc-windows-msvc]
-linker = "rust-lld"
-rustflags = [
-    "-L", "native=C:/Users/EL10_gazy/.xwin/crt/lib/x86_64",
-    "-L", "native=C:/Users/EL10_gazy/.xwin/sdk/lib/um/x86_64",
-    "-L", "native=C:/Users/EL10_gazy/.xwin/sdk/lib/ucrt/x86_64"
-]
+# No machine-specific settings here: builds run in GitHub Actions (and on any
+# Windows PC with the MSVC toolchain) without overrides.
+#
+# A PC that builds with xwin + rust-lld or MinGW instead of Visual Studio keeps
+# its own paths in its user-level %USERPROFILE%\.cargo\config.toml, e.g.:
+#
+#   [env]
+#   CC = "C:/path/to/w64devkit/bin/gcc.exe"
+#   RC = "C:/path/to/rc.exe"
+#
+#   [target.x86_64-pc-windows-msvc]
+#   linker = "rust-lld"
+#   rustflags = ["-L", "native=C:/path/to/.xwin/crt/lib/x86_64",
+#                "-L", "native=C:/path/to/.xwin/sdk/lib/um/x86_64",
+#                "-L", "native=C:/path/to/.xwin/sdk/lib/ucrt/x86_64"]
+#
+# Low-memory PCs: set CARGO_BUILD_JOBS=1 in the environment, not here.
