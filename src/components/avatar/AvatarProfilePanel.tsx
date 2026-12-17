@@ -1,14 +1,12 @@
 /**
- * Settings panel for the avatar identity lock: OAuth connection, manual
- * identity validation, profile summary, verification, authorized update/reset
- * and audit history.
+ * Settings panel for the avatar identity lock: the Roblox account from
+ * sign-in (read only), profile summary, verification, authorized
+ * update/reset and audit history.
  */
 
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
-  Database,
   Fingerprint,
   Loader2,
   Lock,
@@ -24,7 +22,6 @@ import type {
   AvatarDraft,
   AvatarProfile,
   AvatarProfileSummary,
-  AvatarUser,
   AvatarVerificationResult,
   EnforcementPolicy,
 } from '@/shared/avatar';
@@ -33,8 +30,6 @@ import { AvatarSetupPanel, type AvatarSetupMode } from '@/components/avatar/Avat
 import { AvatarVerificationDialog } from '@/components/avatar/AvatarVerificationDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { useTranslation } from '@/i18n';
 
 interface AvatarProfilePanelProps {
   character?: CharacterData | null;
@@ -78,7 +73,6 @@ function actionLabel(action: string): string {
 }
 
 export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePanelProps) {
-  const { language } = useTranslation();
   const [summary, setSummary] = useState<AvatarProfileSummary | null>(null);
   const [profile, setProfile] = useState<AvatarProfile | null>(null);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
@@ -89,10 +83,6 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
   const [verification, setVerification] = useState<AvatarVerificationResult | null>(null);
   const [resetConfirm, setResetConfirm] = useState(false);
 
-  const [manualId, setManualId] = useState(robloxSession?.robloxId || '');
-  const [manualName, setManualName] = useState(robloxSession?.robloxUsername || '');
-  const [resolvedUser, setResolvedUser] = useState<AvatarUser | null>(null);
-  const [resolving, setResolving] = useState(false);
 
   const [setupOpen, setSetupOpen] = useState(false);
   const [setupMode, setSetupMode] = useState<AvatarSetupMode>('create');
@@ -102,11 +92,6 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
 
   const citizenId = character?.citizenId || '';
   const robloxId = robloxSession?.robloxId || '';
-
-  useEffect(() => {
-    if (robloxSession?.robloxId) setManualId(robloxSession.robloxId);
-    if (robloxSession?.robloxUsername) setManualName(robloxSession.robloxUsername);
-  }, [robloxSession]);
 
   const loadProfile = useCallback(async () => {
     if (!citizenId || !robloxId) {
@@ -140,74 +125,6 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
   useEffect(() => {
     void loadProfile();
   }, [loadProfile]);
-
-  const resolveManual = async () => {
-    setResolving(true);
-    setError(null);
-    setResolvedUser(null);
-    try {
-      const cleanId = manualId.trim();
-      const cleanName = manualName.trim();
-      const isDigitsOnly = /^\d+$/.test(cleanId);
-
-      const user = await avatarApi.resolveUser({
-        userId: isDigitsOnly ? cleanId : undefined,
-        username: isDigitsOnly ? (cleanName || undefined) : (cleanId || cleanName || undefined),
-      });
-      setResolvedUser(user);
-      setManualId(user.id);
-      setManualName(user.name);
-
-      // Auto-apply identity immediately on resolution
-      if (window.nightosAPI?.setPlayerIdentity) {
-        window.nightosAPI.setPlayerIdentity(user.name, user.id);
-      }
-      try {
-        localStorage.setItem(
-          'night_roblox_session',
-          JSON.stringify({ robloxId: user.id, robloxUsername: user.name })
-        );
-        window.dispatchEvent(
-          new CustomEvent('night:identity-updated', {
-            detail: { robloxId: user.id, robloxUsername: user.name },
-          })
-        );
-      } catch {}
-
-      setNotice(
-        language === 'ar'
-          ? `تم ربط الحساب وتأكيده بنجاح: @${user.name} (${user.id})`
-          : `Account verified and linked successfully: @${user.name} (${user.id})`
-      );
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setResolving(false);
-    }
-  };
-
-  const applyManualIdentity = () => {
-    if (!resolvedUser) return;
-    if (window.nightosAPI?.setPlayerIdentity) {
-      window.nightosAPI.setPlayerIdentity(resolvedUser.name, resolvedUser.id);
-    }
-    try {
-      localStorage.setItem(
-        'night_roblox_session',
-        JSON.stringify({ robloxId: resolvedUser.id, robloxUsername: resolvedUser.name })
-      );
-      window.dispatchEvent(
-        new CustomEvent('night:identity-updated', {
-          detail: { robloxId: resolvedUser.id, robloxUsername: resolvedUser.name },
-        })
-      );
-    } catch {}
-    setNotice(
-      language === 'ar'
-        ? `تم ربط الحساب وتأكيده بنجاح: @${resolvedUser.name} (${resolvedUser.id})`
-        : `Account verified and linked successfully: @${resolvedUser.name} (${resolvedUser.id})`
-    );
-  };
 
   const verifyNow = async () => {
     if (!citizenId) return;
@@ -347,7 +264,7 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 gap-2.5">
         <div className="rounded-lg border border-border bg-card/40 p-3 flex flex-col gap-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -373,67 +290,6 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
           {robloxId && (
             <div className="rounded-md border border-border/60 bg-background/40 px-2 py-1.5 text-[10px] font-mono text-foreground">
               @{robloxSession?.robloxUsername || 'unknown'} · UID {robloxId}
-            </div>
-          )}
-        </div>
-
-        <div className="rounded-lg border border-border bg-card/40 p-3 flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div className="size-8 rounded-md bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-                <Database className="size-4" />
-              </div>
-              <div>
-                <div className="text-xs font-semibold text-foreground">Manual User ID</div>
-                <div className="text-[10px] text-muted-foreground">
-                  Validate a numeric ID or username against Roblox
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5">
-            <Input
-              value={manualId}
-              onChange={(event) => setManualId(event.target.value)}
-              placeholder="User ID"
-              className="h-7 font-mono text-[10px]"
-            />
-            <Input
-              value={manualName}
-              onChange={(event) => setManualName(event.target.value)}
-              placeholder="Username"
-              className="h-7 text-[10px]"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void resolveManual()}
-              disabled={resolving || (!manualId.trim() && !manualName.trim())}
-              className="h-7 gap-1 text-[10px]"
-            >
-              {resolving ? <Loader2 className="size-3 animate-spin" /> : <CheckCircle2 className="size-3" />}
-              Resolve
-            </Button>
-            {resolvedUser && (
-              <Button
-                type="button"
-                size="sm"
-                onClick={applyManualIdentity}
-                className="h-7 text-[10px] bg-primary text-primary-foreground hover:bg-primary/90 font-semibold"
-              >
-                Apply identity
-              </Button>
-            )}
-          </div>
-
-          {resolvedUser && (
-            <div className="rounded-md border border-emerald-500/20 bg-emerald-500/[0.05] px-2 py-1.5 text-[10px] text-emerald-200">
-              Resolved @{resolvedUser.name} · UID {resolvedUser.id}
             </div>
           )}
         </div>
