@@ -227,14 +227,14 @@ In the browser preview there is no Tauri runtime. The app starts awake, Tauri ev
 |---|---|
 | Lint (oxlint) | `npm run lint` |
 | Types + production bundle | `npm run build` |
-| Arabic-strings guard | `node scripts/check-i18n.cjs` |
+| Arabic-strings guard | `node scripts/check-i18n.cjs` (also fails on new inline `language === 'ar'`; after removing some, `node scripts/check-i18n-inline.cjs --update`) |
 | Avatar logic tests | `npm run test:avatar` |
 | Rust unit tests | `npm run test:rust` (writes the Common-Controls manifest the test exe needs) |
 | Rust lint | `cd src-tauri && cargo clippy --all-targets` |
 | Local shell proxy smoke test | `npm run test:proxy` (needs a debug build in `CARGO_TARGET_DIR`) |
 | Backend tests (mocked, no DB) | `cd backend-standalone && npm test` |
 
-CI (`.github/workflows/ci.yml`) runs lint, build, `cargo check`, the Rust tests and the backend tests on Windows for every pull request and every push to `main`. A PR is merged only when CI is green and QA has checked it.
+CI (`.github/workflows/ci.yml`) runs lint, build, the translation check, the avatar tests, `cargo check`, clippy, the Rust tests and the backend tests on Windows for every pull request and every push to `main`. A PR is merged only when CI is green and QA has checked it.
 
 ### 4. Build the installer
 ```bash

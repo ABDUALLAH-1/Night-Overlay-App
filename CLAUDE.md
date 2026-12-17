@@ -50,11 +50,13 @@ Run what your change touches (CI runs all of it on Windows for every PR):
 
 ```bash
 npm run lint && npm run build           # front end
-node scripts/check-i18n.cjs             # Arabic/English strings
+node scripts/check-i18n.cjs             # Arabic/English strings; blocks new inline language === 'ar'
 npm run test:avatar
 cd backend-standalone && npm test       # backend, mocked, no DB
-cd src-tauri && cargo check -j1         # Rust (one build at a time)
+cd src-tauri && cargo clippy -j1 --all-targets -- -D warnings   # Rust (one build at a time)
 npm run test:rust
 ```
+
+New UI text goes through `t()` and `src/i18n/locales/`, never a new inline `language === 'ar'`.
 
 A PR that changes a contract (API, DB, IPC, module) says so in its description under **Handoffs**.
