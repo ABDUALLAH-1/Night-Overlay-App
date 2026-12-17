@@ -136,3 +136,20 @@ pub fn wake_overlay(app_handle: &AppHandle, state: &AppState) {
         let _ = window.show();
     }
 }
+
+/// A second launch of the app lands here: bring the existing overlay back on
+/// screen. Focus is only taken if the player was already using the overlay,
+/// so a passive overlay never steals the keyboard from the game.
+pub fn show_running_overlay(app_handle: &AppHandle) {
+    let Some(window) = app_handle.get_webview_window("main") else {
+        return;
+    };
+    let _ = window.unminimize();
+    let _ = window.show();
+    let interactive = app_handle
+        .try_state::<Arc<AppState>>()
+        .is_some_and(|state| state.interactive.load(Ordering::SeqCst));
+    if interactive {
+        let _ = window.set_focus();
+    }
+}
