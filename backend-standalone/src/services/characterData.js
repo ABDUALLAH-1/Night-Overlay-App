@@ -93,6 +93,13 @@ function inventoryRevision(doc) {
   return doc?.updatedAt instanceof Date ? doc.updatedAt.toISOString() : null;
 }
 
+// Two writes in the same millisecond would share a revision, and a client
+// holding the older one would pass the check; each write moves it forward.
+function nextRevisionDate(doc) {
+  const previous = doc?.updatedAt instanceof Date ? doc.updatedAt.getTime() : 0;
+  return new Date(Math.max(Date.now(), previous + 1));
+}
+
 /**
  * `usable` is false when a stored inventory exists but is not 24 slots: it
  * must not be overwritten by a server-side write that would start from empty.
@@ -113,7 +120,8 @@ async function saveInventory(db, { citizenId, robloxId, items, revision }) {
   if (!(await ownedCharacter(db, citizenId, robloxId))) return NOT_OWNED;
   const { items: cleaned, error } = cleanInventory(items);
   if (error) return error;
-  const now = new Date();
+  const { doc, items: stored } = await loadInventory(db, citizenId);
+  const now = nextRevisionDate(doc);
   const set = { citizenId, characterCitizenId: citizenId, items: cleaned, updatedAt: now };
 
   if (revision === undefined) {
@@ -121,7 +129,6 @@ async function saveInventory(db, { citizenId, robloxId, items, revision }) {
     return { status: 200, body: { success: true, revision: now.toISOString() } };
   }
 
-  const { doc, items: stored } = await loadInventory(db, citizenId);
   const changed = () => ({
     status: 409,
     body: { success: false, error: 'inventory_changed', message: 'The inventory changed on the server.', items: stored, revision: inventoryRevision(doc) },
@@ -144,7 +151,7 @@ async function saveInventory(db, { citizenId, robloxId, items, revision }) {
 // Writes `items` only if the stored inventory has not changed since it was
 // read (same updatedAt), so two gives racing for one item cannot both win.
 async function replaceInventory(db, citizenId, doc, items) {
-  const now = new Date();
+  const now = nextRevisionDate(doc);
   if (!doc) {
     try {
       await db.collection('inventories').insertOne({ citizenId, characterCitizenId: citizenId, items, updatedAt: now });
