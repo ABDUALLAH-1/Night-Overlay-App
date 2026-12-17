@@ -6,9 +6,10 @@
 require('dotenv').config();
 
 const express = require('express');
-const { config, getSanitizedConfig } = require('./src/config');
+const { config, getSanitizedConfig, getAuthConfig } = require('./src/config');
 const logger = require('./src/logger');
-const { connectDb, closeDb } = require('./src/db');
+const { connectDb, closeDb, getNightbotDb } = require('./src/db');
+const { getGate } = require('./src/services/discordGate');
 
 // Background Workers & Engines
 const { erlcEventWorker } = require('./src/services/erlcEventWorker');
@@ -96,6 +97,12 @@ async function start() {
   // Initiate MongoDB connection in background (non-blocking server boot)
   connectDb()
     .then(() => {
+      // Resolve the Discord server gate now so a bad role name shows in the
+      // startup log, not at the first sign-in. getGate logs the outcome.
+      getGate(getAuthConfig(), getNightbotDb()).catch((err) => {
+        logger.error('[App] Discord gate check failed:', { error: err.message });
+      });
+
       logger.info('[App] Starting autonomous background workers...');
 
       // Connect State Diffing ticks to the Shift & Playtime Engine

@@ -1,11 +1,15 @@
 // ============================================================
-// Night Town API - Roblox OAuth & Citizen Ownership Middleware
-// Verifies Bearer tokens with Roblox OAuth userinfo + Mongo ownership
+// Night Town API - Session & Citizen Ownership Middleware
+// Accepts account session tokens (nightos_st_). The old device tokens and
+// raw Roblox OAuth tokens work only while LEGACY_DEVICE_TOKENS=true.
 // ============================================================
 
 const crypto = require('node:crypto');
-const { getDb } = require('../db');
+const { getDb, getNightbotDb } = require('../db');
+const { getAuthConfig } = require('../config');
 const logger = require('../logger');
+const accounts = require('../services/accounts');
+const { getGate } = require('../services/discordGate');
 
 const ROBLOX_USERINFO_URL = 'https://apis.roblox.com/oauth/v1/userinfo';
 const TOKEN_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes cache
@@ -17,17 +21,12 @@ const tokenCache = new Map(); // tokenHash -> { user, expiresAt }
  * database leak does not expose working credentials.
  */
 const DEVICE_TOKEN_PREFIX = 'nightos_dt_';
-const DEVICE_TOKEN_BYTES = 32;
 // Kept separate from the in-game `devices` collection, which stores phone
 // hardware records created by characters.js.
 const AUTH_DEVICE_COLLECTION = 'auth_devices';
 
 function hashToken(token) {
   return crypto.createHash('sha256').update(String(token)).digest('hex');
-}
-
-function newDeviceToken() {
-  return `${DEVICE_TOKEN_PREFIX}${crypto.randomBytes(DEVICE_TOKEN_BYTES).toString('hex')}`;
 }
 
 function isDeviceToken(token) {
@@ -61,32 +60,6 @@ async function verifyDeviceToken(token) {
     logger.warn('[Auth] Device token lookup failed:', { error: err.message });
     return null;
   }
-}
-
-/**
- * Rotate and persist a device token for an already-authorized device record.
- * `record` must originate from the `devices` collection.
- */
-async function issueDeviceToken(db, hwid, user) {
-  const token = newDeviceToken();
-
-  await db.collection(AUTH_DEVICE_COLLECTION).updateOne(
-    { hwid: String(hwid) },
-    {
-      $set: {
-        hwid: String(hwid),
-        user,
-        tokenHash: hashToken(token),
-        tokenIssuedAt: new Date().toISOString(),
-        tokenExpiresAt: new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString(),
-        lastSeenAt: new Date().toISOString(),
-        revoked: false,
-      },
-    },
-    { upsert: true }
-  );
-
-  return token;
 }
 
 function cleanTokenCache() {
@@ -187,33 +160,62 @@ function extractBearerToken(req) {
   return match ? match[1].trim() : null;
 }
 
+const SESSION_COOKIE = 'nightos_session';
 const DEVICE_COOKIE = 'nightos_device';
 
 /**
- * SSE connections cannot set an Authorization header, so the device token is
+ * SSE connections cannot set an Authorization header, so the session token is
  * also mirrored into an HttpOnly, same-site cookie by the auth routes.
  */
 function extractCookieToken(req) {
   const raw = req.headers.cookie;
   if (!raw || typeof raw !== 'string') return null;
 
+  const cookies = new Map();
   for (const part of raw.split(';')) {
     const separator = part.indexOf('=');
     if (separator === -1) continue;
-    const name = part.slice(0, separator).trim();
-    if (name !== DEVICE_COOKIE) continue;
-    try {
-      return decodeURIComponent(part.slice(separator + 1).trim());
-    } catch {
-      return null;
-    }
+    cookies.set(part.slice(0, separator).trim(), part.slice(separator + 1).trim());
   }
-
-  return null;
+  const value = cookies.get(SESSION_COOKIE) ?? cookies.get(DEVICE_COOKIE);
+  if (value === undefined) return null;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
 }
 
 function extractSessionToken(req) {
   return extractBearerToken(req) || extractCookieToken(req);
+}
+
+const LEGACY_RETIRED = {
+  error: 'legacy_token_retired',
+  message: 'This sign-in is no longer accepted. Sign in again with Discord and Roblox.',
+  messageAr: 'طريقة الدخول هذه لم تعد مقبولة. سجّل الدخول من جديد بالديسكورد وروبلوكس.',
+};
+const INVALID_TOKEN = { error: 'invalid_token', message: 'The provided session token is invalid or expired.' };
+
+/**
+ * Resolves a bearer or cookie token. Returns { user, account, session } or
+ * { status, body } to answer with. `forceMemberCheck` re-reads the Discord
+ * membership now instead of on its 6-hour schedule.
+ */
+async function resolveToken(token, { forceMemberCheck = false } = {}) {
+  if (accounts.isSessionToken(token)) {
+    const db = getDb();
+    if (!db) return { status: 503, body: { error: 'database_unavailable' } };
+    const cfg = getAuthConfig();
+    const { gate } = await getGate(cfg, getNightbotDb());
+    const result = await accounts.verifySession(db, { cfg, gate }, token, { forceMemberCheck });
+    if (result.refusal) return { status: result.status, body: result.refusal };
+    return { user: accounts.robloxUserOf(result.account), account: result.account, session: result.session };
+  }
+
+  if (!getAuthConfig().legacyDeviceTokens) return { status: 401, body: LEGACY_RETIRED };
+  const user = isDeviceToken(token) ? await verifyDeviceToken(token) : await verifyRobloxAccessToken(token);
+  return user ? { user } : { status: 401, body: INVALID_TOKEN };
 }
 
 /**
@@ -223,11 +225,14 @@ function extractSessionToken(req) {
 async function optionalAuth(req, res, next) {
   const token = extractSessionToken(req);
   if (token) {
-    const user = isDeviceToken(token)
-      ? await verifyDeviceToken(token)
-      : await verifyRobloxAccessToken(token);
-    if (user) {
-      req.robloxUser = user;
+    try {
+      const resolved = await resolveToken(token);
+      if (resolved.user) {
+        req.robloxUser = resolved.user;
+        req.account = resolved.account || null;
+      }
+    } catch (err) {
+      logger.warn('[Auth] Optional token lookup failed:', { error: err.message });
     }
   }
 
@@ -263,17 +268,19 @@ async function requireAuth(req, res, next) {
 
   let user = null;
 
-  // 1. Check Bearer Token (device token or Roblox OAuth access token)
+  // 1. Check the token (account session; legacy kinds only behind the flag)
   if (token) {
-    user = isDeviceToken(token)
-      ? await verifyDeviceToken(token)
-      : await verifyRobloxAccessToken(token);
-    if (!user) {
-      return res.status(401).json({
-        error: 'invalid_token',
-        message: 'The provided session token is invalid or expired.',
-      });
+    let resolved;
+    try {
+      resolved = await resolveToken(token);
+    } catch (err) {
+      logger.error('[Auth] Session lookup failed:', { error: err.message }, req.id);
+      return res.status(500).json({ error: 'internal_error' });
     }
+    if (!resolved.user) return res.status(resolved.status).json(resolved.body);
+    user = resolved.user;
+    req.account = resolved.account || null;
+    req.session = resolved.session || null;
   } else if (process.env.NODE_ENV !== 'production' && (isLocalOrigin || clientHeader === 'desktop')) {
     // Development-only compatibility path for the local overlay. It is
     // disabled in production: there, every request must present a device or
@@ -363,8 +370,10 @@ function requirePolice(req, res, next) {
 module.exports = {
   verifyRobloxAccessToken,
   verifyDeviceToken,
-  issueDeviceToken,
   isDeviceToken,
+  resolveToken,
+  SESSION_COOKIE,
+  DEVICE_COOKIE,
   hashToken,
   DEVICE_TOKEN_PREFIX,
   AUTH_DEVICE_COLLECTION,
