@@ -31,7 +31,8 @@ fn to_base64(data: &[u8]) -> String {
 /// A frame where every pixel is black: what `PrintWindow` returns when it
 /// cannot read a hardware-rendered window. Alpha is ignored.
 fn is_blank_bgra(pixels: &[u8]) -> bool {
-    pixels.chunks_exact(4).all(|px| px[0] == 0 && px[1] == 0 && px[2] == 0)
+    let (pixels, _) = pixels.as_chunks::<4>();
+    pixels.iter().all(|&[b, g, r, _]| b == 0 && g == 0 && r == 0)
 }
 
 fn encode_jpeg_data_url(bgra: &[u8], width: u16, height: u16) -> Result<String, String> {
