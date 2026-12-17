@@ -20,6 +20,7 @@
     "preview": "vite preview",
     "lint": "oxlint src",
     "test:avatar": "node scripts/avatar-tests.mjs",
+    "test:modules": "node scripts/module-tests.mjs",
     "test:rust": "node scripts/rust-tests.mjs",
     "test:proxy": "node scripts/proxy-smoke.mjs",
     "test:auth": "node scripts/backend-auth-test.mjs",

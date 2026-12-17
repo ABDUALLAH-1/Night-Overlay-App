@@ -103,7 +103,7 @@ const LEGACY_DEFAULT_KEYS: Partial<Record<KeybindAction, string>> = {
 };
 
 // Default Roleplay Keybind Configurations
-const DEFAULT_KEYBINDS: Record<KeybindAction, KeybindItem> = {
+export const DEFAULT_KEYBINDS: Record<KeybindAction, KeybindItem> = {
   // General
   phone: {
     id: 'phone',
