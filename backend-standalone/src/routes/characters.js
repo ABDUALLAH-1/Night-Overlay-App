@@ -5,7 +5,7 @@
 
 const express = require('express');
 const { getDb } = require('../db');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, isPoliceJob } = require('../middleware/auth');
 const { protectedLimiter } = require('../middleware/rateLimiter');
 const logger = require('../logger');
 const { config } = require('../config');
@@ -280,9 +280,7 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
     const phoneNumber = `555-0${citizenId}`;
 
     const job = clientMaySetJob ? requestedJob : undefined;
-    const isPolice = Boolean(
-      job && (typeof job === 'string' ? job.toLowerCase().includes('police') : job.name?.toLowerCase().includes('police'))
-    );
+    const isPolice = isPoliceJob(job);
 
     const starterInventory = buildStarterInventory(
       citizenId,

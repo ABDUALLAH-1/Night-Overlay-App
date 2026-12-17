@@ -64,8 +64,12 @@ async function runTests() {
   {
     assert.strictEqual(isPoliceJob('police'), true);
     assert.strictEqual(isPoliceJob({ name: 'sheriff', label: 'Deputy' }), true);
-    assert.strictEqual(isPoliceJob({ name: 'lspd_officer' }), true);
-    assert.strictEqual(isPoliceJob({ name: 'civilian', label: 'LEO Dispatch' }), true);
+    assert.strictEqual(isPoliceJob({ name: ' Police ' }), true, 'ids match case-insensitively');
+    // Exact ids only: no substring matches, and the label never counts
+    assert.strictEqual(isPoliceJob({ name: 'lspd_officer' }), false);
+    assert.strictEqual(isPoliceJob({ name: 'civilian', label: 'LEO Dispatch' }), false);
+    assert.strictEqual(isPoliceJob({ name: 'copilot' }), false);
+    assert.strictEqual(isPoliceJob({ name: 'police_cadet_fake' }), false);
     assert.strictEqual(isPoliceJob('unemployed'), false);
     assert.strictEqual(isPoliceJob({ name: 'ems', label: 'Paramedic' }), false);
     assert.strictEqual(isPoliceJob(null), false);

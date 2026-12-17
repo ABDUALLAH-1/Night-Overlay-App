@@ -8,7 +8,9 @@ const { fetchLiveServerData, runServerCommand } = require('../services/erlcServi
 const { erlcShiftEngine } = require('../services/erlcShiftEngine');
 const { erlcEventWorker } = require('../services/erlcEventWorker');
 const { publicLimiter, protectedLimiter } = require('../middleware/rateLimiter');
-const { requireAuth, requirePolice } = require('../middleware/auth');
+const { requireAuth } = require('../middleware/auth');
+const { getDb } = require('../db');
+const { isStaff, checkCommand, auditCommand } = require('../services/serverCommands');
 
 const router = express.Router();
 
@@ -109,18 +111,33 @@ router.get('/api/server/events', publicLimiter, (req, res) => {
 });
 
 /**
- * POST /api/server/command - Executes a command via the Mutex queue (Protected)
+ * POST /api/server/command - Sends one allowlisted ER:LC command (staff only).
+ * Every refusal and every command sent is written to account_audit.
  */
-router.post('/api/server/command', protectedLimiter, requireAuth, requirePolice, async (req, res) => {
-  const { command } = req.body || {};
-  if (!command || typeof command !== 'string') {
-    return res.status(400).json({ error: 'missing_command', message: 'Command string is required' });
+router.post('/api/server/command', protectedLimiter, requireAuth, async (req, res) => {
+  const db = getDb();
+  const raw = req.body?.command;
+
+  if (!isStaff(req.account)) {
+    await auditCommand(db, req, { type: 'server_command_refused', reason: 'not_staff', command: String(raw ?? '').slice(0, 200) });
+    return res.status(403).json({ error: 'staff_required', message: 'Only Night Town staff may send server commands.' });
+  }
+
+  const check = checkCommand(raw);
+  if (!check.ok) {
+    await auditCommand(db, req, { type: 'server_command_refused', reason: check.reason, command: String(raw ?? '').slice(0, 200) });
+    if (check.reason === 'missing_command') {
+      return res.status(400).json({ error: 'missing_command', message: 'Command string is required' });
+    }
+    return res.status(403).json({ error: 'command_not_allowed', reason: check.reason, message: 'This command is not allowed from the overlay.' });
   }
 
   try {
-    const result = await runServerCommand(command);
-    res.json({ success: true, command, result });
+    const result = await runServerCommand(check.command);
+    await auditCommand(db, req, { type: 'server_command_run', command: check.command });
+    res.json({ success: true, command: check.command, result });
   } catch (err) {
+    await auditCommand(db, req, { type: 'server_command_failed', command: check.command, error: err.message });
     res.status(500).json({ error: 'command_failed', message: err.message });
   }
 });
