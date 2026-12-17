@@ -66,6 +66,12 @@ Every query path has an index:
 | `avatar_audits` | `{robloxId:1, timestamp:-1}` |
 | `money_transfers` | add `{from:1, createdAt:-1}`, `{to:1, createdAt:-1}` |
 | `vehicles` | existing `{plate}` unique, `{ownerCitizenId}` |
+| `radio_channels` | add `{owner:1}` (channel limit count) |
+| `auth_devices` | `{tokenHash:1}` (legacy device tokens, only with `LEGACY_DEVICE_TOKENS`) |
+
+MDT citizen search stays an unanchored, case-insensitive "contains" match on
+name, first/last name and citizen ID. A text index would only match whole
+words, so it is not used; revisit if `characters` grows past a few thousand.
 
 Retention: `money_transfers` and `fines` are records and are kept. Only
 `erlc_cursors` is a cache; it is tiny and needs no TTL. No TTL index is added
