@@ -25,16 +25,10 @@ import { isTauriEnvironment } from '@/lib/tauriApi';
 // HUD & Overlay Components
 import { NightHUD } from '@/components/hud/NightHUD';
 import { ZoneOverlay } from '@/components/hud/ZoneOverlay';
-import { NightDeath } from '@/components/hud/NightDeath';
 
 // In-Game Feature Systems
-import { NightATM } from '@/components/systems/NightATM';
-import { DynamicIslandNotification, dispatchPhoneNotification } from '@/components/systems/DynamicIslandNotification';
-import { NightBadge } from '@/components/systems/NightBadge';
-import { NightDealership } from '@/components/systems/NightDealership';
-import { NightMap } from '@/components/systems/NightMap';
+import { DynamicIslandNotification } from '@/components/systems/DynamicIslandNotification';
 import { NightSettings } from '@/components/systems/NightSettings';
-import { NightPauseMenu } from '@/components/systems/NightPauseMenu';
 import { AvatarSetupPanel } from '@/components/avatar/AvatarSetupPanel';
 import { AvatarVerificationDialog } from '@/components/avatar/AvatarVerificationDialog';
 import { Toaster } from '@/components/ui/sonner';
@@ -50,7 +44,6 @@ import { useOverlayKeybinds, runOverlaySystem, type KeybindHandlers } from '@/ho
 import { useOverlayMode } from '@/hooks/useOverlayMode';
 import { useVoiceEngine } from '@/hooks/useVoiceEngine';
 import { useGameStore } from '@/lib/gameStore';
-import { soundManager } from '@/lib/soundManager';
 import { settingsStore, formatKeyDisplay } from '@/lib/settingsStore';
 import { avatarApi, AvatarApiError } from '@/lib/avatarApi';
 import { coordinateEngine, useCoordinates, type ErlcKillLog } from '@/lib/coordinateEngine';
@@ -66,15 +59,10 @@ export default function App() {
     selectCharacter,
     createCharacter,
     deleteCharacter,
-    withdrawMoney,
-    depositMoney,
-    transferMoney,
     refreshFines,
-    purchaseVehicle,
     hasItem,
     isPolice,
     syncFromMongo,
-    updatePin,
     resetSession,
   } = useGameStore();
   const game = useGameStore();
@@ -91,8 +79,6 @@ export default function App() {
     badge: badgeOpen,
     atm: atmOpen,
     vehicleShop: vehicleShopOpen,
-    map: mapOpen,
-    pauseMenu: pauseMenuOpen,
     settings: settingsOpen,
     devMenu: devMenuOpen,
     mapEditor: mapEditorOpen,
@@ -352,7 +338,6 @@ export default function App() {
     };
   }, [language]);
   const [_inGamePanelHovered, setInGamePanelHovered] = useState(false);
-  const playerId = character?.citizenId || '000';
 
   // Menus the player opened: while any is open the overlay is interactive.
   // Phone, radio, badge and the death screen are not menus: they stay
@@ -715,192 +700,6 @@ export default function App() {
 
       {/* Feature modules (src/modules), in manifest order */}
       <PanelHost ctx={moduleCtx} />
-
-      {/* Incapacitation / Medical Emergency Overlay (Mandatory 5:00 Min) */}
-      {isDead && (
-        <NightDeath
-          isOpen={isDead}
-          playerId={playerId}
-          onEvent={(event) => {
-            if (event === 'callEmergency') {
-              notify({
-                title: language === 'ar' ? 'خدمات الطوارئ' : 'Emergency Services (911)',
-                description: language === 'ar' ? 'تم إرسال نداء استغاثة 911 إلى فرق الإسعاف مع إحداثيات موقعك!' : 'Emergency 911 beacon dispatched with your coordinates!',
-                type: 'inform',
-              });
-            } else if (event === 'faceDeath' || event === 'timeExpired') {
-              coordinateEngine.resetKillWatermark();
-              setIsDead(false);
-              notify({
-                title: language === 'ar' ? 'المستشفى المركزي' : 'Central Medical Center',
-                description: language === 'ar' ? 'تم إنعاشك ونقلك إلى المركز الطبي.' : 'You have been revived and transferred to the Medical Center.',
-                type: 'success',
-              });
-            }
-          }}
-        />
-      )}
-
-      {/* Official Identity / Police Badge Overlay */}
-      {character && (
-        <NightBadge
-          isOpen={badgeOpen}
-          character={character}
-          isPolice={isPolice()}
-          onClose={() => setBadgeOpen(false)}
-        />
-      )}
-
-      {/* Banking ATM Modal (vrp_Jsfour-atm-master) - Coordinate Restricted */}
-      <AnimatePresence>
-        {atmOpen && (
-          <NightATM
-            key="atm-modal"
-            balance={character?.bank ?? 0}
-            cash={character?.cash ?? 0}
-            characterName={character?.name ?? 'Citizen'}
-            citizenId={character?.citizenId ?? '000'}
-            iban={character?.iban}
-            pin={character?.pin || '1234'}
-            onClose={() => setAtmOpen(false)}
-            onPinChange={(newPin) => {
-              updatePin(newPin);
-              notify({
-                title: 'NightATM',
-                description: language === 'ar' ? `تم حفظ وتحديث الرقم السري للبطاقة بنجاح (${newPin})` : `Card PIN updated successfully (${newPin})`,
-                type: 'success',
-              });
-            }}
-            onTransaction={async (type, amount, targetId) => {
-              if (type === 'withdraw') {
-                const res = await withdrawMoney(amount);
-                if (res.success) {
-                  notify({
-                    title: 'NightATM',
-                    description: language === 'ar' ? `تم سحب $${amount.toLocaleString()} بنجاح` : `Withdrew $${amount.toLocaleString()} successfully`,
-                    type: 'success',
-                  });
-                  dispatchPhoneNotification({
-                    app: 'banking',
-                    title: language === 'ar' ? 'سحب نقدي من الصراف' : 'ATM Cash Withdrawal',
-                    subtitle: language === 'ar' ? `تم سحب $${amount.toLocaleString()} من بطاقة الصراف الآلي` : `Withdrew $${amount.toLocaleString()} from ATM card`,
-                  });
-                } else {
-                  notify({
-                    title: 'NightATM',
-                    description: res.error || (language === 'ar' ? 'فشلت عملية السحب' : 'Withdrawal failed'),
-                    type: 'error',
-                  });
-                }
-              } else if (type === 'deposit') {
-                const res = await depositMoney(amount);
-                if (res.success) {
-                  notify({
-                    title: 'NightATM',
-                    description: language === 'ar' ? `تم إيداع $${amount.toLocaleString()} بنجاح` : `Deposited $${amount.toLocaleString()} successfully`,
-                    type: 'success',
-                  });
-                  dispatchPhoneNotification({
-                    app: 'banking',
-                    title: language === 'ar' ? 'إيداع صراف آلي' : 'ATM Bank Deposit',
-                    subtitle: language === 'ar' ? `تم إيداع $${amount.toLocaleString()} في حسابك البنكي` : `Deposited $${amount.toLocaleString()} to your bank account`,
-                  });
-                } else {
-                  notify({
-                    title: 'NightATM',
-                    description: res.error || (language === 'ar' ? 'فشلت عملية الإيداع' : 'Deposit failed'),
-                    type: 'error',
-                  });
-                }
-              } else if (type === 'transfer') {
-                if (!targetId) {
-                  notify({
-                    title: 'NightATM',
-                    description: language === 'ar' ? 'يرجى إدخال رقم آيبان أو هوية صحيحة للمستلم' : 'Please enter a valid recipient IBAN or Citizen ID',
-                    type: 'error',
-                  });
-                  return;
-                }
-                const res = await transferMoney(amount, targetId);
-                if (res.success) {
-                  notify({
-                    title: 'NightATM',
-                    description: language === 'ar' ? `تم تحويل $${amount.toLocaleString()} إلى المواطن #${targetId} بنجاح` : `Transferred $${amount.toLocaleString()} to citizen #${targetId} successfully`,
-                    type: 'success',
-                  });
-                  dispatchPhoneNotification({
-                    app: 'banking',
-                    title: language === 'ar' ? 'حوالة مصرفية صادرة' : 'Outgoing ATM Wire',
-                    subtitle: language === 'ar' ? `تم تحويل $${amount.toLocaleString()} إلى الحساب #${targetId}` : `Transferred $${amount.toLocaleString()} to account #${targetId}`,
-                  });
-                } else {
-                  notify({
-                    title: 'NightATM',
-                    description: res.error || (language === 'ar' ? 'فشلت عملية التحويل البنكي' : 'Wire transfer failed'),
-                    type: 'error',
-                  });
-                }
-              }
-            }}
-          />
-        )}
-      </AnimatePresence>
-
-      {/* Vehicle Dealership (stg_vehicleshop) - Coordinate Restricted */}
-      <NightDealership
-        isOpen={vehicleShopOpen}
-        onClose={() => setVehicleShopOpen(false)}
-        onBuy={async (data) => {
-          const res = await purchaseVehicle({ model: data.vehicle, paymentType: data.type });
-
-          if (res.success && res.vehicle) {
-            soundManager.cash();
-            notify({
-              title: 'NightDealership',
-              description: language === 'ar'
-                ? `تم شراء ${res.vehicle.label} بنجاح! رقم اللوحة: ${res.vehicle.plate}`
-                : `Purchased ${res.vehicle.label}! Plate: ${res.vehicle.plate}`,
-              type: 'success',
-            });
-          } else {
-            notify({
-              title: 'NightDealership',
-              description: res.error || (language === 'ar' ? 'تم رفض العملية' : 'Transaction rejected'),
-              type: 'error',
-            });
-          }
-        }}
-      />
-
-      {/* Liberty County Map (ER:LC Tools) */}
-      <NightMap
-        isOpen={mapOpen}
-        onClose={() => setMapOpen(false)}
-        character={character}
-      />
-
-      {/* 3D Diegetic Pause Menu (FiveM Style Bento Overlay) */}
-      <NightPauseMenu
-        isOpen={pauseMenuOpen}
-        onClose={() => setPauseMenuOpen(false)}
-        character={character}
-        onOpenSettings={() => {
-          setPauseMenuOpen(false);
-          setSettingsOpen(true);
-        }}
-        onOpenMap={() => {
-          setPauseMenuOpen(false);
-          setMapOpen(true);
-        }}
-        onOpenHUD={() => {
-          setPauseMenuOpen(false);
-          setSettingsOpen(true);
-        }}
-        onQuitGame={() => {
-          setPauseMenuOpen(false);
-          setAppState('SELECT_CHARACTER');
-        }}
-      />
 
       {/* Settings & Keybinds Modal (Escape Triggered) */}
       <NightSettings

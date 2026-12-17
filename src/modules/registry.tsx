@@ -6,6 +6,12 @@ import { PhoneModule } from './phone';
 import { RadioModule } from './radio';
 import { PoliceHubModule } from './policeHub';
 import { MdtModule } from './mdt';
+import { DeathModule } from './death';
+import { BadgeModule } from './badge';
+import { AtmModule } from './atm';
+import { VehicleShopModule } from './vehicleShop';
+import { MapModule } from './map';
+import { PauseMenuModule } from './pauseMenu';
 
 /**
  * Renderer per module id. A renderer always mounts and decides from
@@ -17,4 +23,10 @@ export const MODULE_RENDERERS: Partial<Record<ModuleId, ComponentType<ModuleRend
   radio: RadioModule,
   policeHub: PoliceHubModule,
   mdt: MdtModule,
+  death: DeathModule,
+  badge: BadgeModule,
+  atm: AtmModule,
+  vehicleShop: VehicleShopModule,
+  map: MapModule,
+  pauseMenu: PauseMenuModule,
 };
