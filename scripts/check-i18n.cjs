@@ -39,3 +39,9 @@ function scan(dir) {
 
 scan('src');
 console.log(`Scan completed. Found ${totalUnconditional} potentially unconditional Arabic lines.`);
+if (totalUnconditional > 0) process.exit(1);
+
+// Inline `language === 'ar'` checks are the old way to translate. Use t() and
+// the locale files instead. Each file may keep the checks it has today (the
+// baseline) but not add new ones. Run with --update after removing some.
+require('./check-i18n-inline.cjs');

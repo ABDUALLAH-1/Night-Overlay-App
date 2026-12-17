@@ -12,7 +12,7 @@ Repo: `ABDUALLAH-1/Night-Overlay-App` (private).
 | Backend | `backend-standalone/` | Node/Express on the Awtad server NightUi (`https://nightui.awtadlabs.com`) |
 | Database | MongoDB | Collections and indexes in `docs/DATA-PLAN.md` and `docs/ACCOUNTS.md` |
 
-Start with [README.md](README.md), then [ARCHITECTURE.md](ARCHITECTURE.md) and the plan in [docs/FOUNDATION-PLAN.md](docs/FOUNDATION-PLAN.md).
+Start with [README.md](README.md), then [ARCHITECTURE.md](ARCHITECTURE.md). There is no phase plan: work comes as tasks from the Lead.
 
 ## How the team works
 
@@ -50,11 +50,13 @@ Run what your change touches (CI runs all of it on Windows for every PR):
 
 ```bash
 npm run lint && npm run build           # front end
-node scripts/check-i18n.cjs             # Arabic/English strings
+node scripts/check-i18n.cjs             # Arabic/English strings; blocks new inline language === 'ar'
 npm run test:avatar
 cd backend-standalone && npm test       # backend, mocked, no DB
-cd src-tauri && cargo check -j1         # Rust (one build at a time)
+cd src-tauri && cargo clippy -j1 --all-targets -- -D warnings   # Rust (one build at a time)
 npm run test:rust
 ```
+
+New UI text goes through `t()` and `src/i18n/locales/`, never a new inline `language === 'ar'`.
 
 A PR that changes a contract (API, DB, IPC, module) says so in its description under **Handoffs**.

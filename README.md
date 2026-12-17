@@ -182,10 +182,10 @@ Changes are made by Claude agents, each in its own lane (backend, database, desk
 |---|---|
 | [`CLAUDE.md`](CLAUDE.md) | Team rules and agent lanes |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Design, file map, Rust ↔ front-end contract |
-| [`docs/FOUNDATION-PLAN.md`](docs/FOUNDATION-PLAN.md) | The roadmap (phases 0–7) |
+| [`docs/FOUNDATION-PLAN.md`](docs/FOUNDATION-PLAN.md) | Archived phase plan (cancelled; work is now assigned as tasks) |
 | [`docs/ACCOUNTS.md`](docs/ACCOUNTS.md) | Discord + Roblox sign-in |
 | [`docs/DATA-PLAN.md`](docs/DATA-PLAN.md) | MongoDB collections, indexes, access rules |
-| [`docs/RP-FOUNDATION-REVIEW.md`](docs/RP-FOUNDATION-REVIEW.md) | Review the plan is based on |
+| [`docs/RP-FOUNDATION-REVIEW.md`](docs/RP-FOUNDATION-REVIEW.md) | Foundation review (December 17) |
 | [`docs/ERLC-API-INSIGHT-IDEAS.md`](docs/ERLC-API-INSIGHT-IDEAS.md) | Feature ideas from the ER:LC API |
 | [`docs/PRODUCTION-READINESS.md`](docs/PRODUCTION-READINESS.md) | Hosting and deploy notes (Arabic, December 11) |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed; old plans are in `docs/archive/` |
@@ -227,14 +227,14 @@ In the browser preview there is no Tauri runtime. The app starts awake, Tauri ev
 |---|---|
 | Lint (oxlint) | `npm run lint` |
 | Types + production bundle | `npm run build` |
-| Arabic-strings guard | `node scripts/check-i18n.cjs` |
+| Arabic-strings guard | `node scripts/check-i18n.cjs` (also fails on new inline `language === 'ar'`; after removing some, `node scripts/check-i18n-inline.cjs --update`) |
 | Avatar logic tests | `npm run test:avatar` |
 | Rust unit tests | `npm run test:rust` (writes the Common-Controls manifest the test exe needs) |
 | Rust lint | `cd src-tauri && cargo clippy --all-targets` |
 | Local shell proxy smoke test | `npm run test:proxy` (needs a debug build in `CARGO_TARGET_DIR`) |
 | Backend tests (mocked, no DB) | `cd backend-standalone && npm test` |
 
-CI (`.github/workflows/ci.yml`) runs lint, build, `cargo check`, the Rust tests and the backend tests on Windows for every pull request and every push to `main`. A PR is merged only when CI is green and QA has checked it.
+CI (`.github/workflows/ci.yml`) runs lint, build, the translation check, the avatar tests, `cargo check`, clippy, the Rust tests and the backend tests on Windows for every pull request and every push to `main`. A PR is merged only when CI is green and QA has checked it.
 
 ### 4. Build the installer
 ```bash
