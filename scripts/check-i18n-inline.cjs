@@ -1,7 +1,8 @@
 // Ratchet for inline `language === 'ar'` translations in src/.
-// New code uses t() and src/i18n/locales/*.ts. A file may keep the inline
-// checks listed in the baseline, never more. After removing some, run
-// `node scripts/check-i18n-inline.cjs --update` to lower the baseline.
+// New code uses t() and src/i18n/locales/*.ts. The total number of inline
+// checks may only go down (moving code between files is fine). After removing
+// some, run `node scripts/check-i18n-inline.cjs --update` to lower the
+// baseline. The per-file numbers in the baseline are for reference.
 const fs = require('fs');
 const path = require('path');
 
@@ -32,16 +33,14 @@ if (process.argv.includes('--update')) {
 }
 
 const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
-let failed = false;
-for (const [file, n] of Object.entries(sorted)) {
-  const allowed = baseline[file] || 0;
-  if (n > allowed) {
-    console.log(`${file}: ${n} inline language === 'ar' checks, baseline allows ${allowed}. Use t() and the locale files.`);
-    failed = true;
-  }
-}
 const total = Object.values(sorted).reduce((a, b) => a + b, 0);
 const allowedTotal = Object.values(baseline).reduce((a, b) => a + b, 0);
 console.log(`Inline language checks: ${total} (baseline ${allowedTotal}).`);
+if (total > allowedTotal) {
+  console.log(`${total - allowedTotal} new inline language === 'ar' check(s). Use t() and the locale files. Files with more than their baseline:`);
+  for (const [file, n] of Object.entries(sorted)) {
+    if (n > (baseline[file] || 0)) console.log(`  ${file}: ${n} (baseline ${baseline[file] || 0})`);
+  }
+  process.exit(1);
+}
 if (total < allowedTotal) console.log('Fewer than the baseline: run with --update to lock in the progress.');
-if (failed) process.exit(1);
