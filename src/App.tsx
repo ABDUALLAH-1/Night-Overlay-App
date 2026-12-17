@@ -52,7 +52,7 @@ import { useVoiceEngine } from '@/hooks/useVoiceEngine';
 import { useGameStore } from '@/lib/gameStore';
 import { soundManager } from '@/lib/soundManager';
 import { settingsStore } from '@/lib/settingsStore';
-import { activateAvatarSession, avatarApi, AvatarApiError } from '@/lib/avatarApi';
+import { avatarApi, AvatarApiError } from '@/lib/avatarApi';
 import { coordinateEngine, useCoordinates, type ErlcKillLog } from '@/lib/coordinateEngine';
 import { useTranslation } from '@/i18n';
 
@@ -150,18 +150,12 @@ export default function App() {
     return 'The avatar service returned an unexpected error.';
   };
 
-  const verifyAvatarGate = async (citizenId: string, robloxId: string): Promise<void> => {
+  const verifyAvatarGate = async (citizenId: string): Promise<void> => {
     setAvatarGateBusy(true);
     setAvatarGateError(null);
     setAvatarGateResult(null);
 
     try {
-      await activateAvatarSession({
-        citizenId,
-        robloxId,
-        robloxUsername: robloxSession.robloxUsername || '',
-      });
-
       const summary = await avatarApi.getSummary(citizenId);
       if (!summary.exists) {
         // Legacy character: create the missing baseline through the same
@@ -192,7 +186,6 @@ export default function App() {
   };
 
   const handleEnterTown = () => {
-    const robloxId = robloxSession.robloxId || '';
     const citizenId = character?.citizenId;
 
     if (!citizenId || characters.length === 0) {
@@ -210,15 +203,6 @@ export default function App() {
     setBaselineSetupOpen(false);
     setAvatarGateError(null);
     setAvatarGateResult(null);
-
-    // Non-blocking background session activation
-    if (robloxId && citizenId) {
-      activateAvatarSession({
-        citizenId,
-        robloxId,
-        robloxUsername: robloxSession.robloxUsername || '',
-      }).catch(() => {});
-    }
   };
 
   const handleFinishCharacter = async (
@@ -247,11 +231,6 @@ export default function App() {
     }
 
     try {
-      await activateAvatarSession({
-        citizenId: created.citizenId,
-        robloxId,
-        robloxUsername: robloxSession.robloxUsername || '',
-      });
       if (avatarSetup?.draft) {
         await avatarApi.createBaseline({
           citizenId: created.citizenId,
@@ -620,11 +599,6 @@ export default function App() {
     setBaselineSetupBusy(true);
     setBaselineSetupError(null);
     try {
-      await activateAvatarSession({
-        citizenId,
-        robloxId,
-        robloxUsername: robloxSession.robloxUsername || '',
-      });
       await avatarApi.createBaseline({
         citizenId,
         userId: robloxId,
@@ -640,7 +614,7 @@ export default function App() {
       if (err instanceof AvatarApiError && err.code === 'baseline_exists') {
         // Another window created it first. Re-verify instead of overwriting.
         setBaselineSetupOpen(false);
-        void verifyAvatarGate(citizenId, robloxId);
+        void verifyAvatarGate(citizenId);
         return;
       }
       setBaselineSetupError(avatarErrorMessage(err));
@@ -1487,8 +1461,8 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setAvatarGateError(null);
-                  if (character?.citizenId && robloxSession.robloxId) {
-                    void verifyAvatarGate(character.citizenId, robloxSession.robloxId);
+                  if (character?.citizenId) {
+                    void verifyAvatarGate(character.citizenId);
                   }
                 }}
                 className="rounded-md bg-primary px-2.5 py-1.5 text-[10px] font-bold text-black hover:bg-primary/90"
