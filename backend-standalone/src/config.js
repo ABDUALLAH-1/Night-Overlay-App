@@ -78,9 +78,11 @@ function getAuthConfig() {
     clientId: env('DISCORD_CLIENT_ID'),
     clientSecret: env('DISCORD_CLIENT_SECRET'),
     redirectUri: env('DISCORD_REDIRECT_URI') || `${publicBaseUrl}/api/auth/discord/callback`,
+    // Empty: read from NightBot's guild_configs when it holds exactly one server.
     guildId: env('DISCORD_GUILD_ID'),
-    whitelistRoleId: env('DISCORD_WHITELIST_ROLE_ID'),
-    blockedRoleIds: env('DISCORD_BLOCKED_ROLE_IDS').split(',').map((id) => id.trim()).filter(Boolean),
+    // Role names (case-insensitive) or ids; names need the bot token to resolve.
+    whitelistRole: env('DISCORD_WHITELIST_ROLE'),
+    blockedRoles: env('DISCORD_BLOCKED_ROLES').split(',').map((role) => role.trim()).filter(Boolean),
     botToken: env('DISCORD_BOT_TOKEN'),
   };
   const missing = Object.entries({
@@ -88,9 +90,8 @@ function getAuthConfig() {
     ROBLOX_CLIENT_SECRET: roblox.clientSecret,
     DISCORD_CLIENT_ID: discord.clientId,
     DISCORD_CLIENT_SECRET: discord.clientSecret,
-    DISCORD_GUILD_ID: discord.guildId,
-    DISCORD_WHITELIST_ROLE_ID: discord.whitelistRoleId,
-    DISCORD_BLOCKED_ROLE_IDS: discord.blockedRoleIds.length > 0,
+    DISCORD_WHITELIST_ROLE: discord.whitelistRole,
+    DISCORD_BLOCKED_ROLES: discord.blockedRoles.length > 0,
   })
     .filter(([, value]) => !value)
     .map(([name]) => name);
@@ -99,6 +100,8 @@ function getAuthConfig() {
     publicBaseUrl,
     roblox,
     discord,
+    nightbotDbName: env('NIGHTBOT_DB_NAME') || 'nightbot',
+    allowUnlinkedDiscord: env('ALLOW_UNLINKED_DISCORD') === 'true',
     legacyDeviceTokens: env('LEGACY_DEVICE_TOKENS') === 'true',
     missing,
     configured: missing.length === 0,

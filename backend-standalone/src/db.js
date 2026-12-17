@@ -9,7 +9,7 @@ try {
 } catch {}
 
 const { MongoClient } = require('mongodb');
-const { config } = require('./config');
+const { config, getAuthConfig } = require('./config');
 const logger = require('./logger');
 const { ensureSchema } = require('./schema');
 
@@ -64,6 +64,11 @@ function getDb() {
   return db;
 }
 
+/** NightBot's database on the same cluster. NightOS only reads it. */
+function getNightbotDb() {
+  return db && client ? client.db(getAuthConfig().nightbotDbName) : null;
+}
+
 function isDbConnected() {
   return Boolean(db);
 }
@@ -84,6 +89,7 @@ async function closeDb() {
 module.exports = {
   connectDb,
   getDb,
+  getNightbotDb,
   isDbConnected,
   closeDb,
 };
