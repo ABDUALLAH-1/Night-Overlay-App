@@ -307,7 +307,7 @@ function evaluatePosition(x: number, z: number) {
 
 /**
  * Matches an ER:LC `Username:RobloxId` tag against the identity that the
- * Electron log watcher (or the manual override in Settings) discovered.
+ * Roblox log watcher (or the manual override in Settings) discovered.
  * Only the immutable Roblox id and the exact Roblox username are accepted:
  * character names and citizen ids are roleplay data and must never decide who
  * the player is in the game.
@@ -509,7 +509,8 @@ export const coordinateEngine = {
    *
    * The renderer never talks to api.erlc.gg and never sees the server key: the
    * key would ship in the bundle and the browser preflight is rejected anyway.
-   * `electron/server/erlc.ts` owns the shared 4s cache and the 429 cooldown.
+   * The backend (`backend-standalone/src/services/erlcQueue.js`) owns the shared
+   * cache and the 429 cooldown.
    */
   fetchErlcPlayerData: async (robloxId?: string, robloxUsername?: string) => {
     const id = String(robloxId || '').trim();
