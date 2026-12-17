@@ -28,7 +28,6 @@ import { ZoneOverlay } from '@/components/hud/ZoneOverlay';
 
 // In-Game Feature Systems
 import { DynamicIslandNotification } from '@/components/systems/DynamicIslandNotification';
-import { NightSettings } from '@/components/systems/NightSettings';
 import { AvatarSetupPanel } from '@/components/avatar/AvatarSetupPanel';
 import { AvatarVerificationDialog } from '@/components/avatar/AvatarVerificationDialog';
 import { Toaster } from '@/components/ui/sonner';
@@ -79,7 +78,6 @@ export default function App() {
     badge: badgeOpen,
     atm: atmOpen,
     vehicleShop: vehicleShopOpen,
-    settings: settingsOpen,
     devMenu: devMenuOpen,
     mapEditor: mapEditorOpen,
   } = panels.open;
@@ -700,21 +698,6 @@ export default function App() {
 
       {/* Feature modules (src/modules), in manifest order */}
       <PanelHost ctx={moduleCtx} />
-
-      {/* Settings & Keybinds Modal (Escape Triggered) */}
-      <NightSettings
-        isOpen={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        robloxSession={robloxSession}
-        character={character}
-        account={account}
-        onLogout={() => {
-          void handleLogout();
-        }}
-        onLogoutEverywhere={() => {
-          void handleLogoutEverywhere();
-        }}
-      />
 
       {updateRequired && <NightUpdateRequired />}
 

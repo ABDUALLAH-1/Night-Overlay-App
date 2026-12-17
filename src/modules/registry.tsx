@@ -12,6 +12,7 @@ import { AtmModule } from './atm';
 import { VehicleShopModule } from './vehicleShop';
 import { MapModule } from './map';
 import { PauseMenuModule } from './pauseMenu';
+import { SettingsModule } from './settings';
 
 /**
  * Renderer per module id. A renderer always mounts and decides from
@@ -29,4 +30,5 @@ export const MODULE_RENDERERS: Partial<Record<ModuleId, ComponentType<ModuleRend
   vehicleShop: VehicleShopModule,
   map: MapModule,
   pauseMenu: PauseMenuModule,
+  settings: SettingsModule,
 };
