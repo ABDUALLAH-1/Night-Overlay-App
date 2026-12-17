@@ -1,0 +1,30 @@
+# Changelog
+
+## Unreleased
+
+### Overlay input (click fix)
+- The overlay is **passive by default**: the window is `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TOPMOST`, so every click and key goes to Roblox and the overlay never takes focus.
+- **F8 (Use Overlay)** makes it interactive; F8 again, Escape or closing the last menu hands the mouse and keyboard back, and focus returns to Roblox. Opening a menu (map, inventory, MDT, ATM, settings, …) makes it interactive while that menu is open.
+- Widgets beside the game (phone, radio) take clicks only while the overlay is interactive, or while **Alt** is held over them. Hovering alone never steals the mouse.
+- The HUD is display-only and no longer registers a click region.
+- Sign-in and character select open only after the player presses F8 (a hint shows the key); before that the screen stays on the game.
+- Rust is the only owner of the window flags. Commands `set_game_mode`, `set_ignore_mouse_events`, `focus_window` and `restore_previous_focus` were replaced by one `set_overlay_mode(interactive)`. Force Overlay (tray) wakes the overlay without stealing focus.
+- `useMouseClickThrough` and the `window.electronAPI` alias are gone.
+
+### Naming
+- One product name, **NightOS Overlay** (npm package `nightos-overlay`). The bundle identifier stays `com.nightrp.nightui` so installed copies keep their data and upgrade in place, and the backend host stays `nightui.awtadlabs.com`.
+
+### Docs
+- `PROJECT_DOCS.md` became `ARCHITECTURE.md`, with the Rust ↔ front-end contract folded in. Revival plans, the revival report and the migration plans moved to `docs/archive/`.
+
+## 2026-12-16 — Revival (plans 1–3)
+
+Full report: [`docs/archive/REVIVAL-REPORT.md`](docs/archive/REVIVAL-REPORT.md).
+
+- **Plan 1, revival:** command/event contract; rect hit-test click-through; global hotkeys limited to F-keys while Roblox is in front; configurable PTT key; `frameBridge` origin checks; server-side vehicle prices; CI workflow.
+- **Plan 2, stabilisation:** lint, clippy and `npm audit` at zero; all iframe pages and panels open with no console errors; main bundle 1,443 kB → 873 kB; backend authorisation fixes (job changes, MDT search, avatar baseline, voice rooms).
+- **Plan 3, follow-ups:** server-authoritative money (`/money/transaction`, atomic `$inc`, transfer records); backend `mongodb` 7; Tauri 2.13 with a rotating log file; F-key defaults (F9, F11, F12 reserved for Roblox); release builds default to `https://nightui.awtadlabs.com`.
+
+## Earlier
+
+- Migrated from Overwolf to Electron, then from Electron to Tauri v2 (plans in `docs/archive/`).

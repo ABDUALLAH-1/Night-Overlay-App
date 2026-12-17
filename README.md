@@ -1,4 +1,4 @@
-# NightUI — ERLC Desktop Roleplay Overlay
+# NightOS Overlay — ERLC Desktop Roleplay Overlay
 
 A high-performance, transparent **Windows Desktop Overlay Application** built for **Roblox Emergency Response: Liberty County (ERLC)**. Powered by **Tauri 2 (Rust)**, **React 19**, **TypeScript**, **LiveKit Client**, **Web Audio API**, and **Tailwind CSS**.
 
@@ -13,7 +13,7 @@ A high-performance, transparent **Windows Desktop Overlay Application** built fo
 - **Single-origin local shell:** an Axum server inside the app (`src-tauri/src/server/`) listens on `http://127.0.0.1:37373` (fallback `37374`). It serves the React build (embedded in the release `.exe`) and the iframe apps from `public/`, and reverse-proxies `/api/*`, `/health` and `/ready` to the backend. The UI, every iframe and every relative `/api` call therefore share one origin (no CORS, cookies work). In development the window uses Vite's dev server (`http://localhost:5173`) instead.
 - **Backend URL** is resolved from `NIGHTOS_BACKEND_URL`, then `nightos.config.json` next to the executable (see `nightos.config.example.json`), then the built-in default (local backend in debug, cloud host in release).
 - **Backend (`backend-standalone/`)** is a Node/Express API (MongoDB, LiveKit, ER:LC) that the shell proxies to.
-- **Ownership rule:** Rust owns the window, mouse (click-through), focus and global hotkeys; React owns UI state. React tells Rust what it needs through Tauri commands (`set_widget_rects`, `set_game_mode`, `set_keybinds`, `focus_window`, `restore_previous_focus`, …) and reacts to Rust events (`hotkey-toggle`, `radio-ptt-state`, `displays-changed`, …). The command/event contract is in [`docs/REVIVAL-CONTRACT.md`](docs/REVIVAL-CONTRACT.md).
+- **Ownership rule:** Rust owns the window, its click-through and focus flags, and global hotkeys; React owns UI state. React tells Rust what it needs through Tauri commands (`set_overlay_mode`, `set_widget_rects`, `set_keybinds`, …) and reacts to Rust events (`hotkey-toggle`, `radio-ptt-state`, `displays-changed`, …). The command/event contract and the rest of the design are in [`ARCHITECTURE.md`](ARCHITECTURE.md); changes are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
@@ -65,16 +65,17 @@ Tailored specifically to Roblox ER:LC's 2D map coordinate system:
 ## 🚀 Application Lifecycle & In-Game Rules
 
 1. **Silent Background Process:**
-   - Starts with a Windows system tray icon and a transparent, click-through overlay window.
+   - Starts with a Windows system tray icon and a passive overlay window: every click and key goes to Roblox. A small hint shows the key that opens NightOS (`F8`).
    - Monitors `%LOCALAPPDATA%\Roblox\logs` with the Rust log watcher (`src-tauri/src/watcher/`) without memory hooking (100% Roblox Anti-Cheat compliant).
    - Detects entry into ERLC Main (`#2534724415`) and Testing (`#3295831924`).
-2. **Initial Fullscreen Sequence:**
+2. **Sign-in Sequence** (after `F8` or tray **Force Overlay**):
    - **Loading Screen:** App assets preloader and service boot.
    - **Character Selection / Creation:** Supports up to **2 characters** (Main and Secondary).
    - **In-Game Lock:** Once a character is chosen and the player enters the city, character selection is locked for the remainder of the session.
-3. **Precision Click-Through Engine:**
-   - A Rust hit-test loop (`src-tauri/src/overlay/clickthrough.rs`) compares the OS cursor position with the widget rectangles React registers (`set_widget_rects`).
-   - Over transparent areas the window gets `WS_EX_TRANSPARENT`, so input passes straight to Roblox; over a widget the overlay captures the mouse. Full-screen menus switch the whole window to capture mode (`set_game_mode(false)`).
+3. **Passive by default, interactive on request:**
+   - The window is `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE` while passive, so the overlay never eats a click or takes the keyboard from Roblox.
+   - `F8` (Use Overlay) or opening any menu makes it interactive (`set_overlay_mode(true)`). `F8` again, `Escape` or closing the last menu gives the mouse and keyboard back and focuses Roblox again.
+   - The phone and radio can be clicked without leaving the game by holding `Alt` over them (`set_widget_rects` + a 16 ms Rust hit-test in `src-tauri/src/overlay/clickthrough.rs`). The HUD is display-only.
 4. **Inventory Item Gating:**
    - Tools like **Phone, Tactical Radio, and Police Badge** cannot be toggled unless the corresponding item exists in the player's inventory.
 5. **Standalone Garage Removed:**
@@ -143,6 +144,7 @@ All keys are rebindable in **Settings → Keybinds** (`src/lib/settingsStore.ts`
 
 | Default key | Action | Notes |
 |---|---|---|
+| `F8` | Use Overlay | Takes the mouse and keyboard from Roblox; `F8` again or `Escape` gives them back |
 | `F1` | Toggle Night Phone | Requires a phone in the inventory |
 | `F2` | Toggle 24-slot inventory | |
 | `F3` | Toggle City Map | |
@@ -152,6 +154,7 @@ All keys are rebindable in **Settings → Keybinds** (`src/lib/settingsStore.ts`
 | `F10` | Toggle Police Hub | Police only |
 | `F6` | Toggle Police MDT | Police only |
 | `E` | Interact | Opens the ATM or dealership when standing at one |
+| `Alt` (hold) | Click the phone or radio | Without leaving the game |
 | `V` (hold) | Proximity voice push-to-talk | |
 | `G` (hold) | Radio push-to-talk | |
 | `H` | Cycle voice range | WHISPER ($5\,\text{m}$) $\to$ NORMAL ($15\,\text{m}$) $\to$ SHOUT ($35\,\text{m}$) |
@@ -166,7 +169,7 @@ While Roblox (not the overlay) has focus, keys reach NightOS only through the Ru
 - `E` (ATM / dealership) is window-only for the same reason.
 - Radio push-to-talk uses the `radioPtt` key when it is an F-key, otherwise `CapsLock`; the hook reports it as `radio-ptt-state`.
 
-The full contract is in [`docs/REVIVAL-CONTRACT.md`](docs/REVIVAL-CONTRACT.md). The tray icon menu offers **Force Overlay** and **Quit**.
+The full contract is in [`ARCHITECTURE.md`](ARCHITECTURE.md#9-rust--front-end-contract). The tray icon menu offers **Force Overlay** and **Quit**.
 
 ---
 
@@ -219,6 +222,9 @@ start-build.bat
 ```
 It produces `release\NightOS-Setup.exe` (NSIS). The release `.exe` embeds `dist/` and serves `public/` itself.
 
+### Naming
+The product is **NightOS Overlay** everywhere. Two old names stay on purpose: the bundle identifier `com.nightrp.nightui` (changing it would move players' saved data and break in-place upgrades) and the backend host `nightui.awtadlabs.com` (the Awtad server is named NightUi).
+
 ### Where things live
 | Path | What |
 |---|---|
@@ -230,11 +236,12 @@ It produces `release\NightOS-Setup.exe` (NSIS). The release `.exe` embeds `dist/
 | `public/<app>/` | Prebuilt iframe apps (see `public/VENDOR.md`) |
 | `src-tauri/src/` | Window, tray, keyboard hook, click-through loop, local server/proxy |
 | `backend-standalone/` | Express API (routes in `src/routes/`) |
-| `docs/REVIVAL-CONTRACT.md` | Every Rust command and event the UI uses |
+| `ARCHITECTURE.md` | Design, file map and every Rust command and event the UI uses |
+| `CHANGELOG.md` | What changed, newest first; older plans and reports are in `docs/archive/` |
 
 ### Adding a panel
 1. Create `src/components/systems/NightThing.tsx` and render it from `App.tsx` with an `isOpen` state and an `onClose`.
-2. **Widget** (stays beside the game, does not take focus, like the phone or radio): call `useRegisterWidgetRect('thing', isOpen, ref)` so clicks inside it reach the overlay while the rest stays click-through. **Modal** (full screen, like the ATM or the MDT): add its open flag to `isModalMode` in `App.tsx`. App then takes keyboard focus while it is open and returns focus to Roblox when it closes.
+2. **Widget** (stays beside the game, like the phone or radio): call `useRegisterWidgetRect('thing', isOpen, ref)` so it can be clicked with `Alt` held while the overlay is passive. **Menu** (needs the mouse and keyboard, like the ATM or the MDT): add its open flag to `isMenuOpen` in `App.tsx`. The overlay is interactive while it is open and hands focus back to Roblox when it closes.
 3. For a hotkey, add the action to `KeybindAction` and `DEFAULT_KEYBINDS` in `src/lib/settingsStore.ts`, and to `TOGGLE_SYSTEMS` in `src/hooks/useOverlayKeybinds.ts`. Only F-keys work while Roblox has focus (`GLOBAL_HOTKEY_ACTIONS`).
 4. A rarely used, heavy panel can load on demand with `React.lazy`, as the dev bar and map editor do.
 
