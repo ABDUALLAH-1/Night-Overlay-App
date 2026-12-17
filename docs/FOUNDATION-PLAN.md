@@ -1,3 +1,5 @@
+> **Archived on 17 December 2026.** The owner cancelled this phase plan. Work is now split into tasks that the Lead assigns to each agent. Kept for reference only.
+
 # NightOS Overlay: foundation plan (accounts, modules, RP basics)
 
 **Date:** 17 December 2026 · **Based on:** [RP-FOUNDATION-REVIEW.md](RP-FOUNDATION-REVIEW.md)
