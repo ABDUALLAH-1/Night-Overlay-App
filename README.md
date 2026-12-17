@@ -259,6 +259,7 @@ The product is **NightOS Overlay** everywhere. Two old names stay on purpose: th
 | `src/components/systems/` | In-game panels (phone, radio, MDT, ATM, inventory, map, settings, …) |
 | `src/components/hud/`, `src/screens/` | HUD pieces and full-screen screens |
 | `src/lib/` | Stores (`gameStore`, `settingsStore`, `coordinateEngine`), API clients, `tauriApi.ts` (the only place that talks to Rust), `frameBridge.ts` (iframe messaging) |
+| `src/modules/` | Module manifest, registry, `PanelHost` and one renderer per panel |
 | `src/hooks/` | Keybinds, click-through rect registration, voice |
 | `public/<app>/` | Prebuilt iframe apps (see `public/VENDOR.md`) |
 | `src-tauri/src/` | Window, tray, keyboard hook, click-through loop, local server/proxy |
@@ -267,10 +268,14 @@ The product is **NightOS Overlay** everywhere. Two old names stay on purpose: th
 | `CHANGELOG.md` | What changed, newest first; older plans and reports are in `docs/archive/` |
 
 ### Adding a panel
-1. Create `src/components/systems/NightThing.tsx` and render it from `App.tsx` with an `isOpen` state and an `onClose`.
-2. **Widget** (stays beside the game, like the phone or radio): call `useRegisterWidgetRect('thing', isOpen, ref)` so it can be clicked with `Alt` held while the overlay is passive. **Menu** (needs the mouse and keyboard, like the ATM or the MDT): add its open flag to `isMenuOpen` in `App.tsx`. The overlay is interactive while it is open and hands focus back to Roblox when it closes.
-3. For a hotkey, add the action to `KeybindAction` and `DEFAULT_KEYBINDS` in `src/lib/settingsStore.ts`, and an entry (with its item or police rule) to `OVERLAY_SYSTEMS` in `src/lib/overlaySystems.ts`. Only F-keys work while Roblox has focus (`GLOBAL_HOTKEY_ACTIONS`).
-4. A rarely used, heavy panel can load on demand with `React.lazy`, as the dev bar and map editor do.
+Every panel is a module in `src/modules/`:
+1. Add an entry to `MODULE_MANIFEST` in `src/modules/manifest.ts`: its `id`, `kind`, a `title` translation key, and flags. `takesInput` makes the overlay interactive while it is open (menus like the ATM or MDT); leave it off for widgets that stay beside the game (phone, radio). `requires` holds the item or police rule and `denied` the refusal toast for each rule. `closeWithAll` / `closeOnSignOut` / `backdrop` replace the hand-written lists that used to live in `App.tsx`.
+2. Create `src/modules/<id>.tsx` with a renderer that takes `{ ctx }` (`ModuleContext`: game store, voice, notify, `isOpen`, `set`, `request`) and register it in `src/modules/registry.tsx`. The registry type refuses a manifest entry without a renderer. Each module renders inside its own error boundary, so a crash closes only that module.
+3. Put the panel itself in `src/components/systems/NightThing.tsx`. A **widget** calls `useRegisterWidgetRect('thing', isOpen, ref)` so it can be clicked with `Alt` held while the overlay is passive.
+4. For a hotkey, add the action to `KeybindAction` and `DEFAULT_KEYBINDS` in `src/lib/settingsStore.ts`, set `keybind` on the manifest entry and add the id to `KEYBIND_ORDER`. Only F-keys work while Roblox has focus (`GLOBAL_HOTKEY_ACTIONS`).
+5. Open it from other code with `ctx.request(id, 'open' | 'toggle')`, which applies the same rule and toast as the keybind.
+6. Run `npm run test:modules` (also in CI): unique ids and keys, F-keys only, no F9/F11/F12, and every string in both languages.
+7. A rarely used, heavy panel can load on demand with `React.lazy`, as the dev bar and map editor modules do.
 
 ### Adding an iframe app
 1. Build it with relative asset paths (for a Vite app, `base: './'`) and copy the output to `public/<name>/`. Record it in `public/VENDOR.md`.
