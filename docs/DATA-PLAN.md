@@ -146,3 +146,21 @@ Each migration script (`backend-standalone/scripts/migrations/`):
 3. is idempotent: a second run changes nothing.
 
 They run only after the code they depend on is deployed.
+
+## 7. Backups
+
+Atlas's free tier keeps no backups, and the Awtad panel can only schedule
+start/stop/restart, so the API backs itself up (`src/services/dbBackup.js`).
+With `DB_BACKUP_ENABLED=true`, it checks every hour and, when the newest file
+is a day old, streams every collection of `MONGODB_DB` into
+`backups-db/nightos-<db>-<UTC stamp>.jsonl.gz` (canonical Extended JSON, one
+document per line), keeping the newest `DB_BACKUP_KEEP` (5) files. A file past
+`DB_BACKUP_MAX_MB` (100) is dropped and the failure logged. It only reads.
+
+Restore: `node scripts/db-restore.js <file>` prints the counts;
+`--apply --db <new database>` inserts into empty collections of a new
+database. It refuses the live database, so a restore never overwrites data.
+
+The files sit on NightUi's own 1 GB disk: they protect against bad writes and
+lost data in Atlas, not against losing the NightUi server. Copy one off the
+server now and then (Awtad file download).
