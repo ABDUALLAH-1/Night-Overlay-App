@@ -24,6 +24,7 @@
 - One product name, **NightOS Overlay** (npm package `nightos-overlay`). The bundle identifier stays `com.nightrp.nightui` so installed copies keep their data and upgrade in place, and the backend host stays `nightui.awtadlabs.com`.
 
 ### Docs
+- `docs/FOUNDATION-PLAN.md` is archived: the phase plan was cancelled, and work now comes as tasks from the Lead.
 - `CLAUDE.md`: team rules and agent lanes every agent reads first. README: Discord + Roblox sign-in, how work is done, doc index, release steps. ARCHITECTURE: account sessions replace device tokens.
 - `PROJECT_DOCS.md` became `ARCHITECTURE.md`, with the Rust ↔ front-end contract folded in. Revival plans, the revival report and the migration plans moved to `docs/archive/`.
 

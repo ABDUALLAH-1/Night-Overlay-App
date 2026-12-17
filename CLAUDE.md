@@ -12,7 +12,7 @@ Repo: `ABDUALLAH-1/Night-Overlay-App` (private).
 | Backend | `backend-standalone/` | Node/Express on the Awtad server NightUi (`https://nightui.awtadlabs.com`) |
 | Database | MongoDB | Collections and indexes in `docs/DATA-PLAN.md` and `docs/ACCOUNTS.md` |
 
-Start with [README.md](README.md), then [ARCHITECTURE.md](ARCHITECTURE.md) and the plan in [docs/FOUNDATION-PLAN.md](docs/FOUNDATION-PLAN.md).
+Start with [README.md](README.md), then [ARCHITECTURE.md](ARCHITECTURE.md). There is no phase plan: work comes as tasks from the Lead.
 
 ## How the team works
 

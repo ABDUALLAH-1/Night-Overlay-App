@@ -182,10 +182,10 @@ Changes are made by Claude agents, each in its own lane (backend, database, desk
 |---|---|
 | [`CLAUDE.md`](CLAUDE.md) | Team rules and agent lanes |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Design, file map, Rust ↔ front-end contract |
-| [`docs/FOUNDATION-PLAN.md`](docs/FOUNDATION-PLAN.md) | The roadmap (phases 0–7) |
+| [`docs/FOUNDATION-PLAN.md`](docs/FOUNDATION-PLAN.md) | Archived phase plan (cancelled; work is now assigned as tasks) |
 | [`docs/ACCOUNTS.md`](docs/ACCOUNTS.md) | Discord + Roblox sign-in |
 | [`docs/DATA-PLAN.md`](docs/DATA-PLAN.md) | MongoDB collections, indexes, access rules |
-| [`docs/RP-FOUNDATION-REVIEW.md`](docs/RP-FOUNDATION-REVIEW.md) | Review the plan is based on |
+| [`docs/RP-FOUNDATION-REVIEW.md`](docs/RP-FOUNDATION-REVIEW.md) | Foundation review (December 17) |
 | [`docs/ERLC-API-INSIGHT-IDEAS.md`](docs/ERLC-API-INSIGHT-IDEAS.md) | Feature ideas from the ER:LC API |
 | [`docs/PRODUCTION-READINESS.md`](docs/PRODUCTION-READINESS.md) | Hosting and deploy notes (Arabic, December 11) |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed; old plans are in `docs/archive/` |
