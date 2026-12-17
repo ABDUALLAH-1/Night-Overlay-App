@@ -30,7 +30,6 @@ import { NightDeath } from '@/components/hud/NightDeath';
 // In-Game Feature Systems
 import { NightATM } from '@/components/systems/NightATM';
 import { DynamicIslandNotification, dispatchPhoneNotification } from '@/components/systems/DynamicIslandNotification';
-import { NightMDT } from '@/components/systems/NightMDT';
 import { NightBadge } from '@/components/systems/NightBadge';
 import { NightDealership } from '@/components/systems/NightDealership';
 import { NightMap } from '@/components/systems/NightMap';
@@ -716,34 +715,6 @@ export default function App() {
 
       {/* Feature modules (src/modules), in manifest order */}
       <PanelHost ctx={moduleCtx} />
-
-      {/* Mobile Data Terminal */}
-      {appState === 'IN_GAME' && (
-        <NightMDT
-          isOpen={mdtOpen}
-          onClose={() => setMdtOpen(false)}
-          onFineIssued={(fine) => {
-            // The server already saved the fine; tell the officer, and refresh
-            // the list when the fined citizen is one of this account's characters.
-            soundManager.dispatchChime();
-            notify({
-              title: 'MDT • Citation Issued',
-              description: `Citation #${fine.id.slice(-4)} issued${fine.citizenId ? ` to Citizen #${fine.citizenId}` : ''} for $${fine.amount.toLocaleString()}`,
-              type: 'success',
-            });
-            if (fine.citizenId) {
-              void refreshFines(fine.citizenId);
-              if (character.citizenId === fine.citizenId) {
-                dispatchPhoneNotification({
-                  app: 'banking',
-                  title: language === 'ar' ? 'مخالفة مرورية جديدة' : 'New Citation Issued',
-                  subtitle: `${fine.reason} - $${fine.amount.toLocaleString()}`,
-                });
-              }
-            }
-          }}
-        />
-      )}
 
       {/* Incapacitation / Medical Emergency Overlay (Mandatory 5:00 Min) */}
       {isDead && (
