@@ -121,7 +121,6 @@ export interface NightOSOverlayAPI {
     getInteractives?: () => Promise<any[]>;
     saveInteractive?: (interactive: any) => Promise<boolean>;
     deleteInteractive?: (id: string) => Promise<boolean>;
-    updateCharacterPin?: (citizenId: string, newPin: string) => Promise<{ success: boolean; revision?: string | null }>;
     getDevice?: (deviceId: string) => Promise<any>;
     saveDevice?: (deviceData: any) => Promise<boolean>;
     transferItem?: (

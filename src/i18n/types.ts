@@ -243,6 +243,26 @@ export interface TranslationSchema {
     hide: string;
     dev_tools: string;
   };
+  atm_pin: {
+    checking: string;
+    set_title: string;
+    set_sub: string;
+    confirm_title: string;
+    confirm_sub: string;
+    locked_title: string;
+    accepted: string;
+    incorrect: string;
+    incorrect_attempts: string;
+    locked: string;
+    invalid: string;
+    not_set: string;
+    mismatch: string;
+    offline: string;
+    failed: string;
+    current_placeholder: string;
+    saved: string;
+    first_saved: string;
+  };
 }
 
 export type NestedKeyOf<ObjectType extends object> = {
