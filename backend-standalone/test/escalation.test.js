@@ -219,6 +219,47 @@ async function test(name, fn) {
     assert.ok(!has(officer, commandPermission(':kick a')));
   });
 
+  await test('ER:LC server commands are staff-only by default', async () => {
+    for (const job of defaults.JOBS) {
+      for (const grade of job.grades) {
+        for (const key of grade.permissions) assert.ok(!key.startsWith('server.command'), `${job.jobId} ${grade.id} sends ${key}`);
+      }
+      for (const unit of job.units || []) {
+        for (const key of [...(unit.permissions || []), ...(unit.leadPermissions || [])]) {
+          assert.ok(!key.startsWith('server.command'), `${job.jobId} unit ${unit.unitId} sends ${key}`);
+        }
+      }
+    }
+    for (const gang of defaults.GANGS) for (const grade of gang.grades) for (const key of grade.permissions) assert.ok(!key.startsWith('server.command'), `${gang.gangId} sends ${key}`);
+    const chief = perms({}, { job: { name: 'police', grade: 10, units: ['swat', 'watch_commander', 'dispatch'] } });
+    for (const level of ['server.command.basic', 'server.command.police', 'server.command.admin']) assert.ok(!has(chief, level), `police chief has ${level}`);
+    // Only staff ranks and staff functions (Discord roles of the staff team) carry command keys.
+    for (const row of defaults.ROLE_MAPPINGS) {
+      if (['staff_rank', 'staff_function', 'modifier'].includes(row.type)) continue;
+      for (const key of row.target?.permissions || []) assert.ok(!key.startsWith('server.command'), `${row.discordRoleName} sends ${key}`);
+    }
+  });
+
+  await test('Every permission comes from the editable config, not from code', async () => {
+    const edited = structuredClone(resolved);
+    const admin = edited.staffRanks.find((r) => r.rankId === 'admin');
+    admin.permissions = admin.permissions.filter((k) => k !== 'admin.warn');
+    const moderator = edited.staffRanks.find((r) => r.rankId === 'moderator');
+    moderator.permissions = [...moderator.permissions, 'server.command.police'];
+    const police = edited.jobs.find((j) => j.jobId === 'police');
+    police.grades.find((g) => g.grade === 1).permissions.push('server.command.police');
+    police.grades.find((g) => g.grade === 5).permissions = [];
+    const p = (account, character) => engine.effectivePermissions(edited, { account, character, ownerDiscordIds: [] });
+    assert.ok(!has(p({ staffRank: 'admin' }), 'admin.warn'), 'a key taken from a rank is gone');
+    assert.ok(has(p({ staffRank: 'moderator' }), 'server.command.police'), 'a key given to a rank applies');
+    assert.ok(has(p({ staffRank: 'admin' }), 'server.command.police'), 'and to every rank above it');
+    assert.ok(has(p({}, { job: { name: 'police', grade: 1 } }), 'server.command.police'), 'a key given to a grade applies');
+    assert.ok(!has(p({}, { job: { name: 'police', grade: 0 } }), 'server.command.police'), 'but not to the grade below');
+    assert.ok(!has(perms({}, { job: { name: 'police', grade: 1 } }), 'server.command.police'), 'the defaults are unchanged');
+    // Grades are cumulative, so an emptied grade still holds what the grades below give.
+    assert.ok(has(p({}, { job: { name: 'police', grade: 5 } }), 'police.powers'));
+  });
+
   console.log(`\n${passed} escalation tests passed.`);
 })().catch((err) => {
   console.error(err);
