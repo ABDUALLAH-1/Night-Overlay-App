@@ -40,6 +40,19 @@ export function failureText(t: (k: TranslationKey, p?: Record<string, string | n
   if (f.error === 'rank_too_high') return t('admin.error_rank_too_high');
   if (f.error === 'permission_not_held') return t('admin.error_permission_not_held');
   if (f.error === 'rank_locked') return t('admin.error_rank_locked');
+  // Backend PR 31 guards.
+  const known: Record<string, TranslationKey> = {
+    query_too_short: 'admin.error_query_too_short',
+    reason_required: 'admin.error_reason_required',
+    not_yourself: 'admin.error_not_yourself',
+    discord_floor: 'admin.error_discord_floor',
+    insufficient_funds: 'admin.error_insufficient_funds',
+    has_other_job: 'admin.error_has_other_job',
+    boss_required: 'admin.error_boss_required',
+    account_not_found: 'admin.error_not_found',
+    target_not_found: 'admin.error_not_found',
+  };
+  if (known[f.error]) return t(known[f.error]);
   if (f.status === 401 || f.status === 403) return t('admin.error_forbidden');
   if (f.status === 404) return t('admin.error_not_ready');
   return t('admin.error_generic', { error: f.message || f.error });
