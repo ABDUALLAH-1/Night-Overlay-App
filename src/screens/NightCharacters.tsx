@@ -18,6 +18,8 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { useTranslation } from '@/i18n';
+import { gameStore } from '@/lib/gameStore';
+import { RoleCharacterPicker } from '@/components/characters/RoleCharacterPicker';
 
 interface NightCharactersProps {
   characters: CharacterData[];
@@ -496,6 +498,13 @@ export function NightCharacters({
                   </Button>
                 )}
               </div>
+
+              {/* Which character holds the job the Discord role gives */}
+              <RoleCharacterPicker
+                characters={characters}
+                robloxId={robloxSession?.robloxId}
+                onChanged={(id) => gameStore.syncFromMongo(id)}
+              />
 
               {/* Roleplay Advisory Notice */}
               <div className="bg-card border border-border rounded-xl p-2.5 flex items-center gap-2.5 text-muted-foreground mt-1">
