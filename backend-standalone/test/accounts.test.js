@@ -255,6 +255,7 @@ async function runTests() {
       const me = await call('GET', '/api/auth/me', { token: done.data.token });
       assert.strictEqual(me.status, 200);
       assert.strictEqual(me.data.account.accountId, account.accountId);
+      assert.deepStrictEqual(me.data.account.discordGroups, [], 'no Discord-given jobs yet');
       assert.ok(me.setCookie?.startsWith(`nightos_session=${done.data.token};`), 'launch check renews the iframe cookie');
       assert.ok(/HttpOnly/i.test(me.setCookie));
       const protectedRes = await call('GET', '/test/protected', { token: done.data.token });

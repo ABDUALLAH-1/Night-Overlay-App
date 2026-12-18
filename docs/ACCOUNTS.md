@@ -61,6 +61,7 @@ At sign-in and at every whitelist re-check, the member's Discord roles are turne
   "discordJobs": { "police": 1 },
   "discordGangs": {},
   "roleCharacters": { "job:police": "1234" },
+  "discordGroups": [{ "kind": "job", "id": "police", "label": "Los Santos Police Department", "labelAr": "شرطة لوس سانتوس", "grade": 1, "gradeLabel": "Officer", "gradeLabelAr": "ضابط" }],
   "citizenId": "NT-1234"
 }
 ```
