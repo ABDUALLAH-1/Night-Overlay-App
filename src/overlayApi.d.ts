@@ -36,6 +36,13 @@ export interface DisplayConfig {
   displays: DisplayInfo[];
 }
 
+export interface Diagnostics {
+  version: string;
+  /** App log directory used by tauri-plugin-log (empty if unknown) */
+  logDir: string;
+  displays: DisplayConfig;
+}
+
 export type HotkeyAction =
   | 'ptt-down'
   | 'ptt-up'
@@ -64,8 +71,8 @@ export interface NightOSOverlayAPI {
   onDisplaysChanged?: (callback: (config: DisplayConfig) => void) => () => void;
   /** Get application version string */
   getVersion: () => Promise<string>;
-  /** Dynamic mouse click-through toggle */
-  setIgnoreMouseEvents: (ignore: boolean) => void;
+  /** Version, log directory and display config for support reports */
+  getDiagnostics?: () => Promise<Diagnostics>;
   /** Query current game session */
   getGameSession: () => Promise<GameSessionPayload>;
   /** Listen for live game session changes */
@@ -78,8 +85,6 @@ export interface NightOSOverlayAPI {
   onPlayerDeath?: (callback: (data: unknown) => void) => () => void;
   /** Quit the application */
   quit: () => void;
-  /** Request OS window focus */
-  focusWindow?: () => void;
   /** Force the overlay to show / wake up (bypassing Roblox place detection) */
   forceOverlay?: () => void;
   /** Listen for force overlay event from System Tray */
@@ -87,13 +92,12 @@ export interface NightOSOverlayAPI {
   /** Dynamically synchronize keybind mappings with native engine */
   updateKeybinds: (binds: Record<string, string>) => void;
 
-  // ─── Precision OS-Level Hit-Test Engine ──────────────────────────────
-  /** Register an active interactive widget bounding box */
+  // ─── Passive / interactive window (owned by Rust) ────────────────────
+  /** Passive (false) never takes clicks or focus; interactive (true) takes both, then gives focus back to the game. */
+  setOverlayMode: (interactive: boolean) => void;
+  /** Widget box that takes clicks in passive mode while the player holds Alt */
   registerWidgetRect: (rect: WidgetRect) => void;
-  /** Unregister an interactive widget bounding box */
   unregisterWidgetRect: (id: string) => void;
-  /** Set whether the overlay is currently in gameplay mode or onboarding menu */
-  setInGameMode: (inGame: boolean) => void;
 
   // ─── Real MongoDB Atlas Database Bridge ──────────────────────────────
   db?: {
@@ -101,14 +105,11 @@ export interface NightOSOverlayAPI {
     getCharacters: (robloxId?: string) => Promise<any[]>;
     createCharacter: (charData: any, robloxId?: string) => Promise<any>;
     deleteCharacter: (citizenId: string) => Promise<boolean>;
-    updateMoney: (
+    updateInventory: (
       citizenId: string,
-      cash: number,
-      bank: number,
-      transaction?: any
-    ) => Promise<{ success: boolean; cash: number; bank: number }>;
-    updateInventory: (citizenId: string, items: any[]) => Promise<boolean>;
-    addVehicle: (citizenId: string, vehicle: any) => Promise<boolean>;
+      items: any[],
+      revision?: string | null
+    ) => Promise<{ success: boolean; conflict?: boolean; items?: any[]; revision?: string | null }>;
     updateVehicleState: (
       plate: string,
       state: 'stored' | 'out' | 'impounded',
@@ -120,16 +121,15 @@ export interface NightOSOverlayAPI {
     getInteractives?: () => Promise<any[]>;
     saveInteractive?: (interactive: any) => Promise<boolean>;
     deleteInteractive?: (id: string) => Promise<boolean>;
-    updateCharacterPin?: (citizenId: string, newPin: string) => Promise<boolean>;
+    updateCharacterPin?: (citizenId: string, newPin: string) => Promise<{ success: boolean; revision?: string | null }>;
     getDevice?: (deviceId: string) => Promise<any>;
     saveDevice?: (deviceData: any) => Promise<boolean>;
-    registerUser?: (robloxId: string, robloxUsername: string) => Promise<boolean>;
     transferItem?: (
       fromCitizenId: string,
       toCitizenId: string,
       fromSlotIndex: number,
       amount?: number
-    ) => Promise<{ success: boolean; error?: string }>;
+    ) => Promise<{ success: boolean; error?: string; items?: any[]; revision?: string | null }>;
     updateCharacter?: (citizenId: string, updates: any) => Promise<boolean>;
     updateCharacterIban?: (citizenId: string, newIban: string) => Promise<boolean>;
     resetDatabase?: () => Promise<{ success: boolean; dropped: string[]; error?: string }>;
@@ -137,18 +137,11 @@ export interface NightOSOverlayAPI {
   setPlayerIdentity?: (username?: string, id?: string) => void;
   captureScreen?: (rect?: { x: number; y: number; width: number; height: number }) => Promise<string | null>;
   takeCameraPhoto?: () => Promise<string>;
-  auth?: {
-    getHwid: () => Promise<string>;
-    openExternal: (url: string) => void;
-  };
 }
-
-export type ElectronAPI = NightOSOverlayAPI;
 
 declare global {
   interface Window {
     nightosAPI?: NightOSOverlayAPI;
-    electronAPI?: NightOSOverlayAPI;
   }
 }
 

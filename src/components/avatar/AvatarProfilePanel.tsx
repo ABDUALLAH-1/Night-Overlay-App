@@ -30,7 +30,7 @@ import type {
   AvatarVerificationResult,
   EnforcementPolicy,
 } from '@/shared/avatar';
-import { avatarApi, AvatarApiError, activateAvatarSession } from '@/lib/avatarApi';
+import { avatarApi, AvatarApiError } from '@/lib/avatarApi';
 import { AvatarSetupPanel, type AvatarSetupMode } from '@/components/avatar/AvatarSetupPanel';
 import { AvatarVerificationDialog } from '@/components/avatar/AvatarVerificationDialog';
 import { Badge } from '@/components/ui/badge';
@@ -106,7 +106,6 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
 
   const citizenId = character?.citizenId || '';
   const robloxId = robloxSession?.robloxId || '';
-  const robloxUsername = robloxSession?.robloxUsername || '';
 
   useEffect(() => {
     if (robloxSession?.robloxId) setManualId(robloxSession.robloxId);
@@ -133,11 +132,6 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
     setLoading(true);
     setError(null);
     try {
-      await activateAvatarSession({
-        citizenId,
-        robloxId,
-        robloxUsername,
-      });
       const [nextSummary, nextProfile, nextAudit] = await Promise.all([
         avatarApi.getSummary(citizenId),
         avatarApi.getProfile(citizenId),
@@ -154,7 +148,7 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
     } finally {
       setLoading(false);
     }
-  }, [citizenId, robloxId, robloxUsername]);
+  }, [citizenId, robloxId]);
 
   useEffect(() => {
     void loadOAuth();
@@ -239,8 +233,8 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
       setManualName(user.name);
 
       // Auto-apply identity immediately on resolution
-      if (window.electronAPI?.setPlayerIdentity) {
-        window.electronAPI.setPlayerIdentity(user.name, user.id);
+      if (window.nightosAPI?.setPlayerIdentity) {
+        window.nightosAPI.setPlayerIdentity(user.name, user.id);
       }
       try {
         localStorage.setItem(
@@ -268,8 +262,8 @@ export function AvatarProfilePanel({ character, robloxSession }: AvatarProfilePa
 
   const applyManualIdentity = () => {
     if (!resolvedUser) return;
-    if (window.electronAPI?.setPlayerIdentity) {
-      window.electronAPI.setPlayerIdentity(resolvedUser.name, resolvedUser.id);
+    if (window.nightosAPI?.setPlayerIdentity) {
+      window.nightosAPI.setPlayerIdentity(resolvedUser.name, resolvedUser.id);
     }
     try {
       localStorage.setItem(

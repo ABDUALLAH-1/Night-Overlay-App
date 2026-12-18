@@ -1,24 +1,25 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
-import { soundManager } from '@/lib/soundManager';
-import type { CharacterData } from '@/types';
+import { useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
+import { isPanelKeybind } from '@/lib/settingsStore';
 
 interface NightDealershipProps {
   isOpen: boolean;
   onClose: () => void;
-  character?: CharacterData;
-  onBuy?: (data: { type: string; vehicle: string; price: number }) => void;
+  onBuy?: (data: { type: 'cash' | 'bank'; vehicle: string }) => void;
 }
 
+const isDealershipCloseKey = (e: KeyboardEvent) =>
+  e.key.toLowerCase() === 'x' || e.key.toLowerCase() === 'e' || isPanelKeybind(e);
+
 /**
- * NightDealership — Vehicle Showroom & Dealership for Night Town RP
+ * NightDealership —Vehicle Showroom & Dealership for Night Town RP
  */
 export function NightDealership({
   isOpen,
   onClose,
-  character,
   onBuy,
 }: NightDealershipProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -26,41 +27,36 @@ export function NightDealership({
 
   useRegisterWidgetRect('vehicleshop', isOpen, containerRef);
 
-  useEffect(() => {
-    const handleMessage = (e: MessageEvent) => {
-      if (!e.data || typeof e.data !== 'object') return;
-      if (e.data.action === 'close') {
+  const handleMessage = useCallback(
+    (data: FrameMessage) => {
+      if (data.action === 'close') {
         onClose();
-      } else if (e.data.action === 'buy') {
-        const { type, vehicle, price } = e.data;
-        if (character) {
-          const balance = type === 'cash' ? character.cash : character.bank;
-          if (balance < price) {
-            toast.error(`Insufficient ${type} funds ($${price.toLocaleString()} required)`);
-            return;
-          }
+      } else if (data.action === 'buy') {
+        // Price and balance are decided by the backend; the result is announced
+        // by the caller once the server has answered.
+        if (typeof data.vehicle === 'string' && data.vehicle) {
+          onBuy?.({ type: data.type === 'cash' ? 'cash' : 'bank', vehicle: data.vehicle });
         }
-        soundManager.play('./atm/assets/sounds/money.ogg');
-        toast.success(`Vehicle ${vehicle.toUpperCase()} purchased successfully! Delivered to garage.`);
-        onBuy?.(e.data);
-      } else if (e.data.action === 'testDrive') {
-        toast.info(`Test Drive preview initiated for ${e.data.vehicle?.toUpperCase() || 'vehicle'}`);
+      } else if (data.action === 'testDrive') {
+        toast.info(`Test Drive preview initiated for ${data.vehicle?.toUpperCase() || 'vehicle'}`);
       }
-    };
+    },
+    [onClose, onBuy]
+  );
 
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [onClose, onBuy, character]);
+  useFrameMessages(iframeRef, isOpen, handleMessage);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      if ((e.key.toLowerCase() === 'x' || e.key.toLowerCase() === 'e') && isOpen) {
+      if (isDealershipCloseKey(e) && isOpen) {
         onClose();
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [isOpen, onClose]);
+
+  const attachFrameCloseKeys = useFrameCloseKeys(isDealershipCloseKey, onClose);
 
   if (!isOpen) return null;
 
@@ -84,8 +80,8 @@ export function NightDealership({
             src="./vehicleshop/index.html"
             className="w-full h-full border-none"
             title="NightDealership • Night Town RP"
-            allowTransparency={true}
             style={{ width: '100%', height: '100%', background: 'transparent', backgroundColor: 'transparent' }}
+            onLoad={attachFrameCloseKeys}
           />
         </motion.div>
       </div>

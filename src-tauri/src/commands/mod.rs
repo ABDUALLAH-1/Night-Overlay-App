@@ -1,7 +1,17 @@
-use std::sync::Arc;
-use tauri::{AppHandle, State, Emitter, Manager};
 use crate::overlay::displays::{get_displays, DisplayConfig};
-use crate::state::{AppState, GameSessionInfo, WidgetRect};
+use crate::state::{AppState, GameSessionInfo, KeyBinding, WidgetRect};
+use serde::Serialize;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Diagnostics {
+    pub version: String,
+    pub log_dir: String,
+    pub displays: DisplayConfig,
+}
 
 #[tauri::command]
 pub fn set_widget_rects(
@@ -18,27 +28,15 @@ pub fn set_widget_rects(
     Ok(())
 }
 
+/// Passive (`false`) or interactive (`true`); see `overlay::clickthrough`.
+/// The front end asks for interactive only while the player uses a menu.
 #[tauri::command]
-pub fn set_game_mode(in_game: bool, app_handle: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
-    *state.is_in_game_mode.write() = in_game;
-    if !in_game {
-        if let Some(window) = app_handle.get_webview_window("main") {
-            #[cfg(target_os = "windows")]
-            {
-                if let Ok(hwnd) = window.hwnd() {
-                    unsafe {
-                        use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, BringWindowToTop};
-                        let h = windows::Win32::Foundation::HWND(hwnd.0 as _);
-                        crate::overlay::clickthrough::set_click_through(hwnd.0 as isize, false);
-                        let _ = BringWindowToTop(h);
-                        let _ = SetForegroundWindow(h);
-                    }
-                }
-            }
-            let _ = window.set_focus();
-        }
-    }
-    Ok(())
+pub fn set_overlay_mode(
+    interactive: bool,
+    app_handle: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) {
+    crate::overlay::clickthrough::set_mode(&app_handle, &state, interactive);
 }
 
 #[tauri::command]
@@ -69,15 +67,7 @@ pub fn set_player_identity(
 
 #[tauri::command]
 pub fn get_device_hwid() -> String {
-    #[cfg(target_os = "windows")]
-    {
-        // Simple Windows machine GUID or hostname fallback
-        std::env::var("COMPUTERNAME").unwrap_or_else(|_| "NIGHTOS-WIN-HWID".to_string())
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        "NIGHTOS-DEV-HWID".to_string()
-    }
+    crate::device::hwid().to_string()
 }
 
 #[tauri::command]
@@ -86,21 +76,38 @@ pub fn take_camera_photo() -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn focus_window(app_handle: AppHandle) {
-    if let Some(window) = app_handle.get_webview_window("main") {
-        #[cfg(target_os = "windows")]
-        {
-            if let Ok(hwnd) = window.hwnd() {
-                unsafe {
-                    use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, BringWindowToTop};
-                    let h = windows::Win32::Foundation::HWND(hwnd.0 as _);
-                    crate::overlay::clickthrough::set_click_through(hwnd.0 as isize, false);
-                    let _ = BringWindowToTop(h);
-                    let _ = SetForegroundWindow(h);
-                }
-            }
-        }
-        let _ = window.set_focus();
+pub fn set_keybinds(
+    bindings: Vec<KeyBinding>,
+    ptt_vk: u32,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let valid_vk = |vk: u32| (1..=0xFE).contains(&vk);
+    if !valid_vk(ptt_vk) {
+        return Err(format!("Invalid push-to-talk key code: {ptt_vk}"));
+    }
+    if let Some(binding) = bindings.iter().find(|binding| !valid_vk(binding.vk)) {
+        return Err(format!(
+            "Invalid key code {} for {}",
+            binding.vk, binding.system
+        ));
+    }
+
+    *state.keybinds.write() = bindings;
+    state.ptt_vk.store(ptt_vk, Ordering::Relaxed);
+    Ok(())
+}
+#[tauri::command]
+pub fn get_diagnostics(app_handle: AppHandle) -> Diagnostics {
+    let log_dir = app_handle
+        .path()
+        .app_log_dir()
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .unwrap_or_default();
+
+    Diagnostics {
+        version: app_handle.package_info().version.to_string(),
+        log_dir,
+        displays: get_displays(&app_handle),
     }
 }
 
@@ -111,6 +118,12 @@ pub fn exit_app(app_handle: AppHandle) {
 
 #[tauri::command]
 pub fn force_overlay(state: State<'_, Arc<AppState>>, app_handle: AppHandle) {
+    wake_overlay(&app_handle, &state);
+}
+
+/// Wakes the overlay without a detected game (tray "Force Overlay"). The
+/// front end then opens its menu and asks for interactive mode itself.
+pub fn wake_overlay(app_handle: &AppHandle, state: &AppState) {
     {
         let mut session = state.session.write();
         session.is_target_active = true;
@@ -119,6 +132,7 @@ pub fn force_overlay(state: State<'_, Arc<AppState>>, app_handle: AppHandle) {
     let session = state.session.read().clone();
     let _ = app_handle.emit("game-session-update", session);
     let _ = app_handle.emit("night:force-overlay", ());
+    if let Some(window) = app_handle.get_webview_window("main") {
+        let _ = window.show();
+    }
 }
-
-

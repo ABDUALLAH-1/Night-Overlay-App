@@ -1,0 +1,142 @@
+# NightOS data plan (Phase D2)
+
+Branch `data-model`. Built on `docs/DATA-AUDIT.md`. Every change is marked
+**additive** (new collections, new fields on new documents, new indexes,
+"warn" validators, code that writes new shapes) or **migration** (changes
+existing documents; needs the owner's approval, recorded below).
+
+Ground rules:
+- `night_town_rp` is production. No collection is dropped or renamed and no
+  existing field is rewritten except by an approved migration.
+- NightOS never writes to `users`, `verify_*`, `legacy_data` or
+  `verification_*` (see the audit, §2).
+- Validators use `validationAction: "warn"` and `validationLevel: "moderate"`:
+  a bad document is logged by Mongo, never refused.
+
+## 1. Conventions
+
+| Rule | Detail |
+|---|---|
+| Names | `snake_case`, plural (`fines`, `mdt_reports`) |
+| Identity | `citizenId` (string, the character) on everything a character owns; `robloxId` (string) next to it where the owner account matters |
+| Public IDs | Each entity has its own string ID (`fineId`, `reportId`, `boloId`…), never the Mongo `_id` |
+| Time | `createdAt` and `updatedAt` as BSON dates on every new document |
+| Audit | `createdBy: { robloxId, citizenId, name }` on police and staff records; `source` (`mdt`, `phone`, `app`, `erlc`, `system`) |
+| Money | Integers only, changed with one conditional `$inc` |
+| Input | Every route validates type, length and enum of every field and checks ownership or role; unknown fields are dropped |
+
+## 2. Target collections
+
+| Collection | Key fields | Who writes | Access | Status |
+|---|---|---|---|---|
+| `characters` | citizenId (unique), robloxId, name, cash, bank, iban, pin, job, metadata | backend | owner | existing |
+| `inventories` | citizenId (unique), items[24] | backend | owner; items checked against the item list | existing, validation added |
+| `vehicles` | plate (unique), ownerCitizenId, model, state (`stored`/`out`/`impounded`) | backend | owner; police read | existing, `state` route added |
+| `fines` | fineId (unique), citizenId, robloxId, amount, reason, reportId?, department, issuedBy, status (`unpaid`/`paying`/`paid`/`void`), createdAt, paidAt, paidBy | MDT (police), money route (owner pays) | police issue; owner lists and pays | **new** |
+| `money_transfers` | from, to, amount, status, createdAt, settledAt | money route | server only | existing |
+| `bank_accounts` | citizenId, iban, balance | legacy | none | frozen after M1 (salary moves to `characters.bank`) |
+| `devices` | deviceId, imei, phoneNumber, originalOwnerCitizenId, passcode | backend | owner | existing; Electron login records removed by M2 |
+| `phone_data` | deviceId + namespace (unique), payload, revision, updatedAt | phone | owner of the phone's character | **new** |
+| `mdt_reports` | reportId (unique), title, type, content, suspects, officers, charges, createdBy | MDT | police | **new** |
+| `mdt_bolos` | boloId (unique), type, subjectId, subjectName, notes, reportId, status (`active`/`resolved`), createdBy | MDT | police | existing (empty, now written) |
+| `mdt_warrants` | warrantId (unique), citizenId, reportId, status (`ACTIVE`/`CLOSED`), createdBy | MDT | police | existing (empty, now written) |
+| `police_officers` | robloxId + citizenId (unique), callsign, status, duty, subdivision, rank, updatedAt | police hub | the officer; police read | **new** (replaces the in-memory fake officer) |
+| `map_regions`, `map_interactives` | regionId / pointId (unique), shape, createdBy | map editor | staff only (dev servers) | **new** |
+| `avatar_baselines`, `avatar_audits` | citizenId | avatar routes | owner | existing; `avatar_audits` gets the index `avatar_audit_logs` had by mistake |
+| `auth_devices` | hwid, tokenHash, user | auth | server only | existing |
+| `police_shifts`, `mdt_incidents`, `erlc_cursors`, `radio_channels` | | workers, radio | | existing |
+| Legacy, untouched | `avatar_profiles`, `avatar_profile_audit`, `banking_transactions`, `mdt_calls`, `mdt_settings`, `users`, `verify_*` | | | kept as they are |
+
+Device-only settings (keybinds, volume, language, radio PTT key) stay in the
+desktop's local storage: they belong to the computer, not the character.
+
+## 3. Indexes (created at startup, idempotent)
+
+Every query path has an index:
+
+| Collection | Indexes |
+|---|---|
+| `fines` | `{fineId:1}` unique; `{citizenId:1, status:1, createdAt:-1}`; `{"issuedBy.robloxId":1, createdAt:-1}` |
+| `phone_data` | `{deviceId:1, namespace:1}` unique |
+| `mdt_reports` | `{reportId:1}` unique; `{createdAt:-1}`; `{"suspects.citizenId":1}` |
+| `mdt_bolos` | add `{boloId:1}` unique sparse |
+| `mdt_warrants` | add `{warrantId:1}` unique sparse; `{citizenId:1, status:1}` |
+| `police_officers` | `{robloxId:1, citizenId:1}` unique; `{duty:1}`; `{updatedAt:-1}` |
+| `map_regions`, `map_interactives` | `{regionId:1}` / `{pointId:1}` unique |
+| `avatar_audits` | `{robloxId:1, timestamp:-1}` |
+| `money_transfers` | add `{from:1, createdAt:-1}`, `{to:1, createdAt:-1}` |
+| `vehicles` | existing `{plate}` unique, `{ownerCitizenId}` |
+
+Retention: `money_transfers` and `fines` are records and are kept. Only
+`erlc_cursors` is a cache; it is tiny and needs no TTL. No TTL index is added
+to an existing collection.
+
+## 4. Access rules
+
+| Routes | Auth |
+|---|---|
+| `/api/player/:robloxId/*`, `/api/player/character/:citizenId/*` | token + the caller owns the citizen |
+| `GET /api/player/character/:citizenId/fines` | owner |
+| money transaction `fine_payment` | owner; body `{ fineId }`; amount read from the fine |
+| `/api/mdt/action` | token + the account has a police character, for **every** event (today only two are checked) |
+| `/api/police/*` | token + police character; each officer changes only their own row |
+| `/api/map/*` writes | refused in production (dev map editor) |
+| `/api/phone/*` | token + the caller owns the character whose phone it is |
+
+## 5. Tasks (one commit each, all checks green after each)
+
+1. **Fines on the server** (additive): `fines` service, MDT `giveCitation`
+   creates a fine for the police caller, `fine_payment` takes `fineId`
+   (claim → debit → mark paid, released on failure), fines in GET characters
+   and `GET /fines`; client: MDT shim stops faking fines, phone and app pay by
+   ID and refresh the list; the two fake fines are removed. Tests: issue
+   (valid, invalid amount/citizen/reason, not police), pay (valid, wrong owner,
+   insufficient funds, double pay racing, already paid, unknown).
+2. **Salary into `characters.bank`** (additive code) + **M1** script.
+3. **M2** script (Electron login records in `devices`).
+4. **Account fixes** (additive): PIN change route (owner, 4 digits, updates
+   `characters.pin/bankPin`, the card item, `bank_accounts.pin` and the phone
+   passcode stay as they are); vehicle state route (owner, enum); inventory
+   validation (24 slots, item shape, counts); delete cleans `devices`,
+   `phone_data`, `fines` stay as records.
+5. **MDT persistence**: citizen and vehicle search with the events the bundle
+   sends, reports, BOLOs, warrants; police check on every event.
+6. **Police hub**: per-officer state in `police_officers`, auth, no fake
+   officers.
+7. **Phone persistence**: the host answers the phone's `NUI_CALL`s by
+   `endpoint`; boot data, `device:save` namespaces, contacts, notes and
+   passcode go to `phone_data` through `/api/phone/*`; banking overview and
+   bill pay use the real fines and balances.
+8. **Indexes and validators** (additive) in one schema module.
+9. Map editor routes (dev only).
+
+All nine are done on branch `data-model`.
+
+### Next task (not started)
+
+- Phone apps the bundle has but the server does not store yet: messages,
+  mail, gallery/camera, call history, and the social apps. They answer
+  `not_supported` today.
+- MDT events still unsupported (they answer 501 or an empty read): charges,
+  impound, evidence, court, dispatch, roster, licences, mugshots.
+- A server item catalogue, so item creation is checked as well as item shape.
+- `NightInventory` does not call `useInventoryItem`, so hunger and thirst
+  never change.
+
+## 6. Migrations
+
+| ID | Change | Approval |
+|---|---|---|
+| **M1** | Salary was credited to `bank_accounts.balance`, which nothing shows. Change the shift engine to `$inc characters.bank`, then add the sum of each account's `CITY_PAYROLL` deposits to the matching character's `bank` once, marking the account `migratedAt`/`migratedTo`/`migratedAmount`. Left alone and reported: unmatched accounts, accounts whose history hit the old 50-entry cap (their sum is short), and citizen IDs that another Roblox account's shift used. | **Approved** by the owner, 16 Dec 13:18 |
+| **M2** | Delete the Electron-era login records from `devices`: documents with `tokenHash` + `hwid` + `user.robloxId` and **none** of the phone fields (`imei`, `phoneNumber`, `originalOwnerCitizenId`, `deviceId`). Any document with both kinds of fields stops the script. | **Approved** by the owner, 16 Dec 13:18 |
+| M3 | Remove the stale `inventory[]` and `vehicles[]` copies embedded in `characters` (never updated after creation; the app reads `inventories`/`vehicles`) | proposed, not approved |
+| M4 | Hash bank PINs (move the ATM PIN check to the server) | proposed, not approved |
+| M5 | Backfill missing `cash`/`bank`/`iban` on old characters (today done lazily on first transaction) | proposed, not approved |
+
+Each migration script (`backend-standalone/scripts/migrations/`):
+1. exports every document it will touch to `backups-db/<id>-<timestamp>.json`
+   (outside git) before changing anything;
+2. without `--apply`, only prints the filter and the counts (dry run);
+3. is idempotent: a second run changes nothing.
+
+They run only after the code they depend on is deployed.

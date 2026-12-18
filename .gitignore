@@ -39,3 +39,6 @@ resources/
 backups/
 .agents/
 
+
+# Database exports made by migration scripts (personal data, never commit)
+backups-db/

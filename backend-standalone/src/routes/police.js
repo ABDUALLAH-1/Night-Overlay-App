@@ -1,114 +1,114 @@
 // ============================================================
 // Night Town API - Police Hub & Live Patrol Events (SSE)
-// Real-time duty tracking, active unit status & panic alarms
+// Per-officer duty state in `police_officers`; token + police character
+// required on every route, and each officer changes only their own row.
 // ============================================================
 
 const express = require('express');
+const { getDb } = require('../db');
+const { requireAuth } = require('../middleware/auth');
+const { protectedLimiter } = require('../middleware/rateLimiter');
 const logger = require('../logger');
+const {
+  findPoliceCharacter,
+  upsertOfficer,
+  listRoster,
+  findOfficers,
+  stateFor,
+  applyOfficerAction,
+} = require('../services/policeRoster');
 
 const router = express.Router();
 
-// In-memory active police roster and SSE clients
-const sseClients = new Set();
+// Open SSE streams -> the officer each one belongs to
+const sseClients = new Map();
 
-let activeOfficers = [
-  {
-    pid: 1,
-    name: 'Officer John Davis',
-    callsign: '1-A-12',
-    rank: 'Officer',
-    dept: 'LCPD',
-    status: '10-8', // Available
-    subdivision: 'Patrol',
-    duty: true,
-    channel: 1,
-    self: false,
-  },
-  {
-    pid: 2,
-    name: 'Sgt. Sarah Miller',
-    callsign: '1-S-04',
-    rank: 'Sergeant',
-    dept: 'LCSO',
-    status: '10-6', // Busy
-    subdivision: 'Traffic',
-    duty: true,
-    channel: 1,
-    self: false,
-  },
-];
+const sameOfficer = (a, b) => a.robloxId === b.robloxId && a.citizenId === b.citizenId;
 
-let activeMe = {
-  pid: 99,
-  name: 'Officer Alex Miller',
-  callsign: '1-A-99',
-  rank: 'Officer',
-  dept: 'LCPD',
-  status: '10-8',
-  subdivision: 'Patrol',
-  duty: true,
-  channel: 1,
-  self: true,
-};
-
-function broadcastState() {
-  const payload = JSON.stringify({
-    officers: [...activeOfficers, activeMe],
-    me: activeMe,
-  });
-
-  for (const res of sseClients) {
-    try {
-      res.write(`event: state\ndata: ${payload}\n\n`);
-    } catch {
-      sseClients.delete(res);
-    }
+function writeEvent(res, event, payload) {
+  try {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+  } catch {
+    sseClients.delete(res);
   }
 }
 
-function broadcastNotify(message, tone = 'primary') {
-  const payload = JSON.stringify({ message, tone });
-  for (const res of sseClients) {
-    try {
-      res.write(`event: notify\ndata: ${payload}\n\n`);
-    } catch {
-      sseClients.delete(res);
+/**
+ * Resolves the caller's police character (the X-NightOS-Citizen one if it is
+ * police, else the account's first police character; the SSE stream, which
+ * cannot send headers, may name it with ?citizenId=) and loads their row.
+ */
+async function requireOfficer(req, res, next) {
+  const db = getDb();
+  if (!db) return res.status(503).json({ ok: false, error: 'database_unavailable' });
+
+  try {
+    const requested = req.citizen?.citizenId ?? (typeof req.query.citizenId === 'string' ? req.query.citizenId : null);
+    const character = await findPoliceCharacter(db, req.robloxUser.id, requested);
+    const officer = character && (await upsertOfficer(db, character));
+    if (!officer) {
+      return res.status(403).json({
+        ok: false,
+        error: 'police_required',
+        message: 'Only police officers can use the police hub.',
+      });
     }
+    req.officer = officer;
+    next();
+  } catch (err) {
+    logger.error('[Police] Officer lookup failed:', { error: err.message }, req.id);
+    res.status(500).json({ ok: false, error: 'internal_error' });
+  }
+}
+
+const guard = [protectedLimiter, requireAuth, requireOfficer];
+
+async function broadcastState(db) {
+  if (sseClients.size === 0) return;
+  const roster = await listRoster(db);
+  const viewers = [...sseClients.values()];
+  const missing = viewers.filter((v) => !roster.some((o) => sameOfficer(o, v)));
+  const extra = await findOfficers(db, missing);
+  const known = [...roster, ...extra];
+
+  for (const [res, viewer] of sseClients) {
+    writeEvent(res, 'state', stateFor(roster, known.find((o) => sameOfficer(o, viewer)) || null));
+  }
+}
+
+function broadcastNotify(message, except) {
+  for (const [res, viewer] of sseClients) {
+    if (!sameOfficer(viewer, except)) writeEvent(res, 'notify', { message, tone: 'primary' });
   }
 }
 
 /**
  * GET /api/police/config
  */
-router.get('/api/police/config', (req, res) => {
-  res.json({
-    success: true,
-    officers: [...activeOfficers, activeMe],
-    me: activeMe,
-    departments: ['LCPD', 'LCSO', 'DOT'],
-  });
+router.get('/api/police/config', ...guard, async (req, res) => {
+  try {
+    const roster = await listRoster(getDb());
+    res.json({ success: true, ...stateFor(roster, req.officer) });
+  } catch (err) {
+    logger.error('[Police] Roster query failed:', { error: err.message }, req.id);
+    res.status(500).json({ ok: false, error: 'internal_error' });
+  }
 });
 
 /**
  * GET /api/police/events (Server-Sent Events)
  */
-router.get('/api/police/events', (req, res) => {
+router.get('/api/police/events', ...guard, async (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
   res.flushHeaders?.();
 
-  sseClients.add(res);
+  const viewer = { robloxId: String(req.officer.robloxId), citizenId: String(req.officer.citizenId) };
+  sseClients.set(res, viewer);
 
-  // Send initial state immediately
-  res.write(
-    `event: state\ndata: ${JSON.stringify({
-      officers: [...activeOfficers, activeMe],
-      me: activeMe,
-    })}\n\n`
-  );
-
-  // Heartbeat ping every 15 seconds
+  // Registered before the first await: a client that leaves while the roster
+  // loads must still be removed.
   const heartbeat = setInterval(() => {
     try {
       res.write(':keepalive\n\n');
@@ -117,67 +117,36 @@ router.get('/api/police/events', (req, res) => {
       sseClients.delete(res);
     }
   }, 15000);
-
   req.on('close', () => {
     clearInterval(heartbeat);
     sseClients.delete(res);
   });
+
+  try {
+    const roster = await listRoster(getDb());
+    if (sseClients.has(res)) writeEvent(res, 'state', stateFor(roster, req.officer));
+  } catch (err) {
+    logger.warn('[Police] Initial SSE state failed:', { error: err.message }, req.id);
+  }
 });
 
 /**
  * POST /api/police/:endpoint
+ * duty | callsign | commander | dispatch | break | profile
  */
-router.post('/api/police/:endpoint', (req, res) => {
-  const endpoint = req.params.endpoint;
-  const body = req.body || {};
+router.post('/api/police/:endpoint', ...guard, async (req, res) => {
+  const db = getDb();
+  try {
+    const result = await applyOfficerAction(db, req.officer, req.params.endpoint, req.body);
+    res.status(result.status).json(result.body);
+    if (!result.officer) return;
 
-  if (endpoint === 'duty') {
-    activeMe.duty = !activeMe.duty;
-    activeMe.status = activeMe.duty ? '10-8' : '10-7';
-    broadcastState();
-    broadcastNotify(activeMe.duty ? 'You are now 10-8 (On Duty)' : 'You are now 10-7 (Off Duty)', 'primary');
-    return res.json({ ok: true, message: activeMe.duty ? 'Went On Duty' : 'Went Off Duty' });
+    if (result.notify) broadcastNotify(result.notify, req.officer);
+    broadcastState(db).catch((err) => logger.warn('[Police] Broadcast failed:', { error: err.message }));
+  } catch (err) {
+    logger.error('[Police] Action failed:', { error: err.message, endpoint: req.params.endpoint }, req.id);
+    res.status(500).json({ ok: false, error: 'internal_error' });
   }
-
-  if (endpoint === 'callsign') {
-    if (body.callsign) {
-      activeMe.callsign = String(body.callsign).trim();
-      broadcastState();
-      return res.json({ ok: true, message: `Callsign set to ${activeMe.callsign}` });
-    }
-    return res.status(400).json({ ok: false, message: 'Invalid callsign' });
-  }
-
-  if (endpoint === 'commander') {
-    activeMe.rank = 'Commander';
-    broadcastState();
-    broadcastNotify('Assumed Incident Commander role', 'primary');
-    return res.json({ ok: true, message: 'Assumed Commander Role' });
-  }
-
-  if (endpoint === 'dispatch') {
-    broadcastNotify('Dispatch alert broadcast to all units', 'primary');
-    return res.json({ ok: true, message: 'Dispatch Broadcast Sent' });
-  }
-
-  if (endpoint === 'break') {
-    const mins = Number(body.minutes) || 15;
-    activeMe.status = '10-7';
-    broadcastState();
-    broadcastNotify(`Officer on break for ${mins} minutes`, 'warning');
-    return res.json({ ok: true, message: `Break started (${mins}m)` });
-  }
-
-  if (endpoint === 'profile') {
-    if (body.subdivision) activeMe.subdivision = body.subdivision;
-    if (body.rank) activeMe.rank = body.rank;
-    broadcastState();
-    return res.json({ ok: true, message: 'Profile updated' });
-  }
-
-  // Generic fallback
-  broadcastState();
-  res.json({ ok: true, message: 'Action processed successfully' });
 });
 
 module.exports = router;

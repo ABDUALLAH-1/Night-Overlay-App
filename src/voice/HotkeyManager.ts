@@ -11,7 +11,7 @@ export interface HotkeyManagerCallbacks {
 
 /**
  * Renderer-side Hotkey Manager.
- * Receives global OS-level hotkey events forwarded from Electron Main via preload,
+ * Receives radio push-to-talk events from the Rust keyboard hook (`radio-ptt-state`),
  * coordinating AudioEngine cue playback and LiveKitService transmission states.
  */
 export class HotkeyManager {
@@ -29,15 +29,15 @@ export class HotkeyManager {
   }
 
   /**
-   * Start listening for global hotkeys exposed by Electron preload and in-window fallback
+   * Start listening for the Rust push-to-talk events and the in-window fallback
    */
   public init(): void {
-    if (typeof window !== 'undefined' && window.electronAPI?.onVoiceHotkey) {
+    if (typeof window !== 'undefined' && window.nightosAPI?.onVoiceHotkey) {
       if (this.unsubscribeIPC) {
         this.unsubscribeIPC();
       }
 
-      this.unsubscribeIPC = window.electronAPI.onVoiceHotkey((event: HotkeyIPCEvent) => {
+      this.unsubscribeIPC = window.nightosAPI.onVoiceHotkey((event: HotkeyIPCEvent) => {
         this.handleHotkeyAction(event.action);
       });
       console.log('✓ [HotkeyManager] Subscribed to global voice hotkey events.');

@@ -1,6 +1,6 @@
 // ============================================================
 // Night Town API - CORS Configuration
-// Allowlist-aware, supporting Electron, localhost and custom domains
+// Allowlist-aware, supporting the local shell, localhost and custom domains
 // ============================================================
 
 const cors = require('cors');

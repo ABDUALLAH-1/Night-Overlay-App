@@ -280,314 +280,316 @@ export function NightInventory({
   useRegisterWidgetRect('inventory', isOpen, inventoryRef, `${occupiedCount}-${selectedSlot}-${giveSlot}`);
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <div className="fixed inset-0 z-[9990] flex items-center justify-center pointer-events-none">
-          {/* Positioned horizontally across bottom-center (Minecraft HUD style) */}
-          <motion.div
-            ref={inventoryRef}
-            initial={{ opacity: 0, scale: 0.95, y: 30 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 30 }}
-            transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-            className="pointer-events-auto mt-44 flex items-stretch gap-2.5 select-none"
-          >
-            {/* Left Box: Main Widescreen Inventory Container */}
-            <div className="flex flex-col items-center">
-              {/* Top Glowing Accent Line in primary */}
-              <div className="w-[516px] h-[2px] bg-gradient-to-r from-transparent via-primary to-transparent shadow-[0_0_12px_var(--primary)]" />
+    <>
+      <AnimatePresence>
+        {isOpen && (
+          <div className="fixed inset-0 z-[9990] flex items-center justify-center pointer-events-none">
+            {/* Positioned horizontally across bottom-center (Minecraft HUD style) */}
+            <motion.div
+              ref={inventoryRef}
+              initial={{ opacity: 0, scale: 0.95, y: 30 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 30 }}
+              transition={{ type: 'spring', damping: 25, stiffness: 350 }}
+              className="pointer-events-auto mt-44 flex items-stretch gap-2.5 select-none"
+            >
+              {/* Left Box: Main Widescreen Inventory Container */}
+              <div className="flex flex-col items-center">
+                {/* Top Glowing Accent Line in primary */}
+                <div className="w-[516px] h-[2px] bg-gradient-to-r from-transparent via-primary to-transparent shadow-[0_0_12px_var(--primary)]" />
 
-              <div
-                className="w-[516px] rounded-xl p-3 flex flex-col gap-2.5 backdrop-blur-md shadow-2xl relative h-full bg-card/95 border border-border"
-              >
-                {/* Header: Clean Icon, Title, Slots count, Weight indicator, and Close */}
-                <div className="flex items-center justify-between px-1 pb-1.5 border-b border-border">
-                  {/* Left: Modern Box Icon + Title */}
-                  <div className="flex items-center gap-2">
-                    <Package size={17} className="text-primary" />
-                    <span className="text-xs font-black text-foreground tracking-widest uppercase">
-                      NIGHTINVENTORY
-                    </span>
-                  </div>
+                <div
+                  className="w-[516px] rounded-xl p-3 flex flex-col gap-2.5 backdrop-blur-md shadow-2xl relative h-full bg-card/95 border border-border"
+                >
+                  {/* Header: Clean Icon, Title, Slots count, Weight indicator, and Close */}
+                  <div className="flex items-center justify-between px-1 pb-1.5 border-b border-border">
+                    {/* Left: Modern Box Icon + Title */}
+                    <div className="flex items-center gap-2">
+                      <Package size={17} className="text-primary" />
+                      <span className="text-xs font-black text-foreground tracking-widest uppercase">
+                        NIGHTINVENTORY
+                      </span>
+                    </div>
 
-                  {/* Center: Slots count & Live Weight System */}
-                  <div className="flex items-center gap-3">
-                    {/* Slots Count */}
-                    <span className="text-xs text-muted-foreground font-mono font-medium">
-                      <strong className="text-foreground">{occupiedCount}</strong>/{TOTAL_SLOTS} Slots
-                    </span>
-
-                    <span className="text-border text-xs">|</span>
-
-                    {/* Weight Tracker */}
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`text-xs font-mono font-semibold ${
-                          totalWeight > MAX_WEIGHT_KG * 0.85
-                            ? 'text-destructive'
-                            : 'text-primary'
-                        }`}
-                      >
-                        {totalWeight} / {MAX_WEIGHT_KG.toFixed(1)} kg
+                    {/* Center: Slots count & Live Weight System */}
+                    <div className="flex items-center gap-3">
+                      {/* Slots Count */}
+                      <span className="text-xs text-muted-foreground font-mono font-medium">
+                        <strong className="text-foreground">{occupiedCount}</strong>/{TOTAL_SLOTS} Slots
                       </span>
 
-                      {/* Weight Progress Mini Bar */}
-                      <div className="w-14 h-1.5 rounded-full bg-muted overflow-hidden ml-0.5">
-                        <div
-                          className={`h-full transition-all duration-300 ${
-                            weightPercentage > 85 ? 'bg-destructive' : 'bg-primary'
+                      <span className="text-border text-xs">|</span>
+
+                      {/* Weight Tracker */}
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`text-xs font-mono font-semibold ${
+                            totalWeight > MAX_WEIGHT_KG * 0.85
+                              ? 'text-destructive'
+                              : 'text-primary'
                           }`}
-                          style={{ width: `${weightPercentage}%` }}
-                        />
+                        >
+                          {totalWeight} / {MAX_WEIGHT_KG.toFixed(1)} kg
+                        </span>
+
+                        {/* Weight Progress Mini Bar */}
+                        <div className="w-14 h-1.5 rounded-full bg-muted overflow-hidden ml-0.5">
+                          <div
+                            className={`h-full transition-all duration-300 ${
+                              weightPercentage > 85 ? 'bg-destructive' : 'bg-primary'
+                            }`}
+                            style={{ width: `${weightPercentage}%` }}
+                          />
+                        </div>
                       </div>
+                    </div>
+
+                    {/* Right: Keybind hint & Close Button */}
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] text-muted-foreground font-mono">TAB / ESC</span>
+                      <button
+                        onClick={onClose}
+                        className="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted transition"
+                      >
+                        <X size={14} />
+                      </button>
                     </div>
                   </div>
 
-                  {/* Right: Keybind hint & Close Button */}
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] text-muted-foreground font-mono">TAB / ESC</span>
-                    <button
-                      onClick={onClose}
-                      className="text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted transition"
-                    >
-                      <X size={14} />
-                    </button>
-                  </div>
-                </div>
+                  {/* 3 Rows × 8 Columns Horizontal Grid (24 Slots) */}
+                  <div className="grid grid-cols-8 gap-1.5 relative">
+                    {slots.slice(0, TOTAL_SLOTS).map((item, index) => {
+                      const isSelected = selectedSlot === index;
+                      const isBeingGiven = giveSlot === index;
+                      const isDragging = draggedSlot === index;
+                      const isDragOver = dragOverSlot === index;
 
-                {/* 3 Rows × 8 Columns Horizontal Grid (24 Slots) */}
-                <div className="grid grid-cols-8 gap-1.5 relative">
-                  {slots.slice(0, TOTAL_SLOTS).map((item, index) => {
-                    const isSelected = selectedSlot === index;
-                    const isBeingGiven = giveSlot === index;
-                    const isDragging = draggedSlot === index;
-                    const isDragOver = dragOverSlot === index;
-
-                    return (
-                      <div
-                        key={index}
-                        draggable={Boolean(item)}
-                        onDragStart={(e) => handleDragStart(e, index)}
-                        onDragOver={(e) => handleDragOver(e, index)}
-                        onDragLeave={handleDragLeave}
-                        onDrop={() => handleDrop(index)}
-                        onClick={() => {
-                          if (item) {
-                            setSelectedSlot(isSelected ? null : index);
-                            if (giveSlot !== null && giveSlot !== index) {
-                              setGiveSlot(null);
+                      return (
+                        <div
+                          key={index}
+                          draggable={Boolean(item)}
+                          onDragStart={(e) => handleDragStart(e, index)}
+                          onDragOver={(e) => handleDragOver(e, index)}
+                          onDragLeave={handleDragLeave}
+                          onDrop={() => handleDrop(index)}
+                          onClick={() => {
+                            if (item) {
+                              setSelectedSlot(isSelected ? null : index);
+                              if (giveSlot !== null && giveSlot !== index) {
+                                setGiveSlot(null);
+                              }
+                            } else {
+                              setSelectedSlot(null);
                             }
-                          } else {
-                            setSelectedSlot(null);
-                          }
-                        }}
-                        className={`relative w-[57px] h-[57px] rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 group
-                          ${item ? 'hover:scale-[1.04] active:scale-95' : 'opacity-40 hover:opacity-60'}
-                          ${isDragging ? 'opacity-30 scale-90' : ''}
-                          ${
-                            isDragOver
-                              ? 'border-2 border-primary bg-primary/30 shadow-[0_0_12px_var(--primary)]'
-                              : isBeingGiven || isSelected
-                              ? 'border-2 border-primary shadow-[0_0_12px_var(--primary)] bg-primary/20'
-                              : 'border border-border bg-muted/20 hover:border-border/80 hover:bg-muted/40'
-                          }
-                        `}
+                          }}
+                          className={`relative w-[57px] h-[57px] rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 group
+                            ${item ? 'hover:scale-[1.04] active:scale-95' : 'opacity-40 hover:opacity-60'}
+                            ${isDragging ? 'opacity-30 scale-90' : ''}
+                            ${
+                              isDragOver
+                                ? 'border-2 border-primary bg-primary/30 shadow-[0_0_12px_var(--primary)]'
+                                : isBeingGiven || isSelected
+                                ? 'border-2 border-primary shadow-[0_0_12px_var(--primary)] bg-primary/20'
+                                : 'border border-border bg-muted/20 hover:border-border/80 hover:bg-muted/40'
+                            }
+                          `}
+                        >
+                          {item ? (
+                            <>
+                              {/* Item Icon */}
+                              <span className="text-2xl filter drop-shadow-md transition-transform group-hover:scale-110">
+                                {item.icon}
+                              </span>
+
+                              {/* Item Counter Badge in Bottom-Right Corner */}
+                              <span
+                                className="absolute bottom-1 right-1 text-[10px] font-mono font-black px-1 py-[0.5px] rounded tracking-tight text-foreground pointer-events-none bg-background/90"
+                              >
+                                x{item.count}
+                              </span>
+
+                              {/* Weight badge in top-left corner */}
+                              <span className="absolute top-1 left-1 text-[8.5px] font-mono font-medium text-muted-foreground pointer-events-none">
+                                {(item.weight * item.count).toFixed(1)}kg
+                              </span>
+                            </>
+                          ) : (
+                            <div className="w-1.5 h-1.5 rounded-full bg-border" />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Mini Popover for Selected Item (Use / Give buttons) */}
+                  <AnimatePresence>
+                    {activeItem && selectedSlot !== null && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        className="mt-0.5 p-2 rounded-lg bg-card border border-primary/40 flex items-center justify-between gap-3 shadow-lg"
                       >
-                        {item ? (
-                          <>
-                            {/* Item Icon */}
-                            <span className="text-2xl filter drop-shadow-md transition-transform group-hover:scale-110">
-                              {item.icon}
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-lg">{activeItem.icon}</span>
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-xs font-bold text-foreground truncate">
+                              {activeItem.label}
                             </span>
+                            <span className="text-[10px] text-muted-foreground truncate">
+                              {(activeItem.weight * activeItem.count).toFixed(1)}kg ({activeItem.weight}kg each) • {activeItem.description}
+                            </span>
+                          </div>
+                        </div>
 
-                            {/* Item Counter Badge in Bottom-Right Corner */}
-                            <span
-                              className="absolute bottom-1 right-1 text-[10px] font-mono font-black px-1 py-[0.5px] rounded tracking-tight text-foreground pointer-events-none bg-background/90"
-                            >
-                              x{item.count}
-                            </span>
-
-                            {/* Weight badge in top-left corner */}
-                            <span className="absolute top-1 left-1 text-[8.5px] font-mono font-medium text-muted-foreground pointer-events-none">
-                              {(item.weight * item.count).toFixed(1)}kg
-                            </span>
-                          </>
-                        ) : (
-                          <div className="w-1.5 h-1.5 rounded-full bg-border" />
-                        )}
-                      </div>
-                    );
-                  })}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            onClick={() => handleUseItem(selectedSlot)}
+                            className="px-3 py-1 bg-primary hover:bg-primary/90 text-primary-foreground rounded text-[11px] font-bold flex items-center gap-1 transition shadow-sm"
+                          >
+                            <Zap size={12} /> Use
+                          </button>
+                          <button
+                            onClick={() => handleOpenGive(selectedSlot)}
+                            className="px-3 py-1 bg-muted hover:bg-muted/80 text-foreground rounded text-[11px] font-bold flex items-center gap-1 border border-border transition"
+                          >
+                            <Send size={12} /> Give
+                          </button>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
-
-                {/* Mini Popover for Selected Item (Use / Give buttons) */}
-                <AnimatePresence>
-                  {activeItem && selectedSlot !== null && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
-                      className="mt-0.5 p-2 rounded-lg bg-card border border-primary/40 flex items-center justify-between gap-3 shadow-lg"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-lg">{activeItem.icon}</span>
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-xs font-bold text-foreground truncate">
-                            {activeItem.label}
-                          </span>
-                          <span className="text-[10px] text-muted-foreground truncate">
-                            {(activeItem.weight * activeItem.count).toFixed(1)}kg ({activeItem.weight}kg each) • {activeItem.description}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          onClick={() => handleUseItem(selectedSlot)}
-                          className="px-3 py-1 bg-primary hover:bg-primary/90 text-primary-foreground rounded text-[11px] font-bold flex items-center gap-1 transition shadow-sm"
-                        >
-                          <Zap size={12} /> Use
-                        </button>
-                        <button
-                          onClick={() => handleOpenGive(selectedSlot)}
-                          className="px-3 py-1 bg-muted hover:bg-muted/80 text-foreground rounded text-[11px] font-bold flex items-center gap-1 border border-border transition"
-                        >
-                          <Send size={12} /> Give
-                        </button>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
               </div>
-            </div>
 
-            {/* Right Side Panel: Give Item */}
-            <AnimatePresence>
-              {giveSlot !== null && giveItem && (
-                <motion.div
-                  initial={{ opacity: 0, x: -15, width: 0 }}
-                  animate={{ opacity: 1, x: 0, width: 230 }}
-                  exit={{ opacity: 0, x: -15, width: 0 }}
-                  transition={{ type: 'spring', damping: 26, stiffness: 350 }}
-                  className="overflow-hidden flex flex-col self-stretch"
-                >
-                  {/* Top Glowing Accent Line in primary */}
-                  <div className="w-[230px] h-[2px] bg-gradient-to-r from-transparent via-primary to-transparent shadow-[0_0_12px_var(--primary)]" />
-
-                  <div
-                    className="w-[230px] flex-1 rounded-xl p-3 flex flex-col justify-between backdrop-blur-md shadow-2xl relative bg-card/95 border border-border"
+              {/* Right Side Panel: Give Item */}
+              <AnimatePresence>
+                {giveSlot !== null && giveItem && (
+                  <motion.div
+                    initial={{ opacity: 0, x: -15, width: 0 }}
+                    animate={{ opacity: 1, x: 0, width: 230 }}
+                    exit={{ opacity: 0, x: -15, width: 0 }}
+                    transition={{ type: 'spring', damping: 26, stiffness: 350 }}
+                    className="overflow-hidden flex flex-col self-stretch"
                   >
-                    <div className="flex flex-col gap-2.5">
-                      {/* Give Header */}
-                      <div className="flex items-center justify-between border-b border-border pb-1.5">
-                        <span className="text-xs font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                          <Send size={13} className="text-primary" /> Give Item
-                        </span>
-                        <button
-                          onClick={() => setGiveSlot(null)}
-                          className="text-muted-foreground hover:text-foreground p-0.5 rounded transition"
-                        >
-                          <X size={13} />
-                        </button>
-                      </div>
+                    {/* Top Glowing Accent Line in primary */}
+                    <div className="w-[230px] h-[2px] bg-gradient-to-r from-transparent via-primary to-transparent shadow-[0_0_12px_var(--primary)]" />
 
-                      {/* Selected Item Info Badge */}
-                      <div className="flex items-center gap-2 p-2 rounded-lg bg-muted/40 border border-border">
-                        <span className="text-2xl filter drop-shadow-sm">{giveItem.icon}</span>
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-xs font-bold text-foreground truncate">
-                            {giveItem.label}
+                    <div
+                      className="w-[230px] flex-1 rounded-xl p-3 flex flex-col justify-between backdrop-blur-md shadow-2xl relative bg-card/95 border border-border"
+                    >
+                      <div className="flex flex-col gap-2.5">
+                        {/* Give Header */}
+                        <div className="flex items-center justify-between border-b border-border pb-1.5">
+                          <span className="text-xs font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                            <Send size={13} className="text-primary" /> Give Item
                           </span>
-                          <span className="text-[10px] text-primary font-mono font-semibold">
-                            Available: x{giveItem.count}
-                          </span>
+                          <button
+                            onClick={() => setGiveSlot(null)}
+                            className="text-muted-foreground hover:text-foreground p-0.5 rounded transition"
+                          >
+                            <X size={13} />
+                          </button>
                         </div>
-                      </div>
 
-                      {/* Recipient Citizen ID Input */}
-                      <div className="flex flex-col gap-1">
-                        <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-                          CITIZEN ID (RECIPIENT) *
-                        </label>
-                        <input
-                          type="number"
-                          placeholder="e.g. 104"
-                          autoFocus
-                          value={giveRecipient}
-                          onChange={(e) => setGiveRecipient(e.target.value)}
-                          className="w-full bg-background border border-border focus:border-primary focus:ring-1 focus:ring-primary text-foreground text-xs px-2.5 py-1.5 rounded-lg outline-none transition font-mono"
-                        />
-                      </div>
+                        {/* Selected Item Info Badge */}
+                        <div className="flex items-center gap-2 p-2 rounded-lg bg-muted/40 border border-border">
+                          <span className="text-2xl filter drop-shadow-sm">{giveItem.icon}</span>
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-xs font-bold text-foreground truncate">
+                              {giveItem.label}
+                            </span>
+                            <span className="text-[10px] text-primary font-mono font-semibold">
+                              Available: x{giveItem.count}
+                            </span>
+                          </div>
+                        </div>
 
-                      {/* Amount Selection with - / + & Max */}
-                      <div className="flex flex-col gap-1">
-                        <div className="flex items-center justify-between">
+                        {/* Recipient Citizen ID Input */}
+                        <div className="flex flex-col gap-1">
                           <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-                            AMOUNT (MAX {giveItem.count}) *
+                            CITIZEN ID (RECIPIENT) *
                           </label>
-                          <button
-                            type="button"
-                            onClick={() => setGiveAmount(giveItem.count)}
-                            className="text-[9px] font-bold text-primary hover:underline uppercase"
-                          >
-                            Max ({giveItem.count})
-                          </button>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setGiveAmount((prev) => Math.max(1, prev - 1))}
-                            className="w-7 h-7 bg-muted/60 hover:bg-muted active:scale-95 text-foreground rounded-md text-xs font-bold flex items-center justify-center transition border border-border"
-                          >
-                            -
-                          </button>
                           <input
                             type="number"
-                            min={1}
-                            max={giveItem.count}
-                            value={giveAmount}
-                            onChange={(e) =>
-                              setGiveAmount(
-                                Math.max(1, Math.min(giveItem.count, Number(e.target.value) || 1))
-                              )
-                            }
-                            className="flex-1 bg-background border border-border focus:border-primary text-center text-foreground text-xs py-1 rounded-md outline-none font-mono font-bold"
+                            placeholder="e.g. 104"
+                            autoFocus
+                            value={giveRecipient}
+                            onChange={(e) => setGiveRecipient(e.target.value)}
+                            className="w-full bg-background border border-border focus:border-primary focus:ring-1 focus:ring-primary text-foreground text-xs px-2.5 py-1.5 rounded-lg outline-none transition font-mono"
                           />
-                          <button
-                            type="button"
-                            onClick={() => setGiveAmount((prev) => Math.min(giveItem.count, prev + 1))}
-                            className="w-7 h-7 bg-muted/60 hover:bg-muted active:scale-95 text-foreground rounded-md text-xs font-bold flex items-center justify-center transition border border-border"
-                          >
-                            +
-                          </button>
+                        </div>
+
+                        {/* Amount Selection with - / + & Max */}
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+                              AMOUNT (MAX {giveItem.count}) *
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => setGiveAmount(giveItem.count)}
+                              className="text-[9px] font-bold text-primary hover:underline uppercase"
+                            >
+                              Max ({giveItem.count})
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setGiveAmount((prev) => Math.max(1, prev - 1))}
+                              className="w-7 h-7 bg-muted/60 hover:bg-muted active:scale-95 text-foreground rounded-md text-xs font-bold flex items-center justify-center transition border border-border"
+                            >
+                              -
+                            </button>
+                            <input
+                              type="number"
+                              min={1}
+                              max={giveItem.count}
+                              value={giveAmount}
+                              onChange={(e) =>
+                                setGiveAmount(
+                                  Math.max(1, Math.min(giveItem.count, Number(e.target.value) || 1))
+                                )
+                              }
+                              className="flex-1 bg-background border border-border focus:border-primary text-center text-foreground text-xs py-1 rounded-md outline-none font-mono font-bold"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setGiveAmount((prev) => Math.min(giveItem.count, prev + 1))}
+                              className="w-7 h-7 bg-muted/60 hover:bg-muted active:scale-95 text-foreground rounded-md text-xs font-bold flex items-center justify-center transition border border-border"
+                            >
+                              +
+                            </button>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    {/* Bottom Action Buttons: Cancel and Confirm */}
-                    <div className="flex items-center gap-2 pt-2 border-t border-border mt-3">
-                      <button
-                        type="button"
-                        onClick={() => setGiveSlot(null)}
-                        className="flex-1 py-1.5 border border-border hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg text-xs font-bold uppercase tracking-wider transition text-center"
-                      >
-                        CANCEL
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleConfirmGive}
-                        className="flex-1 py-1.5 bg-primary hover:bg-primary/90 active:scale-95 text-primary-foreground rounded-lg text-xs font-bold uppercase tracking-wider transition shadow-[0_0_12px_rgba(66,32,180,0.5)] text-center"
-                      >
-                        CONFIRM
-                      </button>
+                      {/* Bottom Action Buttons: Cancel and Confirm */}
+                      <div className="flex items-center gap-2 pt-2 border-t border-border mt-3">
+                        <button
+                          type="button"
+                          onClick={() => setGiveSlot(null)}
+                          className="flex-1 py-1.5 border border-border hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg text-xs font-bold uppercase tracking-wider transition text-center"
+                        >
+                          CANCEL
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleConfirmGive}
+                          className="flex-1 py-1.5 bg-primary hover:bg-primary/90 active:scale-95 text-primary-foreground rounded-lg text-xs font-bold uppercase tracking-wider transition shadow-[0_0_12px_rgba(66,32,180,0.5)] text-center"
+                        >
+                          CONFIRM
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </motion.div>
-        </div>
-      )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
       {/* Visual Action Progress Overlay (Eating, Lockpicking, Badge, Radio) */}
       <AnimatePresence>
         {actionProgress && (
@@ -624,6 +626,6 @@ export function NightInventory({
           </div>
         )}
       </AnimatePresence>
-    </AnimatePresence>
+    </>
   );
 }

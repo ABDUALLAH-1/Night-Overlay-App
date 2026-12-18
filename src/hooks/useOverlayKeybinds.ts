@@ -3,57 +3,144 @@ import type { AppState } from '@/types';
 import type { InteractivePoint } from '@/lib/coordinateEngine';
 import { toast } from 'sonner';
 import { settingsStore, normalizeKey } from '@/lib/settingsStore';
-import { useTranslation } from '@/i18n';
+import { OVERLAY_SYSTEMS, type SystemSetters } from '@/lib/overlaySystems';
+import { useTranslation, type TranslationKey } from '@/i18n';
 
-interface KeybindHandlers {
+type Translate = (key: TranslationKey) => string;
+
+export interface KeybindHandlers extends SystemSetters {
   appState: AppState;
   hasItem: (name: string) => boolean;
   isPolice: () => boolean;
   nearbyInteractive: InteractivePoint | null;
   setAtmOpen: (val: boolean | ((prev: boolean) => boolean)) => void;
-  setPhoneOpen: (val: boolean | ((prev: boolean) => boolean)) => void;
-  setInventoryOpen: (val: boolean | ((prev: boolean) => boolean)) => void;
-  setRadioOpen: (val: boolean | ((prev: boolean) => boolean)) => void;
-  setPoliceHubOpen: (val: boolean | ((prev: boolean) => boolean)) => void;
-  setMdtOpen: (val: boolean | ((prev: boolean) => boolean)) => void;
   setBadgeOpen?: (val: boolean | ((prev: boolean) => boolean)) => void;
   setVehicleShopOpen?: (val: boolean | ((prev: boolean) => boolean)) => void;
-  setMapOpen?: (val: boolean | ((prev: boolean) => boolean)) => void;
   setSettingsOpen?: (val: boolean | ((prev: boolean) => boolean)) => void;
   setPauseMenuOpen?: (val: boolean | ((prev: boolean) => boolean)) => void;
+  /** The overlay currently takes the mouse and keyboard. */
+  interactive: boolean;
+  /** Interactive only because the player pressed "Use Overlay"; no menu is open. */
+  interactionIdle: boolean;
+  requestInteraction: () => void;
+  releaseInteraction: () => void;
+}
+
+function closeAllSystems(h: KeybindHandlers) {
+  h.setInventoryOpen(false);
+  h.setPhoneOpen(false);
+  h.setRadioOpen(false);
+  h.setAtmOpen(false);
+  h.setPoliceHubOpen(false);
+  h.setMdtOpen(false);
+  h.setBadgeOpen?.(false);
+  h.setVehicleShopOpen?.(false);
+  h.setMapOpen?.(false);
+  h.setSettingsOpen?.(false);
+  h.setPauseMenuOpen?.(false);
 }
 
 /**
- * useOverlayKeybinds Hook
- * Strict Roleplay Rule Enforcement:
- * 1. Inventory Items: Phone, Radio, Badge cannot open without physical item in inventory.
- * 2. Team Restrictions: Police Hub & MDT cannot open unless on Police team.
- * 3. Coordinate Interaction: [E] only interacts with ATM/Shops within designated coordinates (PERMANENTLY LOCKED TO 'E').
- * 4. Dynamic Customization: Keys mapped through settingsStore.
- * 5. Escape Key: Strictly reserved for opening and closing the Settings Menu.
+ * Runs one overlay system (`phone`, `inventory`, `radio`, `map`, `policeHub`,
+ * `mdt`, `closeActive`, `settings`, `interact`, `interactMode`) with the
+ * roleplay rules. Shared by the in-window keydown handler and the global
+ * `hotkey-toggle` event. Returns true when the key press was consumed.
  */
-export function useOverlayKeybinds({
-  appState,
-  hasItem,
-  isPolice,
-  nearbyInteractive,
-  setAtmOpen,
-  setPhoneOpen,
-  setInventoryOpen,
-  setRadioOpen,
-  setPoliceHubOpen,
-  setMdtOpen,
-  setBadgeOpen,
-  setVehicleShopOpen,
-  setMapOpen,
-  setSettingsOpen,
-  setPauseMenuOpen,
-}: KeybindHandlers) {
-  const { language } = useTranslation();
+export function runOverlaySystem(system: string, h: KeybindHandlers, t: Translate): boolean {
+  // "Use Overlay": the same key gives the mouse and keyboard back to the game.
+  if (system === 'interactMode') {
+    if (h.interactive) {
+      closeAllSystems(h);
+      h.releaseInteraction();
+    } else {
+      h.requestInteraction();
+    }
+    return true;
+  }
+
+  // Escape with no menu open leaves interaction mode instead of opening one.
+  if (system === 'settings' && h.interactionIdle) {
+    h.releaseInteraction();
+    return true;
+  }
+
+  // Pause Menu in game; Settings in pre-game menus
+  if (system === 'settings') {
+    if (h.appState === 'IN_GAME' && h.setPauseMenuOpen) {
+      h.setPauseMenuOpen((prev) => !prev);
+    } else {
+      h.setSettingsOpen?.((prev) => !prev);
+    }
+    return true;
+  }
+
+  if (h.appState !== 'IN_GAME') return false;
+
+  const toggle = OVERLAY_SYSTEMS.find((entry) => entry.action === system);
+  if (toggle) {
+    const allowed =
+      (!toggle.requiresItem || h.hasItem(toggle.requiresItem)) && (!toggle.policeOnly || h.isPolice());
+    if (!allowed && toggle.denied) {
+      toast.error(t(toggle.denied.title), { description: t(toggle.denied.description) });
+    } else {
+      toggle.setter(h)?.((prev) => !prev);
+    }
+    return true;
+  }
+
+  switch (system) {
+    case 'closeActive':
+      closeAllSystems(h);
+      h.releaseInteraction();
+      return true;
+
+    // Coordinate gated: only near an ATM or the dealership
+    case 'interact':
+      if (h.nearbyInteractive?.type === 'atm') {
+        h.setAtmOpen((prev) => !prev);
+        return true;
+      }
+      if (h.nearbyInteractive?.type === 'vehicleshop') {
+        h.setVehicleShopOpen?.((prev) => !prev);
+        return true;
+      }
+      return false;
+
+    default:
+      return false;
+  }
+}
+
+/**
+ * In-window keys (the overlay has focus). Roleplay rules:
+ * 1. Phone, radio and badge need the item in the inventory.
+ * 2. Police hub and MDT need the police team.
+ * 3. [E] interacts only near an ATM or the dealership (permanently locked).
+ * 4. Other keys come from settingsStore.
+ * 5. Escape opens and closes the pause menu, or leaves interaction mode.
+ */
+export function useOverlayKeybinds(handlers: KeybindHandlers) {
+  const { t } = useTranslation();
 
   useEffect(() => {
+    const { appState } = handlers;
+
     const handleKey = (e: KeyboardEvent) => {
-      if (appState !== 'IN_GAME') return;
+      const pressedKey = normalizeKey(e.key);
+
+      if (pressedKey === normalizeKey(settingsStore.getKey('interactMode'))) {
+        e.preventDefault();
+        runOverlaySystem('interactMode', handlers, t);
+        return;
+      }
+
+      if (appState !== 'IN_GAME') {
+        if (e.key === 'Escape' && handlers.interactionIdle) {
+          e.preventDefault();
+          handlers.releaseInteraction();
+        }
+        return;
+      }
 
       const activeTag = document.activeElement?.tagName;
       const isInputActive =
@@ -61,146 +148,33 @@ export function useOverlayKeybinds({
         activeTag === 'TEXTAREA' ||
         (document.activeElement as HTMLElement)?.isContentEditable;
 
-      const pressedKey = normalizeKey(e.key);
-
-      // ─── 0. Pause Menu / Settings (Escape) ───
-      // Escape toggles the 3D Pause Menu in game, or Settings in pre-game menus
+      // ─── 0. Pause Menu / Settings (Escape or the configured key) ───
       const settingsKey = normalizeKey(settingsStore.getKey('settings'));
-      if (e.key === 'Escape' || pressedKey === settingsKey) {
-        if (!isInputActive) {
-          e.preventDefault();
-          if (appState === 'IN_GAME' && setPauseMenuOpen) {
-            setPauseMenuOpen((prev) => !prev);
-          } else {
-            setSettingsOpen?.((prev) => !prev);
-          }
-          return;
-        }
+      if ((e.key === 'Escape' || pressedKey === settingsKey) && !isInputActive) {
+        e.preventDefault();
+        runOverlaySystem('settings', handlers, t);
+        return;
       }
 
-      // ─── 0.1 Close active window with configured close key (Default: 'X') ───
-      const closeKey = normalizeKey(settingsStore.getKey('closeActive'));
-      if (pressedKey === closeKey) {
-        setInventoryOpen(false);
-        setPhoneOpen(false);
-        setAtmOpen(false);
-        setPoliceHubOpen(false);
-        setMdtOpen(false);
-        setBadgeOpen?.(false);
-        setVehicleShopOpen?.(false);
-        setMapOpen?.(false);
-        setSettingsOpen?.(false);
-        setPauseMenuOpen?.(false);
+      // ─── 0.1 Close active window (works while typing, without swallowing the key) ───
+      if (pressedKey === normalizeKey(settingsStore.getKey('closeActive'))) {
+        runOverlaySystem('closeActive', handlers, t);
         return;
       }
 
       // If typing in any input/textarea, do not trigger gameplay keybinds
       if (isInputActive) return;
 
-      // ─── 1. NightPhone ─── Toggle (Default: P)
-      const phoneKey = normalizeKey(settingsStore.getKey('phone'));
-      if (pressedKey === phoneKey) {
+      // ─── 1-7. Systems; [E] is permanently locked to interaction ───
+      const system =
+        OVERLAY_SYSTEMS.find((entry) => pressedKey === normalizeKey(settingsStore.getKey(entry.action)))?.action ??
+        (pressedKey === 'e' ? 'interact' : null);
+      if (system && runOverlaySystem(system, handlers, t)) {
         e.preventDefault();
-        if (!hasItem('phone')) {
-          toast.error('NightInventory', {
-            description: language === 'ar' ? 'لا تمتلك هاتف NightPhone في حقيبتك!' : 'You do not have a NightPhone in your inventory!',
-          });
-          return;
-        }
-        setPhoneOpen((prev) => !prev);
-        return;
-      }
-
-      // ─── 2. NightInventory ─── Toggle (Default: Tab)
-      const inventoryKey = normalizeKey(settingsStore.getKey('inventory'));
-      if (pressedKey === inventoryKey) {
-        e.preventDefault();
-        setInventoryOpen((prev) => !prev);
-        return;
-      }
-
-      // ─── 3. NightRadio ─── Toggle (Default: F9)
-      const radioKey = normalizeKey(settingsStore.getKey('radio'));
-      if (pressedKey === radioKey) {
-        e.preventDefault();
-        if (!hasItem('radio')) {
-          toast.error('NightInventory', {
-            description: language === 'ar' ? 'لا تمتلك جهاز NightRadio في حقيبتك!' : 'You do not have a NightRadio in your inventory!',
-          });
-          return;
-        }
-        setRadioOpen((prev) => !prev);
-        return;
-      }
-
-      // ─── 4. NightMap 2D / 3D ─── Toggle (Default: M)
-      const mapKey = normalizeKey(settingsStore.getKey('map'));
-      if (pressedKey === mapKey) {
-        e.preventDefault();
-        setMapOpen?.((prev) => !prev);
-        return;
-      }
-
-      // ─── 5. NightPoliceHub ─── Toggle (Team Restricted, Default: F10)
-      const policeHubKey = normalizeKey(settingsStore.getKey('policeHub'));
-      if (pressedKey === policeHubKey) {
-        e.preventDefault();
-        if (!isPolice()) {
-          toast.error(language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied', {
-            description: language === 'ar' ? 'نظام NightPoliceHub مصرح لقوات الشرطة فقط!' : 'NightPoliceHub is restricted to police officers only!',
-          });
-          return;
-        }
-        setPoliceHubOpen((prev) => !prev);
-        return;
-      }
-
-      // ─── 6. NightMDT ─── Toggle (Team Restricted, Default: F11)
-      const mdtKey = normalizeKey(settingsStore.getKey('mdt'));
-      if (pressedKey === mdtKey) {
-        e.preventDefault();
-        if (!isPolice()) {
-          toast.error(language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied', {
-            description: language === 'ar' ? 'حاسوب العمليات (NightMDT) مصرح لقوات الشرطة فقط!' : 'NightMDT Terminal is restricted to police officers only!',
-          });
-          return;
-        }
-        setMdtOpen((prev) => !prev);
-        return;
-      }
-
-      // ─── 7. Interaction (E) ─── Coordinate Gated for NightATM & NightDealership
-      // STRICT RULE: PERMANENTLY LOCKED TO 'e'
-      if (pressedKey === 'e') {
-        if (!nearbyInteractive) return;
-
-        if (nearbyInteractive.type === 'atm') {
-          e.preventDefault();
-          setAtmOpen((prev) => !prev);
-        } else if (nearbyInteractive.type === 'vehicleshop') {
-          e.preventDefault();
-          setVehicleShopOpen?.((prev) => !prev);
-        }
       }
     };
 
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [
-    appState,
-    hasItem,
-    isPolice,
-    nearbyInteractive,
-    setAtmOpen,
-    setPhoneOpen,
-    setInventoryOpen,
-    setRadioOpen,
-    setPoliceHubOpen,
-    setMdtOpen,
-    setBadgeOpen,
-    setVehicleShopOpen,
-    setMapOpen,
-    setSettingsOpen,
-    language,
-  ]);
+  }, [handlers, t]);
 }

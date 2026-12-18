@@ -43,7 +43,7 @@ export interface ParticipantVoiceData {
 }
 
 /**
- * OS-level hotkey actions captured by uiohook-napi in Electron Main Process
+ * Voice hotkey actions (radio PTT comes from the Rust keyboard hook, the rest from in-window keys)
  */
 export type HotkeyAction =
   | 'ptt-down'

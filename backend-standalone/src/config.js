@@ -59,6 +59,55 @@ const config = {
   },
 };
 
+const DEFAULT_PUBLIC_BASE_URL = 'https://nightui.awtadlabs.com';
+
+/**
+ * Sign-in settings. Read from the environment on every call so tests and a
+ * restart with new values see the current ones. Secrets leave this process
+ * only towards the Roblox and Discord token endpoints.
+ */
+function getAuthConfig() {
+  const env = (name) => String(process.env[name] || '').trim();
+  const publicBaseUrl = (env('PUBLIC_BASE_URL') || DEFAULT_PUBLIC_BASE_URL).replace(/\/+$/, '');
+  const roblox = {
+    clientId: env('ROBLOX_CLIENT_ID'),
+    clientSecret: env('ROBLOX_CLIENT_SECRET'),
+    redirectUri: env('ROBLOX_REDIRECT_URI') || `${publicBaseUrl}/api/auth/roblox/callback`,
+  };
+  const discord = {
+    clientId: env('DISCORD_CLIENT_ID'),
+    clientSecret: env('DISCORD_CLIENT_SECRET'),
+    redirectUri: env('DISCORD_REDIRECT_URI') || `${publicBaseUrl}/api/auth/discord/callback`,
+    // Empty: read from NightBot's guild_configs when it holds exactly one server.
+    guildId: env('DISCORD_GUILD_ID'),
+    // Role names (case-insensitive) or ids; names need the bot token to resolve.
+    whitelistRole: env('DISCORD_WHITELIST_ROLE'),
+    blockedRoles: env('DISCORD_BLOCKED_ROLES').split(',').map((role) => role.trim()).filter(Boolean),
+    botToken: env('DISCORD_BOT_TOKEN'),
+  };
+  const missing = Object.entries({
+    ROBLOX_CLIENT_ID: roblox.clientId,
+    ROBLOX_CLIENT_SECRET: roblox.clientSecret,
+    DISCORD_CLIENT_ID: discord.clientId,
+    DISCORD_CLIENT_SECRET: discord.clientSecret,
+    DISCORD_WHITELIST_ROLE: discord.whitelistRole,
+    DISCORD_BLOCKED_ROLES: discord.blockedRoles.length > 0,
+  })
+    .filter(([, value]) => !value)
+    .map(([name]) => name);
+
+  return {
+    publicBaseUrl,
+    roblox,
+    discord,
+    nightbotDbName: env('NIGHTBOT_DB_NAME') || 'nightbot',
+    allowUnlinkedDiscord: env('ALLOW_UNLINKED_DISCORD') === 'true',
+    legacyDeviceTokens: env('LEGACY_DEVICE_TOKENS') === 'true',
+    missing,
+    configured: missing.length === 0,
+  };
+}
+
 /**
  * Returns a sanitized copy of configuration safe for logging or public diagnostics.
  * Never prints secret values.
@@ -82,10 +131,21 @@ function getSanitizedConfig() {
       configured: config.redis.configured,
     },
     rateLimit: config.rateLimit,
+    auth: sanitizedAuth(getAuthConfig()),
+  };
+}
+
+function sanitizedAuth(auth) {
+  return {
+    configured: auth.configured,
+    missing: auth.missing,
+    memberRecheck: Boolean(auth.discord.botToken),
+    legacyDeviceTokens: auth.legacyDeviceTokens,
   };
 }
 
 module.exports = {
   config,
   getSanitizedConfig,
+  getAuthConfig,
 };

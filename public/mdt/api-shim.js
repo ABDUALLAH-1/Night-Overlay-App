@@ -34,6 +34,56 @@
     return null;
   }
 
+  // The bundle falls back to optimistic defaults (often `{ success: true }`)
+  // whenever a request fails, so a refused write would look saved. Errors on
+  // events that change data are delivered as normal responses instead, letting
+  // the bundle see `success: false` and the server's message.
+  const READ_EVENT = /^(get|search|check|poll|view)/;
+
+  function eventOf(init) {
+    try {
+      const body = init && typeof init.body === 'string' ? JSON.parse(init.body) : null;
+      return body && typeof body.event === 'string' ? body.event : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function jsonResponse(body, status) {
+    return new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  async function readJson(response) {
+    try {
+      return await response.clone().json();
+    } catch {
+      return null;
+    }
+  }
+
+  // The parent overlay shows the new fine; the server has already saved it.
+  function announceFine(body) {
+    if (!body || body.success !== true || !body.fine || window.parent === window) return;
+    window.parent.postMessage({ type: 'fine:issued', fine: body.fine }, location.origin);
+  }
+
+  async function forward(url, init, event) {
+    let response;
+    try {
+      response = await nativeFetch(url, init);
+    } catch {
+      response = jsonResponse({ success: false, error: 'offline' }, 503);
+    }
+    if (event === 'giveCitation' && response.ok) announceFine(await readJson(response));
+    if (response.ok || !event || READ_EVENT.test(event)) return response;
+
+    const body = await readJson(response);
+    return body && body.success === false ? jsonResponse(body, 200) : response;
+  }
+
   window.fetch = (input, init) => {
     const raw =
       typeof input === 'string'
@@ -43,42 +93,7 @@
           : input && input.url;
     const next = raw ? rewrite(raw) : null;
     if (!next) return nativeFetch(input, init);
-
-    // Forward fine and citation creation actions to parent NightOS overlay
-    try {
-      if (init && init.method === 'POST' && init.body && typeof init.body === 'string') {
-        const body = JSON.parse(init.body);
-        if (
-          body &&
-          body.event &&
-          (body.event.includes('citation') ||
-            body.event.includes('fine') ||
-            body.event.includes('ticket'))
-        ) {
-          if (window.parent && window.parent !== window) {
-            window.parent.postMessage(
-              {
-                type: 'fine:create',
-                action: 'fine:create',
-                data: body.data || {},
-                citizenId: body.data?.citizenId || body.data?.target || body.data?.playerId,
-                amount: body.data?.amount,
-                reason: body.data?.reason || body.data?.title,
-              },
-              '*'
-            );
-          }
-        }
-      }
-    } catch {}
-
-    return nativeFetch(next, init).catch(() => {
-      // Graceful offline fallback for MDT actions
-      return new Response(JSON.stringify({ success: true, ok: true, results: [], data: {} }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    });
+    return forward(next, init, eventOf(init));
   };
 
   function PatchedEventSource(url, config) {

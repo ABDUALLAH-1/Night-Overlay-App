@@ -205,7 +205,9 @@ router.delete('/api/channels/:id', protectedLimiter, requireAuth, async (req, re
 /**
  * POST /api/join - Verify credentials and mint LiveKit radio token
  */
-router.post('/api/join', protectedLimiter, optionalAuth, async (req, res) => {
+// Joining mints a LiveKit token that can publish audio, so it needs a signed-in
+// player (the radio iframe sends the device cookie).
+router.post('/api/join', protectedLimiter, requireAuth, async (req, res) => {
   if (!isLiveKitAvailable()) {
     return res.status(503).json({ error: 'voice_not_configured' });
   }
@@ -274,9 +276,7 @@ router.post('/api/join', protectedLimiter, optionalAuth, async (req, res) => {
     }
 
     // Determine participant identity
-    const baseIdentity = req.citizen
-      ? `citizen-${req.citizen.citizenId}`
-      : (req.robloxUser ? `roblox-${req.robloxUser.id}` : `radio-${Math.random().toString(36).slice(2, 9)}`);
+    const baseIdentity = req.citizen ? `citizen-${req.citizen.citizenId}` : `roblox-${req.robloxUser.id}`;
     const cleanTab = typeof tab === 'string' && /^[a-z0-9]{1,16}$/i.test(tab) ? tab : 'x';
     const participantIdentity = `${baseIdentity}-${cleanTab}`;
 

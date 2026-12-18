@@ -5,6 +5,7 @@
 
 const { getDb } = require('../db');
 const logger = require('../logger');
+const { creditBank } = require('./moneyTransactions');
 
 const POLICE_TEAMS = new Set(['police', 'sheriff', 'state police', 'state trooper', 'highway patrol', 'swat']);
 const EMS_TEAMS = new Set(['fire', 'ems', 'medical', 'paramedic']);
@@ -132,7 +133,7 @@ class ErlcShiftEngine {
 
       // Deposit salary into Bank Account
       if (earnings > 0 && shift.citizenId) {
-        await this._depositSalary(shift.citizenId, earnings, durationMinutes, shift.team);
+        await this._depositSalary(shift, earnings, durationMinutes);
       }
 
       logger.info(`[ERLC-Shift] Auto-ClockOut: ${shift.characterName} | Duration: ${durationMinutes}m | Paycheck: $${earnings} (${reason})`);
@@ -141,38 +142,21 @@ class ErlcShiftEngine {
     }
   }
 
-  async _depositSalary(citizenId, amount, minutes, teamName) {
+  // The paycheck goes to characters.bank, the balance the app shows and
+  // spends. A player with no character gets a made-up citizenId at clock-in,
+  // so the credit also requires the shift's Roblox account to own it.
+  async _depositSalary(shift, amount, minutes) {
+    const { citizenId, robloxId } = shift;
     try {
       const db = getDb();
       if (!db) return;
 
-      const bankAccounts = db.collection('bank_accounts');
-      const now = new Date();
-      const transaction = {
-        id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        type: 'deposit',
-        amount,
-        description: `Duty Paycheck: ${minutes} min shift (${teamName})`,
-        source: 'CITY_PAYROLL',
-        timestamp: now,
-      };
-
-      // Find account or create if missing
-      await bankAccounts.updateOne(
-        { citizenId },
-        {
-          $inc: { balance: amount },
-          $set: { updatedAt: now },
-          $push: {
-            transactions: {
-              $each: [transaction],
-              $slice: -50, // Keep last 50 transactions
-            },
-          },
-        },
-        { upsert: true }
-      );
-
+      const description = `Duty Paycheck: ${minutes} min shift (${shift.team})`;
+      const credited = await creditBank(db, { citizenId, robloxId }, amount, description);
+      if (!credited) {
+        logger.warn('[ERLC-Shift] Salary not paid: no character for this account', { citizenId, amount });
+        return;
+      }
       logger.info(`[ERLC-Shift] Direct Deposit: $${amount} credited to citizen ${citizenId}`);
     } catch (err) {
       logger.warn('[ERLC-Shift] Salary deposit failed:', { error: err.message });

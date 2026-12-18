@@ -11,6 +11,8 @@ import {
   Clock,
   IdCard,
 } from 'lucide-react';
+import { isPanelKeybind } from '@/lib/settingsStore';
+import { gameStore } from '@/lib/gameStore';
 import './policehub.css';
 
 interface NightPoliceHubProps {
@@ -29,7 +31,18 @@ interface Officer {
   onDuty: boolean;
   onBreak: boolean;
   breakEnd: number | null;
+  status?: string;
+  department?: string;
+  subdivision?: string;
   self?: boolean;
+}
+
+function policeHeaders(citizenId: string): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    'x-nightos-client': 'desktop',
+    ...(citizenId ? { 'x-nightos-citizen': citizenId } : {}),
+  };
 }
 
 interface DialogField {
@@ -76,13 +89,21 @@ export function NightPoliceHub({ isOpen, onClose }: NightPoliceHubProps) {
     }, 3500);
   }, []);
 
-  // Post to backend helper
-  const apiCall = useCallback(async (endpoint: string, body?: unknown) => {
+  const applyState = useCallback((payload: { officers?: Officer[]; me?: Officer | null }) => {
+    const currentMe = payload.me || null;
+    setOfficers((payload.officers || []).map((o) => ({ ...o, self: o.pid === currentMe?.pid })));
+    setMe(currentMe);
+  }, []);
+
+  // The proxy forwards the device cookie; robloxId only serves the local dev
+  // login path, and the citizen header picks the active police character.
+  const apiCall = useCallback(async (endpoint: string, body?: Record<string, unknown>) => {
+    const char = gameStore.getActiveCharacter();
     try {
       const res = await fetch(`/api/police/${endpoint}`, {
         method: 'POST',
-        headers: body ? { 'Content-Type': 'application/json' } : undefined,
-        body: body ? JSON.stringify(body) : undefined,
+        headers: policeHeaders(char.citizenId),
+        body: JSON.stringify({ ...body, robloxId: char.robloxId }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.message) {
@@ -99,25 +120,23 @@ export function NightPoliceHub({ isOpen, onClose }: NightPoliceHubProps) {
   useEffect(() => {
     if (!isOpen) return;
 
-    // Fetch initial config
-    fetch('/api/police/config')
-      .then((r) => r.json())
-      .catch(() => {});
+    const char = gameStore.getActiveCharacter();
+    const query = new URLSearchParams({ robloxId: char.robloxId || '', citizenId: char.citizenId || '' });
 
-    const sse = new EventSource('/api/police/events');
+    fetch(`/api/police/config?${query}`, { headers: policeHeaders(char.citizenId) })
+      .then(async (r) => {
+        const data = await r.json().catch(() => ({}));
+        if (r.ok) applyState(data);
+        else if (data.message) showToast(data.message, 'error');
+      })
+      .catch(() => showToast('Police server unreachable', 'error'));
+
+    // EventSource cannot send headers, so the character goes in the query.
+    const sse = new EventSource(`/api/police/events?${query}`);
 
     sse.addEventListener('state', (e: MessageEvent) => {
       try {
-        const payload = JSON.parse(e.data);
-        const officerList: Officer[] = payload.officers || [];
-        const currentMe: Officer | null = payload.me || null;
-        setOfficers(
-          officerList.map((o) => ({
-            ...o,
-            self: o.pid === currentMe?.pid,
-          }))
-        );
-        setMe(currentMe);
+        applyState(JSON.parse(e.data));
       } catch (err) {
         console.error('[PoliceHub SSE parse error]', err);
       }
@@ -135,7 +154,7 @@ export function NightPoliceHub({ isOpen, onClose }: NightPoliceHubProps) {
     return () => {
       sse.close();
     };
-  }, [isOpen, showToast]);
+  }, [isOpen, showToast, applyState]);
 
   // Keyboard shortcut handlers
   useEffect(() => {
@@ -147,7 +166,7 @@ export function NightPoliceHub({ isOpen, onClose }: NightPoliceHubProps) {
         (document.activeElement as HTMLElement)?.isContentEditable;
       if (isInputActive) return;
 
-      if ((e.key.toLowerCase() === 'x' || e.key === 'F10' || e.key === 'Escape') && isOpen) {
+      if ((e.key.toLowerCase() === 'x' || isPanelKeybind(e) || e.key === 'Escape') && isOpen) {
         if (dialog) {
           setDialog(null);
           return;
@@ -227,7 +246,7 @@ export function NightPoliceHub({ isOpen, onClose }: NightPoliceHubProps) {
 
   const handleBreakClick = () => {
     if (me?.onBreak) {
-      void apiCall('duty');
+      void apiCall('break', { end: true });
       return;
     }
     setDialogValues({ minutes: '5' });
@@ -240,7 +259,7 @@ export function NightPoliceHub({ isOpen, onClose }: NightPoliceHubProps) {
           type: 'number',
           value: '5',
           min: 1,
-          max: 30,
+          max: 120,
         },
       ],
       submitLabel: 'Start Break',
@@ -281,7 +300,6 @@ export function NightPoliceHub({ isOpen, onClose }: NightPoliceHubProps) {
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.94 }}
           transition={{ type: 'spring', damping: 24, stiffness: 320 }}
-          data-interactive="true"
           className="fixed z-[7000] pointer-events-auto select-none flex flex-col"
           style={{
             left: `${position.x}px`,

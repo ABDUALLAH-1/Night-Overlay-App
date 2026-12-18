@@ -1,11 +1,12 @@
 // ============================================================
-// Night Town API - Police MDT Endpoints (Read-Only & Protected)
-// Requires valid Roblox OAuth token + Citizen ownership + Police job
+// Night Town API - Police MDT Endpoints
+// Every route requires a valid token; data routes also need a police character
 // ============================================================
 
 const express = require('express');
 const { getDb } = require('../db');
 const { requireAuth, requireCitizen, requirePolice } = require('../middleware/auth');
+const { handleMdtAction } = require('../services/mdtStore');
 const { protectedLimiter } = require('../middleware/rateLimiter');
 const logger = require('../logger');
 
@@ -54,7 +55,7 @@ router.get('/api/mdt/bolos', protectedLimiter, requireAuth, requireCitizen, requ
   if (!db) return res.status(503).json({ error: 'database_unavailable' });
 
   try {
-    const list = await db.collection('mdt_bolos').find({ status: 'ACTIVE' }).sort({ createdAt: -1 }).limit(100).toArray();
+    const list = await db.collection('mdt_bolos').find({ status: 'active' }).sort({ createdAt: -1 }).limit(100).toArray();
     res.json({ bolos: list });
   } catch (err) {
     logger.error('[MDT] BOLOs query failed:', { error: err.message }, req.id);
@@ -64,61 +65,28 @@ router.get('/api/mdt/bolos', protectedLimiter, requireAuth, requireCitizen, requ
 
 /**
  * POST /api/mdt/action
- * Handles interactive queries & actions from the MDT terminal
+ * The MDT terminal's actions. The iframe authenticates with the device cookie
+ * only (no citizen header), so the store finds the account's police character.
  */
-router.post('/api/mdt/action', async (req, res) => {
-  const { event, data } = req.body || {};
+router.post('/api/mdt/action', protectedLimiter, requireAuth, async (req, res) => {
   const db = getDb();
+  if (!db) return res.status(503).json({ success: false, error: 'database_unavailable' });
 
-  if (event === 'searchPerson') {
-    try {
-      if (db) {
-        const query = (data?.query || '').trim();
-        const chars = await db.collection('characters').find({
-          $or: [
-            { name: { $regex: query, $options: 'i' } },
-            { citizenId: { $regex: query, $options: 'i' } }
-          ]
-        }).limit(20).toArray();
-        return res.json({ success: true, results: chars });
-      }
-    } catch (e) {
-      logger.warn('[MDT] searchPerson error:', { error: e.message });
-    }
-    return res.json({ success: true, results: [] });
+  const { event, data } = req.body || {};
+  try {
+    const { status, body } = await handleMdtAction(db, req.robloxUser.id, event, data);
+    res.status(status).json(body);
+  } catch (err) {
+    logger.error('[MDT] Action failed:', { event: typeof event === 'string' ? event.slice(0, 60) : null, error: err.message }, req.id);
+    res.status(500).json({ success: false, error: 'internal_error' });
   }
-
-  if (event === 'searchVehicle') {
-    try {
-      if (db) {
-        const query = (data?.query || '').trim();
-        const chars = await db.collection('characters').find({
-          'vehicles.plate': { $regex: query, $options: 'i' }
-        }).toArray();
-        const found = [];
-        chars.forEach((c) => {
-          (c.vehicles || []).forEach((v) => {
-            if (v.plate && v.plate.toLowerCase().includes(query.toLowerCase())) {
-              found.push({ ...v, owner: c.name, ownerCitizenId: c.citizenId });
-            }
-          });
-        });
-        return res.json({ success: true, results: found });
-      }
-    } catch (e) {
-      logger.warn('[MDT] searchVehicle error:', { error: e.message });
-    }
-    return res.json({ success: true, results: [] });
-  }
-
-  res.json({ success: true, event: event || 'action_ack', data: data || {} });
 });
 
 /**
  * GET /api/mdt/events
  * Real-time Server-Sent Events (SSE) stream for police dispatch
  */
-router.get('/api/mdt/events', (req, res) => {
+router.get('/api/mdt/events', requireAuth, (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');

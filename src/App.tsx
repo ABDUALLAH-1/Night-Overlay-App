@@ -1,6 +1,6 @@
-import { useState, useEffect, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Loader2, Settings, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
+import { Loader2, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 
 // Types
@@ -8,11 +8,12 @@ import type { AppState, CharacterData, ZoneType } from '@/types';
 import type { AvatarDraft, AvatarVerificationResult } from '@/shared/avatar';
 
 // Screens
-import { NightLoadingScreen } from '@/screens/NightLoadingScreen';
-import { NightAuth } from '@/screens/NightAuth';
-import { NightCharacters } from '@/screens/NightCharacters';
+import { PreGameRouter } from '@/screens/PreGameRouter';
 import { InGameScreen } from '@/screens/InGameScreen';
-import { authApi } from '@/lib/authApi';
+import { NightUpdateRequired } from '@/screens/NightUpdateRequired';
+import { authApi, serverMessage, type Account, type ServerMessage } from '@/lib/authApi';
+import { loadSessionToken, SIGNED_OUT_EVENT, UPDATE_REQUIRED_EVENT } from '@/lib/apiClient';
+import { isTauriEnvironment } from '@/lib/tauriApi';
 
 // HUD & Overlay Components
 import { NightHUD } from '@/components/hud/NightHUD';
@@ -34,17 +35,22 @@ import { NightSettings } from '@/components/systems/NightSettings';
 import { NightPauseMenu } from '@/components/systems/NightPauseMenu';
 import { AvatarSetupPanel } from '@/components/avatar/AvatarSetupPanel';
 import { AvatarVerificationDialog } from '@/components/avatar/AvatarVerificationDialog';
-import { DevMenuBar } from '@/components/dev/DevMenuBar';
-import { NightMapEditor } from '@/components/dev/NightMapEditor';
 import { Toaster } from '@/components/ui/sonner';
 
+// Developer-only tools sit behind hotkeys, so players never download them.
+const DevMenuBar = lazy(() => import('@/components/dev/DevMenuBar').then((m) => ({ default: m.DevMenuBar })));
+const NightMapEditor = lazy(() =>
+  import('@/components/dev/NightMapEditor').then((m) => ({ default: m.NightMapEditor }))
+);
+
 // Hooks & Libraries
-import { useOverlayKeybinds } from '@/hooks/useOverlayKeybinds';
-import { useMouseClickThrough } from '@/hooks/useMouseClickThrough';
+import { useOverlayKeybinds, runOverlaySystem, type KeybindHandlers } from '@/hooks/useOverlayKeybinds';
+import { useOverlayMode } from '@/hooks/useOverlayMode';
 import { useVoiceEngine } from '@/hooks/useVoiceEngine';
 import { useGameStore } from '@/lib/gameStore';
 import { soundManager } from '@/lib/soundManager';
-import { activateAvatarSession, avatarApi, AvatarApiError } from '@/lib/avatarApi';
+import { settingsStore, formatKeyDisplay } from '@/lib/settingsStore';
+import { avatarApi, AvatarApiError } from '@/lib/avatarApi';
 import { coordinateEngine, useCoordinates, type ErlcKillLog } from '@/lib/coordinateEngine';
 import { useTranslation } from '@/i18n';
 
@@ -71,7 +77,7 @@ const notify = (props: {
 };
 
 export default function App() {
-  const { language } = useTranslation();
+  const { language, t } = useTranslation();
   const [appState, setAppState] = useState<AppState>('LOADING');
   const {
     characters,
@@ -84,44 +90,26 @@ export default function App() {
     depositMoney,
     transferMoney,
     payFine,
-    issueFine,
+    payValetFee,
+    refreshFines,
     purchaseVehicle,
     setVehicleState,
     hasItem,
     isPolice,
     syncFromMongo,
     updatePin,
+    resetSession,
   } = useGameStore();
 
-  const [robloxSession, setRobloxSession] = useState<{ robloxId?: string; robloxUsername?: string }>(() => {
-    try {
-      const stored = localStorage.getItem('night_roblox_session');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed?.robloxId) return parsed;
-      }
-    } catch {}
-    return { robloxId: '2823312235', robloxUsername: 'AlexGamer11233su' };
-  });
-  const [isOverlayActive, setIsOverlayActive] = useState<boolean>(() => {
-    return typeof window.electronAPI === 'undefined';
-  });
+  // The signed-in account is the only source of the player's identity.
+  const [account, setAccount] = useState<Account | null>(null);
+  const [authReason, setAuthReason] = useState<string | null>(null);
+  const [updateRequired, setUpdateRequired] = useState(false);
+  const [robloxSession, setRobloxSession] = useState<{ robloxId?: string; robloxUsername?: string }>({});
+  // A plain browser (`npm run dev:web`) never gets a Roblox session, so it starts awake.
+  const [isOverlayActive, setIsOverlayActive] = useState<boolean>(() => !isTauriEnvironment);
   const [forceOverlay, setForceOverlay] = useState(false);
   const isAwake = isOverlayActive || forceOverlay;
-
-  // Listen for Force Overlay event from System Tray (سهم التاسك بار) or Tauri core
-  useEffect(() => {
-    const api = window.electronAPI;
-    const unsub = api?.onForceOverlay?.(() => {
-      setForceOverlay(true);
-    });
-    const handleForce = () => setForceOverlay(true);
-    window.addEventListener('night:force-overlay', handleForce);
-    return () => {
-      unsub?.();
-      window.removeEventListener('night:force-overlay', handleForce);
-    };
-  }, []);
 
   // ─── Avatar identity lock ──────────────────────────────────────────────────
   // The baseline is written once during first-time character creation. Entry is
@@ -137,6 +125,8 @@ export default function App() {
   // Character creation persists asynchronously. Remember the created character
   // so a failed baseline save can be retried without duplicating the persona.
   const pendingCreationRef = useRef<{ citizenId: string; name: string } | null>(null);
+  // Creation now waits for the server, so a second click must not start another.
+  const creatingCharacterRef = useRef(false);
 
   const avatarErrorMessage = (err: unknown): string => {
     if (err instanceof AvatarApiError) return err.message;
@@ -144,18 +134,12 @@ export default function App() {
     return 'The avatar service returned an unexpected error.';
   };
 
-  const verifyAvatarGate = async (citizenId: string, robloxId: string): Promise<void> => {
+  const verifyAvatarGate = async (citizenId: string): Promise<void> => {
     setAvatarGateBusy(true);
     setAvatarGateError(null);
     setAvatarGateResult(null);
 
     try {
-      await activateAvatarSession({
-        citizenId,
-        robloxId,
-        robloxUsername: robloxSession.robloxUsername || '',
-      });
-
       const summary = await avatarApi.getSummary(citizenId);
       if (!summary.exists) {
         // Legacy character: create the missing baseline through the same
@@ -186,7 +170,6 @@ export default function App() {
   };
 
   const handleEnterTown = () => {
-    const robloxId = robloxSession.robloxId || '2823312235';
     const citizenId = character?.citizenId;
 
     if (!citizenId || characters.length === 0) {
@@ -204,26 +187,21 @@ export default function App() {
     setBaselineSetupOpen(false);
     setAvatarGateError(null);
     setAvatarGateResult(null);
-
-    // Non-blocking background session activation
-    if (robloxId && citizenId) {
-      activateAvatarSession({
-        citizenId,
-        robloxId,
-        robloxUsername: robloxSession.robloxUsername || '',
-      }).catch(() => {});
-    }
   };
 
   const handleFinishCharacter = async (
     newChar: CharacterData,
     avatarSetup?: { draft: AvatarDraft; userId: string }
   ): Promise<void> => {
-    const robloxId = robloxSession.robloxId || avatarSetup?.userId || '2823312235';
+    const robloxId = robloxSession.robloxId || '';
 
     let created = pendingCreationRef.current;
     if (!created) {
-      const stored = createCharacter(newChar, robloxId);
+      if (creatingCharacterRef.current) return;
+      creatingCharacterRef.current = true;
+      const stored = await createCharacter(newChar, robloxId).finally(() => {
+        creatingCharacterRef.current = false;
+      });
       if (!stored) {
         notify({
           title: language === 'ar' ? 'تعذر إنشاء الشخصية' : 'Failed to Create Character',
@@ -237,11 +215,6 @@ export default function App() {
     }
 
     try {
-      await activateAvatarSession({
-        citizenId: created.citizenId,
-        robloxId,
-        robloxUsername: robloxSession.robloxUsername || '',
-      });
       if (avatarSetup?.draft) {
         await avatarApi.createBaseline({
           citizenId: created.citizenId,
@@ -264,102 +237,81 @@ export default function App() {
 
   // Initial sync with live MongoDB Atlas database isolated by player robloxId
   useEffect(() => {
-    const api = window.electronAPI;
+    const api = window.nightosAPI;
     if (api?.getGameSession) {
       api.getGameSession()
         .then((s) => {
           const active = s?.isTargetActive ?? s?.isInGame ?? Boolean(s?.placeId);
           setIsOverlayActive(Boolean(active));
-          if (s?.robloxId) {
-            setRobloxSession({ robloxId: s.robloxId, robloxUsername: s.robloxUsername });
-            syncFromMongo(s.robloxId);
-            if (api.db?.registerUser && s.robloxUsername) {
-              api.db.registerUser(s.robloxId, s.robloxUsername);
-            }
-          } else {
-            syncFromMongo();
-          }
         })
-        .catch(() => syncFromMongo());
-    } else {
-      syncFromMongo();
+        .catch(() => {});
     }
-  }, [syncFromMongo]);
+  }, []);
 
-  useEffect(() => {
-    const handleIdentity = (e: Event) => {
-      const detail = (e as CustomEvent<{ robloxId: string; robloxUsername: string }>).detail;
-      if (detail?.robloxId) {
-        setRobloxSession({ robloxId: detail.robloxId, robloxUsername: detail.robloxUsername });
-        syncFromMongo(detail.robloxId);
-        const api = window.electronAPI;
-        if (api?.db?.registerUser && detail.robloxUsername) {
-          api.db.registerUser(detail.robloxId, detail.robloxUsername).catch(() => {});
-        }
-      }
-    };
-    window.addEventListener('night:identity-updated', handleIdentity);
-    return () => window.removeEventListener('night:identity-updated', handleIdentity);
-  }, [syncFromMongo]);
+  const applyAccount = (signedIn: Account) => {
+    setAccount(signedIn);
+    setAuthReason(null);
+    setRobloxSession({ robloxId: signedIn.robloxId, robloxUsername: signedIn.username });
+    window.nightosAPI?.setPlayerIdentity?.(signedIn.username, signedIn.robloxId);
+    syncFromMongo(signedIn.robloxId);
+    setAppState('SELECT_CHARACTER');
+  };
 
-  const handleLoadingReady = async () => {
-    // 1. Check local session storage first
-    const localSession = authApi.getStoredSession();
-    if (localSession?.verified && localSession.robloxUser?.robloxId) {
-      setRobloxSession({
-        robloxId: localSession.robloxUser.robloxId,
-        robloxUsername: localSession.robloxUser.robloxUsername,
-      });
-      syncFromMongo(localSession.robloxUser.robloxId);
-      setAppState('SELECT_CHARACTER');
-      return;
-    }
-
-    // 2. Query MongoDB for this device HWID
-    try {
-      const res = await authApi.checkDevice();
-      if (res.verified && res.user?.robloxId) {
-        authApi.setStoredSession({
-          verified: true,
-          robloxUser: {
-            robloxId: res.user.robloxId,
-            robloxUsername: res.user.robloxUsername,
-            robloxDisplayName: res.user.robloxDisplayName || res.user.robloxUsername,
-            robloxThumbnail: res.user.robloxThumbnail,
-          },
-          discordUser: {
-            id: res.user.discordId,
-            username: res.user.discordUsername,
-            avatarUrl: res.user.discordAvatar,
-          },
-        });
-        setRobloxSession({
-          robloxId: res.user.robloxId,
-          robloxUsername: res.user.robloxUsername,
-        });
-        syncFromMongo(res.user.robloxId);
-        setAppState('SELECT_CHARACTER');
-        return;
-      }
-    } catch {}
-
-    // 3. Unauthenticated device -> route to Sign In portal
+  const showSignIn = (reason: string | null) => {
+    resetSession();
+    setAccount(null);
+    setRobloxSession({});
+    setSettingsOpen(false);
+    setPauseMenuOpen(false);
+    setMapOpen(false);
+    setMapEditorOpen(false);
+    setMdtOpen(false);
+    setPoliceHubOpen(false);
+    setPhoneOpen(false);
+    setInventoryOpen(false);
+    setAtmOpen(false);
+    setRadioOpen(false);
+    setBadgeOpen(false);
+    setVehicleShopOpen(false);
+    setDevMenuOpen(false);
+    setAuthReason(reason);
     setAppState('SIGN_IN');
   };
 
-  const handleAuthSuccess = (identity: {
-    robloxId: string;
-    robloxUsername: string;
-    robloxDisplayName?: string;
-    discordUser?: any;
-  }) => {
-    setRobloxSession({
-      robloxId: identity.robloxId,
-      robloxUsername: identity.robloxUsername,
-    });
-    syncFromMongo(identity.robloxId);
-    setAppState('SELECT_CHARACTER');
+  const handleLoadingReady = async () => {
+    await loadSessionToken();
+    const check = await authApi.checkSession();
+    switch (check.kind) {
+      case 'signed_in':
+        applyAccount(check.account);
+        return;
+      case 'update_required':
+        setUpdateRequired(true);
+        return;
+      case 'offline':
+        setAuthReason(t('auth.offline'));
+        setAppState('SIGN_IN');
+        return;
+      case 'signed_out':
+        setAuthReason(serverMessage(check.reason, language));
+        setAppState('SIGN_IN');
+    }
   };
+
+  const handleLogout = async () => {
+    await authApi.logout();
+    showSignIn(null);
+  };
+
+  const handleLogoutEverywhere = async () => {
+    try {
+      await authApi.logoutEverywhere();
+      showSignIn(null);
+    } catch {
+      toast.error(t('auth.sign_out_failed'));
+    }
+  };
+
 
   const { x, z, activeZone, activeZoneDetails, nearbyInteractive } = useCoordinates();
 
@@ -382,52 +334,92 @@ export default function App() {
   const [vehicleShopOpen, setVehicleShopOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [mapEditorOpen, setMapEditorOpen] = useState(false);
+
+  // Officers fine players from other computers; opening the phone or the ATM
+  // picks up fines issued since the characters were loaded.
+  useEffect(() => {
+    if ((phoneOpen || atmOpen) && character.citizenId) void refreshFines(character.citizenId);
+  }, [phoneOpen, atmOpen, character.citizenId, refreshFines]);
+  // Stays mounted after the first open so an unsaved drawing survives closing it.
+  const [mapEditorLoaded, setMapEditorLoaded] = useState(false);
+  if (mapEditorOpen && !mapEditorLoaded) setMapEditorLoaded(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pauseMenuOpen, setPauseMenuOpen] = useState(false);
   const [devMenuOpen, setDevMenuOpen] = useState(false);
+
+  // Any API call can learn the session ended (whitelist lost, revoked
+  // elsewhere) or that this build is too old; apiClient announces both.
+  const showSignInRef = useRef<(reason: string | null) => void>(() => {});
+  useEffect(() => {
+    showSignInRef.current = showSignIn;
+  });
+  useEffect(() => {
+    const onSignedOut = (e: Event) => {
+      const detail = (e as CustomEvent<ServerMessage | null>).detail;
+      showSignInRef.current(serverMessage(detail, language));
+    };
+    const onUpdateRequired = () => setUpdateRequired(true);
+    window.addEventListener(SIGNED_OUT_EVENT, onSignedOut);
+    window.addEventListener(UPDATE_REQUIRED_EVENT, onUpdateRequired);
+    return () => {
+      window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut);
+      window.removeEventListener(UPDATE_REQUIRED_EVENT, onUpdateRequired);
+    };
+  }, [language]);
   const [_inGamePanelHovered, setInGamePanelHovered] = useState(false);
   const playerId = character?.citizenId || '000';
 
-  // Strict Full-Screen Modals Rule:
-  // ONLY Loading Screen, Character Creation, Death Screen, Settings, Map, and Map Editor block the game/background completely.
-  const isFullScreenModal =
-    appState === 'LOADING' ||
-    appState === 'SIGN_IN' ||
-    appState === 'SELECT_CHARACTER' ||
-    appState === 'CREATE_CHARACTER' ||
-    isDead ||
+  // Menus the player opened: while any is open the overlay is interactive.
+  // Phone, radio, badge and the death screen are not menus: they stay
+  // display-only and take clicks only while the player holds Alt, so the
+  // keyboard never leaves the game.
+  const isMenuOpen =
     settingsOpen ||
     mapOpen ||
-    mapEditorOpen;
-
-  // Active Interactive Mode: Any modal, menu, or Pause Menu that requires mouse and keyboard focus
-  const isInteractiveMode =
-    isFullScreenModal ||
+    mapEditorOpen ||
     pauseMenuOpen ||
-    phoneOpen ||
     inventoryOpen ||
-    badgeOpen ||
     policeHubOpen ||
-    radioOpen ||
     mdtOpen ||
     vehicleShopOpen ||
     devMenuOpen ||
-    atmOpen;
+    atmOpen ||
+    avatarGateBusy ||
+    baselineSetupOpen ||
+    avatarGateResult !== null ||
+    avatarGateError !== null ||
+    updateRequired;
 
-  // Active zero-latency click-through engine: active ONLY during in-game mode when no interactive menu is open
-  useMouseClickThrough(!isInteractiveMode);
+  const overlayMode = useOverlayMode(isMenuOpen);
+  const isPreGame = appState !== 'IN_GAME';
+  // Loading, sign-in and character select never cover the game on their own:
+  // they show only after the player presses "Use Overlay" (or opens settings).
+  const showPreGame = isPreGame && overlayMode.interactive;
+  const interactKey = formatKeyDisplay(settingsStore.getKey('interactMode'));
 
-  // Inform Tauri Rust hit-test engine whether we are in active gameplay or interactive menu
+  // Entering town gives the mouse and keyboard back to the game.
+  const releaseInteraction = overlayMode.release;
   useEffect(() => {
-    const api = window.electronAPI;
-    if (api?.setInGameMode) {
-      api.setInGameMode(!isInteractiveMode);
-    }
-    if (isInteractiveMode) {
-      api?.focusWindow?.();
-      window.focus();
-    }
-  }, [isInteractiveMode]);
+    if (appState === 'IN_GAME') releaseInteraction();
+  }, [appState, releaseInteraction]);
+
+  // Tray "Force Overlay" (no game detected) wakes the overlay and opens it.
+  const overlayRequest = overlayMode.request;
+  useEffect(() => {
+    const api = window.nightosAPI;
+    const handleForce = () => {
+      setForceOverlay(true);
+      overlayRequest();
+    };
+    const unsub = api?.onForceOverlay?.(handleForce);
+    window.addEventListener('night:force-overlay', handleForce);
+    return () => {
+      unsub?.();
+      window.removeEventListener('night:force-overlay', handleForce);
+    };
+  }, [overlayRequest]);
+
+  const isFullScreenModal = showPreGame || isDead || settingsOpen || mapOpen || mapEditorOpen;
 
   // ─── Coordinate Engine: Automatic Safe / Red Zone Detection ───
   useEffect(() => {
@@ -456,26 +448,20 @@ export default function App() {
       const promptText = language === 'ar'
         ? (nearbyInteractive.type === 'atm' ? 'استخدام الصراف الآلي' : nearbyInteractive.type === 'vehicleshop' ? 'معرض السيارات' : nearbyInteractive.label)
         : nearbyInteractive.label;
-      setNearbyPrompt(`[E] - ${promptText}`);
+      // E only reaches the overlay while it is interactive, so show F8 first.
+      setNearbyPrompt(`[${overlayMode.interactive ? 'E' : interactKey}] - ${promptText}`);
     } else {
       setNearbyPrompt(null);
     }
-  }, [appState, nearbyInteractive, atmOpen, vehicleShopOpen, language]);
+  }, [appState, nearbyInteractive, atmOpen, vehicleShopOpen, language, overlayMode.interactive, interactKey]);
 
   // Listen to Game Session Updates from Tauri Core (PlaceID Matching & Roblox Identity)
   useEffect(() => {
-    const api = window.electronAPI;
+    const api = window.nightosAPI;
     if (api?.onGameSessionUpdate) {
       const unsubscribe = api.onGameSessionUpdate((session) => {
         const active = session.isTargetActive ?? session.isInGame ?? Boolean(session.placeId);
         setIsOverlayActive(Boolean(active));
-        if (session.robloxId && session.robloxId !== robloxSession.robloxId) {
-          setRobloxSession({ robloxId: session.robloxId, robloxUsername: session.robloxUsername });
-          syncFromMongo(session.robloxId);
-          if (api.db?.registerUser && session.robloxUsername) {
-            api.db.registerUser(session.robloxId, session.robloxUsername);
-          }
-        }
         if (!session.isTargetActive) {
           setDevMenuOpen(false);
         }
@@ -484,7 +470,7 @@ export default function App() {
         unsubscribe();
       };
     }
-  }, [robloxSession.robloxId, syncFromMongo]);
+  }, []);
 
   // Secret Developer Hotkey Listener: Ctrl + Shift + D (DevMenuBar) and Ctrl + Shift + M (Map Editor)
   useEffect(() => {
@@ -556,135 +542,50 @@ export default function App() {
     return () => clearInterval(interval);
   }, [appState, robloxSession.robloxId, robloxSession.robloxUsername]);
 
-  // ─── Shared identity cookie for every embedded surface ───
-  // The MDT, police hub, badge and death screen are same-origin iframes and
-  // read this signed cookie server-side; they never trust the page itself.
+  // One rule set for the in-window keydown handler and the global hotkeys.
+  // Setters are stable, so only the gating inputs rebuild it.
+  const overlayHandlers: KeybindHandlers = useMemo(
+    () => ({
+      appState,
+      hasItem,
+      isPolice,
+      nearbyInteractive,
+      setAtmOpen,
+      setPhoneOpen,
+      setInventoryOpen,
+      setRadioOpen,
+      setPoliceHubOpen,
+      setMdtOpen,
+      setBadgeOpen,
+      setVehicleShopOpen,
+      setMapOpen,
+      setSettingsOpen,
+      setPauseMenuOpen,
+      interactive: overlayMode.interactive,
+      interactionIdle: overlayMode.requested && !isMenuOpen,
+      requestInteraction: overlayMode.request,
+      releaseInteraction: overlayMode.release,
+    }),
+    [appState, hasItem, isPolice, nearbyInteractive, overlayMode, isMenuOpen]
+  );
+
+  // Global hotkeys from the Rust keyboard hook (fired only while the game, not
+  // the overlay, is in front). Same rules as the in-window keydown handler.
   useEffect(() => {
-    const robloxId = robloxSession.robloxId;
-    const citizenId = appState === 'IN_GAME' ? character?.citizenId : '';
+    const api = window.nightosAPI;
+    if (!api?.onHotkeyToggle) return;
+    return api.onHotkeyToggle((system: string) => {
+      runOverlaySystem(system, overlayHandlers, t);
+    });
+  }, [overlayHandlers, t]);
 
-    if (!robloxId || !citizenId) {
-      fetch('/api/session', { method: 'DELETE', credentials: 'same-origin' }).catch(() => {});
-      return;
-    }
-
-    fetch('/api/session', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        citizenId,
-        robloxId,
-        robloxUsername: robloxSession.robloxUsername || '',
-      }),
-    }).catch((err) => console.warn('[NightOS] Could not persist the shared session:', err));
-  }, [appState, character?.citizenId, robloxSession.robloxId, robloxSession.robloxUsername]);
-
-  // Listen for global hotkey:toggle events from Tauri Core with strict roleplay security
+  // Send keybinds to the native hook once at startup; later edits sync from the store.
   useEffect(() => {
-    const api = window.electronAPI;
-    if (api?.onHotkeyToggle) {
-      const unsubscribe = api.onHotkeyToggle((system: string) => {
-        // Settings must stay reachable before spawning: the player needs to
-        // enter their Roblox identity manually when the log watcher cannot
-        // discover it (Roblox not installed / logs disabled).
-        if (system === 'settings') {
-          setSettingsOpen((prev) => !prev);
-          return;
-        }
-
-        if (appState !== 'IN_GAME') return;
-
-        if (system === 'phone') {
-          if (!hasItem('phone')) {
-            notify({
-              title: 'NightInventory',
-              description: language === 'ar' ? 'لا تمتلك هاتف NightPhone في حقيبتك!' : 'You do not have a NightPhone in your inventory!',
-              type: 'error',
-            });
-            return;
-          }
-          setPhoneOpen((prev) => !prev);
-        } else if (system === 'radio') {
-          if (!hasItem('radio')) {
-            notify({
-              title: 'NightInventory',
-              description: language === 'ar' ? 'لا تمتلك جهاز NightRadio في حقيبتك!' : 'You do not have a NightRadio in your inventory!',
-              type: 'error',
-            });
-            return;
-          }
-          setRadioOpen((prev) => !prev);
-        } else if (system === 'policeHub') {
-          if (!isPolice()) {
-            notify({
-              title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
-              description: language === 'ar' ? 'نظام NightPoliceHub مصرح لقوات الشرطة فقط!' : 'NightPoliceHub is restricted to police officers only!',
-              type: 'error',
-            });
-            return;
-          }
-          setPoliceHubOpen((prev) => !prev);
-        } else if (system === 'mdt') {
-          if (!isPolice()) {
-            notify({
-              title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
-              description: language === 'ar' ? 'حاسوب العمليات (NightMDT) مصرح لقوات الشرطة فقط!' : 'NightMDT Terminal is restricted to police officers only!',
-              type: 'error',
-            });
-            return;
-          }
-          setMdtOpen((prev) => !prev);
-        } else if (system === 'inventory') {
-          setInventoryOpen((prev) => !prev);
-        } else if (system === 'map') {
-          setMapOpen((prev) => !prev);
-        } else if (system === 'interact') {
-          if (nearbyInteractive?.type === 'atm') {
-            setAtmOpen((prev) => !prev);
-          } else if (nearbyInteractive?.type === 'vehicleshop') {
-            setVehicleShopOpen((prev) => !prev);
-          }
-        } else if (system === 'devMenu') {
-          setDevMenuOpen((prev) => !prev);
-        } else if (system === 'closeActive' || system === 'closeAll') {
-          setPhoneOpen(false);
-          setAtmOpen(false);
-          setInventoryOpen(false);
-          setRadioOpen(false);
-          setPoliceHubOpen(false);
-          setMdtOpen(false);
-          setBadgeOpen(false);
-          setVehicleShopOpen(false);
-          setMapOpen(false);
-          setSettingsOpen(false);
-          setPauseMenuOpen(false);
-        }
-      });
-      return () => {
-        unsubscribe();
-      };
-    }
-  }, [appState, hasItem, isPolice, nearbyInteractive, language]);
+    settingsStore.syncKeybinds();
+  }, []);
 
   // In-app keyboard shortcuts with strict inventory & team enforcement
-  useOverlayKeybinds({
-    appState,
-    hasItem,
-    isPolice,
-    nearbyInteractive,
-    setAtmOpen,
-    setPhoneOpen,
-    setInventoryOpen,
-    setRadioOpen,
-    setPoliceHubOpen,
-    setMdtOpen,
-    setBadgeOpen,
-    setVehicleShopOpen,
-    setMapOpen,
-    setSettingsOpen,
-    setPauseMenuOpen,
-  });
+  useOverlayKeybinds(overlayHandlers);
 
   const saveBaselineFromGate = async (draft: AvatarDraft): Promise<void> => {
     const robloxId = robloxSession.robloxId;
@@ -694,11 +595,6 @@ export default function App() {
     setBaselineSetupBusy(true);
     setBaselineSetupError(null);
     try {
-      await activateAvatarSession({
-        citizenId,
-        robloxId,
-        robloxUsername: robloxSession.robloxUsername || '',
-      });
       await avatarApi.createBaseline({
         citizenId,
         userId: robloxId,
@@ -714,7 +610,7 @@ export default function App() {
       if (err instanceof AvatarApiError && err.code === 'baseline_exists') {
         // Another window created it first. Re-verify instead of overwriting.
         setBaselineSetupOpen(false);
-        void verifyAvatarGate(citizenId, robloxId);
+        void verifyAvatarGate(citizenId);
         return;
       }
       setBaselineSetupError(avatarErrorMessage(err));
@@ -734,7 +630,7 @@ export default function App() {
   return (
     <div
       className={`w-screen h-screen overflow-hidden text-white font-sans relative ${
-        appState === 'IN_GAME' && !isInteractiveMode
+        !overlayMode.interactive
           ? 'bg-transparent pointer-events-none'
           : (isFullScreenModal ? 'bg-[#05070a] pointer-events-auto' : 'bg-transparent pointer-events-auto')
       }`}
@@ -743,6 +639,16 @@ export default function App() {
       <Toaster position="top-right" richColors theme="dark" closeButton />
       {isFullScreenModal && (
         <div className="fixed inset-0 bg-[#05070a]/90 backdrop-blur-md z-[500]" />
+      )}
+
+      {isPreGame && !showPreGame && (
+        <OverlayHint text={t('overlay.open_hint', { key: interactKey })} />
+      )}
+
+      {appState === 'IN_GAME' && overlayMode.requested && !isMenuOpen && (
+        <div className="fixed inset-0 z-[400] bg-black/30">
+          <OverlayHint text={t('overlay.return_hint', { key: interactKey })} />
+        </div>
       )}
 
       {/* rw_zones Real-time Overlay (Safe Area & Danger Area) */}
@@ -864,19 +770,19 @@ export default function App() {
           character={character}
           onStartCall={voice.startPhoneCall}
           onEndCall={voice.endPhoneCall}
-          onValetRequest={(plate) => {
-            const res = withdrawMoney(250);
+          onValetRequest={async (plate) => {
+            const res = await payValetFee();
             if (!res.success) {
-              notify({ title: 'Valet Service', description: 'Insufficient funds for $250 valet fee', type: 'error' });
-              return { success: false, error: 'insufficient_funds' };
+              notify({ title: 'Valet Service', description: res.error || 'Could not pay the $250 valet fee', type: 'error' });
+              return { success: false, error: res.error };
             }
             setVehicleState(plate, 'out');
             notify({ title: 'Valet Service', description: `Vehicle [${plate}] dispatched to your location ($250 fee paid).`, type: 'success' });
             return { success: true };
           }}
-          onTransaction={(type, amount, target) => {
+          onTransaction={async (type, amount, target) => {
             if (type === 'withdraw') {
-              const res = withdrawMoney(amount);
+              const res = await withdrawMoney(amount);
               if (res.success) {
                 notify({
                   title: 'Night Phone Pay',
@@ -898,7 +804,7 @@ export default function App() {
                 return { success: false, error: res.error };
               }
             } else if (type === 'deposit') {
-              const res = depositMoney(amount);
+              const res = await depositMoney(amount);
               if (res.success) {
                 notify({
                   title: 'Night Phone Pay',
@@ -920,7 +826,7 @@ export default function App() {
                 return { success: false, error: res.error };
               }
             } else if (type === 'transfer' && target) {
-              const res = transferMoney(amount, target);
+              const res = await transferMoney(amount, target);
               if (res.success) {
                 notify({
                   title: 'Night Phone Pay',
@@ -944,8 +850,8 @@ export default function App() {
             }
             return { success: false, error: 'unknown_type' };
           }}
-          onPayFine={(fineId) => {
-            const res = payFine(fineId);
+          onPayFine={async (fineId) => {
+            const res = await payFine(fineId);
             if (res.success && res.fine) {
               soundManager.cash();
               notify({
@@ -975,7 +881,7 @@ export default function App() {
         />
       )}
 
-      {/* Tactical LiveKit Radio (F9) */}
+      {/* Tactical LiveKit Radio */}
       {appState === 'IN_GAME' && (
         <NightRadio
           isOpen={radioOpen}
@@ -984,7 +890,7 @@ export default function App() {
         />
       )}
 
-      {/* Police Department Hub & Roster (F10) */}
+      {/* Police Department Hub & Roster */}
       {appState === 'IN_GAME' && (
         <NightPoliceHub
           isOpen={policeHubOpen}
@@ -992,25 +898,27 @@ export default function App() {
         />
       )}
 
-      {/* Mobile Data Terminal (F11) */}
+      {/* Mobile Data Terminal */}
       {appState === 'IN_GAME' && (
         <NightMDT
           isOpen={mdtOpen}
           onClose={() => setMdtOpen(false)}
-          onIssueFine={(data) => {
-            const res = issueFine(data);
-            if (res.success && res.fine) {
-              soundManager.dispatchChime();
-              notify({
-                title: 'MDT • Citation Issued',
-                description: `Citation #${res.fine.id.slice(-4)} issued to Citizen #${data.citizenId} for $${data.amount.toLocaleString()}`,
-                type: 'success',
-              });
-              if (character.citizenId === data.citizenId) {
+          onFineIssued={(fine) => {
+            // The server already saved the fine; tell the officer, and refresh
+            // the list when the fined citizen is one of this account's characters.
+            soundManager.dispatchChime();
+            notify({
+              title: 'MDT • Citation Issued',
+              description: `Citation #${fine.id.slice(-4)} issued${fine.citizenId ? ` to Citizen #${fine.citizenId}` : ''} for $${fine.amount.toLocaleString()}`,
+              type: 'success',
+            });
+            if (fine.citizenId) {
+              void refreshFines(fine.citizenId);
+              if (character.citizenId === fine.citizenId) {
                 dispatchPhoneNotification({
                   app: 'banking',
                   title: language === 'ar' ? 'مخالفة مرورية جديدة' : 'New Citation Issued',
-                  subtitle: `${data.reason} - $${data.amount.toLocaleString()}`,
+                  subtitle: `${fine.reason} - $${fine.amount.toLocaleString()}`,
                 });
               }
             }
@@ -1073,9 +981,9 @@ export default function App() {
                 type: 'success',
               });
             }}
-            onTransaction={(type, amount, targetId) => {
+            onTransaction={async (type, amount, targetId) => {
               if (type === 'withdraw') {
-                const res = withdrawMoney(amount);
+                const res = await withdrawMoney(amount);
                 if (res.success) {
                   notify({
                     title: 'NightATM',
@@ -1095,7 +1003,7 @@ export default function App() {
                   });
                 }
               } else if (type === 'deposit') {
-                const res = depositMoney(amount);
+                const res = await depositMoney(amount);
                 if (res.success) {
                   notify({
                     title: 'NightATM',
@@ -1123,7 +1031,7 @@ export default function App() {
                   });
                   return;
                 }
-                const res = transferMoney(amount, targetId);
+                const res = await transferMoney(amount, targetId);
                 if (res.success) {
                   notify({
                     title: 'NightATM',
@@ -1152,15 +1060,11 @@ export default function App() {
       <NightDealership
         isOpen={vehicleShopOpen}
         onClose={() => setVehicleShopOpen(false)}
-        onBuy={(data) => {
-          const res = purchaseVehicle({
-            model: data.vehicle,
-            label: data.vehicle.toUpperCase(),
-            price: Number(data.price) || 0,
-            paymentType: data.type === 'cash' ? 'cash' : 'bank',
-          });
+        onBuy={async (data) => {
+          const res = await purchaseVehicle({ model: data.vehicle, paymentType: data.type });
 
           if (res.success && res.vehicle) {
+            soundManager.cash();
             notify({
               title: 'NightDealership',
               description: language === 'ar'
@@ -1214,51 +1118,34 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         robloxSession={robloxSession}
         character={character}
+        account={account}
+        onLogout={() => {
+          void handleLogout();
+        }}
+        onLogoutEverywhere={() => {
+          void handleLogoutEverywhere();
+        }}
       />
 
-      {/* Pre-game settings: identity, keybinds and voice must be reachable
-          before spawning so the player can fix a missing Roblox identity. */}
-      {(appState === 'SELECT_CHARACTER' || appState === 'CREATE_CHARACTER') && (
-        <button
-          type="button"
-          onClick={() => setSettingsOpen(true)}
-          className="fixed top-4 right-4 z-[9995] pointer-events-auto flex items-center gap-2 rounded-lg border border-white/10 bg-[#0b0e14]/90 px-3 py-2 text-xs font-medium text-zinc-300 transition-colors hover:border-white/25 hover:text-white"
-          title="Settings (Escape)"
-        >
-          <Settings className="size-4" />
-          <span>Settings</span>
-        </button>
-      )}
+      {updateRequired && <NightUpdateRequired />}
 
-      {/* Primary State Router: Fullscreen Sequence (Loading -> Sign-In -> 2-Persona Screen -> Enter City) */}
+      <PreGameRouter
+        appState={appState}
+        visible={showPreGame}
+        onLoadingReady={handleLoadingReady}
+        authReason={authReason}
+        onAuthenticated={applyAccount}
+        characters={characters}
+        selectedCharIndex={selectedCharIndex}
+        robloxSession={robloxSession}
+        onSelectCharacter={selectCharacter}
+        onDeleteCharacter={deleteCharacter}
+        onFinish={handleFinishCharacter}
+        onEnterTown={handleEnterTown}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
+
       <AnimatePresence mode="sync">
-        {appState === 'LOADING' && (
-          <NightLoadingScreen
-            key="loading"
-            onReady={handleLoadingReady}
-          />
-        )}
-
-        {appState === 'SIGN_IN' && (
-          <NightAuth
-            key="auth"
-            onAuthenticated={handleAuthSuccess}
-          />
-        )}
-
-        {(appState === 'SELECT_CHARACTER' || appState === 'CREATE_CHARACTER') && (
-          <NightCharacters
-            key="charcreator"
-            characters={characters}
-            selectedCharIndex={selectedCharIndex}
-            robloxSession={robloxSession}
-            onSelectCharacter={selectCharacter}
-            onDeleteCharacter={deleteCharacter}
-            onFinish={handleFinishCharacter}
-            onPlay={handleEnterTown}
-          />
-        )}
-
         {appState === 'IN_GAME' && (
           <InGameScreen
             key="ingame"
@@ -1312,98 +1199,101 @@ export default function App() {
 
       {/* Dev & Quick Action Bar (GPS Teleporter, Team Switcher & Bag Sandbox) - Gated by secret key Ctrl+Shift+D */}
       {appState === 'IN_GAME' && devMenuOpen && (
-        <DevMenuBar
-          onClose={() => setDevMenuOpen(false)}
-          onToggleATM={() => {
-            setAtmOpen((prev) => !prev);
-          }}
-          onToggleDealership={() => {
-            setVehicleShopOpen((prev) => !prev);
-          }}
-          onTogglePhone={() => {
-            if (!hasItem('phone')) {
-              notify({
-                title: 'NightInventory',
-                description: language === 'ar' ? 'لا تمتلك هاتف NightPhone في حقيبتك!' : 'You do not have a NightPhone in your inventory!',
-                type: 'error',
-              });
-              return;
-            }
-            setPhoneOpen((prev) => !prev);
-          }}
-          onToggleInventory={() => setInventoryOpen((prev) => !prev)}
-          onToggleBadge={() => {
-            if (!isPolice()) {
-              notify({
-                title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
-                description: language === 'ar' ? 'شارة NightBadge مخصصة لقوات الشرطة فقط!' : 'NightBadge is restricted to police officers only!',
-                type: 'error',
-              });
-              return;
-            }
-            if (!hasItem('police_badge') && !hasItem('id_card')) {
-              notify({
-                title: 'NightInventory',
-                description: language === 'ar' ? 'لا تمتلك شارة NightBadge في حقيبتك!' : 'You do not have a NightBadge in your inventory!',
-                type: 'error',
-              });
-              return;
-            }
-            setBadgeOpen((prev) => !prev);
-          }}
-          onToggleRadio={() => {
-            if (!hasItem('radio')) {
-              notify({
-                title: 'NightInventory',
-                description: language === 'ar' ? 'لا تمتلك جهاز NightRadio في حقيبتك!' : 'You do not have a NightRadio in your inventory!',
-                type: 'error',
-              });
-              return;
-            }
-            setRadioOpen((prev) => !prev);
-          }}
-          onTogglePoliceHub={() => {
-            if (!isPolice()) {
-              notify({
-                title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
-                description: language === 'ar' ? 'نظام NightPoliceHub مصرح لقوات الشرطة فقط!' : 'NightPoliceHub is restricted to police officers only!',
-                type: 'error',
-              });
-              return;
-            }
-            setPoliceHubOpen((prev) => !prev);
-          }}
-          onToggleMDT={() => {
-            if (!isPolice()) {
-              notify({
-                title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
-                description: language === 'ar' ? 'حاسوب العمليات (NightMDT) مصرح لقوات الشرطة فقط!' : 'NightMDT Terminal is restricted to police officers only!',
-                type: 'error',
-              });
-              return;
-            }
-            setMdtOpen((prev) => !prev);
-          }}
-          onToggleDeath={() => {
-            if (isDead) {
-              coordinateEngine.resetKillWatermark();
-              setIsDead(false);
-            } else {
-              coordinateEngine.simulateKill('Suspect_99:77102');
-            }
-          }}
-          onToggleMap={() => setMapOpen((prev) => !prev)}
-          onToggleSettings={() => setSettingsOpen((prev) => !prev)}
-          onTogglePauseMenu={() => setPauseMenuOpen((prev) => !prev)}
-          onToggleMapEditor={() => setMapEditorOpen((prev) => !prev)}
-        />
+        <Suspense fallback={null}>
+          <DevMenuBar
+            onClose={() => setDevMenuOpen(false)}
+            onToggleATM={() => {
+              setAtmOpen((prev) => !prev);
+            }}
+            onToggleDealership={() => {
+              setVehicleShopOpen((prev) => !prev);
+            }}
+            onTogglePhone={() => {
+              if (!hasItem('phone')) {
+                notify({
+                  title: 'NightInventory',
+                  description: language === 'ar' ? 'لا تمتلك هاتف NightPhone في حقيبتك!' : 'You do not have a NightPhone in your inventory!',
+                  type: 'error',
+                });
+                return;
+              }
+              setPhoneOpen((prev) => !prev);
+            }}
+            onToggleInventory={() => setInventoryOpen((prev) => !prev)}
+            onToggleBadge={() => {
+              if (!isPolice()) {
+                notify({
+                  title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
+                  description: language === 'ar' ? 'شارة NightBadge مخصصة لقوات الشرطة فقط!' : 'NightBadge is restricted to police officers only!',
+                  type: 'error',
+                });
+                return;
+              }
+              if (!hasItem('police_badge') && !hasItem('id_card')) {
+                notify({
+                  title: 'NightInventory',
+                  description: language === 'ar' ? 'لا تمتلك شارة NightBadge في حقيبتك!' : 'You do not have a NightBadge in your inventory!',
+                  type: 'error',
+                });
+                return;
+              }
+              setBadgeOpen((prev) => !prev);
+            }}
+            onToggleRadio={() => {
+              if (!hasItem('radio')) {
+                notify({
+                  title: 'NightInventory',
+                  description: language === 'ar' ? 'لا تمتلك جهاز NightRadio في حقيبتك!' : 'You do not have a NightRadio in your inventory!',
+                  type: 'error',
+                });
+                return;
+              }
+              setRadioOpen((prev) => !prev);
+            }}
+            onTogglePoliceHub={() => {
+              if (!isPolice()) {
+                notify({
+                  title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
+                  description: language === 'ar' ? 'نظام NightPoliceHub مصرح لقوات الشرطة فقط!' : 'NightPoliceHub is restricted to police officers only!',
+                  type: 'error',
+                });
+                return;
+              }
+              setPoliceHubOpen((prev) => !prev);
+            }}
+            onToggleMDT={() => {
+              if (!isPolice()) {
+                notify({
+                  title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
+                  description: language === 'ar' ? 'حاسوب العمليات (NightMDT) مصرح لقوات الشرطة فقط!' : 'NightMDT Terminal is restricted to police officers only!',
+                  type: 'error',
+                });
+                return;
+              }
+              setMdtOpen((prev) => !prev);
+            }}
+            onToggleDeath={() => {
+              if (isDead) {
+                coordinateEngine.resetKillWatermark();
+                setIsDead(false);
+              } else {
+                coordinateEngine.simulateKill('Suspect_99:77102');
+              }
+            }}
+            onToggleMap={() => setMapOpen((prev) => !prev)}
+            onToggleSettings={() => setSettingsOpen((prev) => !prev)}
+            onTogglePauseMenu={() => setPauseMenuOpen((prev) => !prev)}
+            onToggleMapEditor={() => setMapEditorOpen((prev) => !prev)}
+          />
+        </Suspense>
       )}
 
       {/* Admin / Dev Map & Region Editor (draw polygons, safe/red zones, ATMs, Dealerships) */}
-      <NightMapEditor
-        isOpen={mapEditorOpen}
-        onClose={() => setMapEditorOpen(false)}
-      />
+      {mapEditorLoaded && (
+        <Suspense fallback={null}>
+          <NightMapEditor isOpen={mapEditorOpen} onClose={() => setMapEditorOpen(false)} />
+        </Suspense>
+      )}
 
       {/* Avatar entry gate: verifying overlay */}
       {avatarGateBusy && (
@@ -1550,8 +1440,8 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setAvatarGateError(null);
-                  if (character?.citizenId && robloxSession.robloxId) {
-                    void verifyAvatarGate(character.citizenId, robloxSession.robloxId);
+                  if (character?.citizenId) {
+                    void verifyAvatarGate(character.citizenId);
                   }
                 }}
                 className="rounded-md bg-primary px-2.5 py-1.5 text-[10px] font-bold text-black hover:bg-primary/90"
@@ -1562,14 +1452,15 @@ export default function App() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
 
-      {/* Boot Loading Screen */}
-      {appState === 'LOADING' && (
-        <NightLoadingScreen
-          active={isOverlayActive}
-          onReady={() => setAppState('SELECT_CHARACTER')}
-        />
-      )}
+/** Display-only pill at the top centre; the window may be passive under it. */
+function OverlayHint({ text }: { text: string }) {
+  return (
+    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[401] pointer-events-none select-none rounded-full border border-white/10 bg-[#0b0e14]/85 px-4 py-1.5 text-xs font-medium text-zinc-200 shadow-lg backdrop-blur">
+      {text}
     </div>
   );
 }

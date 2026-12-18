@@ -65,17 +65,21 @@ export function DevMenuBar({
   const [isExpanded, setIsExpanded] = useState(false);
   const { language } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
-  const { depositMoney, activeCharacter, isPolice, setJob, toggleInventoryItem, hasItem } =
+  const { grantDevCash, activeCharacter, isPolice, setJob, toggleInventoryItem, hasItem } =
     useGameStore();
   const { x, z, activeZoneDetails } = useCoordinates();
 
   useRegisterWidgetRect('devMenuBar', true, containerRef, String(isExpanded));
 
-  const handleQuickCash = (amt: number) => {
+  const handleQuickCash = async (amt: number) => {
+    const res = await grantDevCash(amt);
+    if (!res.success) {
+      toast.error('Dev Sandbox', { description: res.error || 'The server refused the grant.' });
+      return;
+    }
     sound.cash();
-    depositMoney(amt);
     toast.success('Dev Sandbox', {
-      description: `Added $${amt.toLocaleString()} to funds!`,
+      description: `Added $${amt.toLocaleString()} cash!`,
     });
   };
 
@@ -122,8 +126,8 @@ export function DevMenuBar({
                   )}
                   <button
                     onClick={() => {
-                      if (window.electronAPI?.quit) {
-                        window.electronAPI.quit();
+                      if (window.nightosAPI?.quit) {
+                        window.nightosAPI.quit();
                       } else {
                         window.close();
                       }
@@ -138,13 +142,13 @@ export function DevMenuBar({
               <div className="grid grid-cols-4 sm:grid-cols-12 gap-1.5">
                 {[
                   { label: 'MapEditor', key: 'Admin', icon: <PenTool size={13} />, action: onToggleMapEditor || (() => {}), color: 'text-emerald-400' },
-                  { label: 'NightMap', key: 'M', icon: <Map size={13} />, action: onToggleMap, color: 'text-violet-400' },
-                  { label: 'NightInventory', key: 'Tab', icon: <Package size={13} />, action: onToggleInventory, color: 'text-teal-400' },
-                  { label: 'NightPhone', key: 'P', icon: <Smartphone size={13} />, action: onTogglePhone, color: 'text-indigo-400' },
-                  { label: 'NightRadio', key: 'F9', icon: <Radio size={13} />, action: onToggleRadio, color: 'text-orange-400' },
+                  { label: 'NightMap', key: 'F3', icon: <Map size={13} />, action: onToggleMap, color: 'text-violet-400' },
+                  { label: 'NightInventory', key: 'F2', icon: <Package size={13} />, action: onToggleInventory, color: 'text-teal-400' },
+                  { label: 'NightPhone', key: 'F1', icon: <Smartphone size={13} />, action: onTogglePhone, color: 'text-indigo-400' },
+                  { label: 'NightRadio', key: 'F5', icon: <Radio size={13} />, action: onToggleRadio, color: 'text-orange-400' },
                   { label: 'NightBadge', key: 'Use Item', icon: <Shield size={13} />, action: onToggleBadge, color: 'text-amber-400' },
                   { label: 'NightPoliceHub', key: 'F10', icon: <Building2 size={13} />, action: onTogglePoliceHub, color: 'text-blue-500' },
-                  { label: 'NightMDT', key: 'F11', icon: <Laptop size={13} />, action: onToggleMDT, color: 'text-cyan-400' },
+                  { label: 'NightMDT', key: 'F6', icon: <Laptop size={13} />, action: onToggleMDT, color: 'text-cyan-400' },
                   { label: 'NightATM', key: '[E]', icon: <CreditCard size={13} />, action: onToggleATM, color: 'text-blue-400' },
                   { label: 'NightDealership', key: '[E]', icon: <Car size={13} />, action: onToggleDealership, color: 'text-emerald-400' },
                   { label: 'NightPauseMenu', key: 'ESC', icon: <Sliders size={13} />, action: onTogglePauseMenu || (() => {}), color: 'text-amber-400' },
@@ -312,7 +316,7 @@ export function DevMenuBar({
                 <button
                   onClick={async () => {
                     if (!window.confirm('🗑️ Reset ALL MongoDB data? This is irreversible!')) return;
-                    const api = window.electronAPI;
+                    const api = window.nightosAPI;
                     if (!api?.db?.resetDatabase) {
                       toast.error('NightDB', { description: 'Reset function not available' });
                       return;

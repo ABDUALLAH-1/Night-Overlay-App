@@ -6,9 +6,10 @@
 require('dotenv').config();
 
 const express = require('express');
-const { config, getSanitizedConfig } = require('./src/config');
+const { config, getSanitizedConfig, getAuthConfig } = require('./src/config');
 const logger = require('./src/logger');
-const { connectDb, closeDb } = require('./src/db');
+const { connectDb, closeDb, getNightbotDb } = require('./src/db');
+const { getGate } = require('./src/services/discordGate');
 
 // Background Workers & Engines
 const { erlcEventWorker } = require('./src/services/erlcEventWorker');
@@ -30,6 +31,8 @@ const mdtRoutes = require('./src/routes/mdt');
 const authRoutes = require('./src/routes/auth');
 const policeRoutes = require('./src/routes/police');
 const avatarRoutes = require('./src/routes/avatar');
+const mapRoutes = require('./src/routes/map');
+const phoneRoutes = require('./src/routes/phone');
 
 const app = express();
 
@@ -61,6 +64,8 @@ app.use(mdtRoutes);
 app.use(authRoutes);
 app.use(policeRoutes);
 app.use(avatarRoutes);
+app.use(mapRoutes);
+app.use(phoneRoutes);
 
 // Catch-all 404 for undefined endpoints
 app.use((req, res) => {
@@ -92,6 +97,12 @@ async function start() {
   // Initiate MongoDB connection in background (non-blocking server boot)
   connectDb()
     .then(() => {
+      // Resolve the Discord server gate now so a bad role name shows in the
+      // startup log, not at the first sign-in. getGate logs the outcome.
+      getGate(getAuthConfig(), getNightbotDb()).catch((err) => {
+        logger.error('[App] Discord gate check failed:', { error: err.message });
+      });
+
       logger.info('[App] Starting autonomous background workers...');
 
       // Connect State Diffing ticks to the Shift & Playtime Engine

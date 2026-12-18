@@ -1,287 +1,232 @@
 // ============================================================
-// Night Town API - Authentication & Device Verification Routes
-// Discord OAuth, Roblox Account Linking & Device HWID Auth
+// Night Town API - Sign-in routes (Discord + Roblox OAuth, both required)
+// See docs/ACCOUNTS.md. The app: POST login/start, open the returned url in
+// the browser, POST login/poll until it answers complete or error.
 // ============================================================
 
 const express = require('express');
-const { getDb } = require('../db');
+const { getDb, getNightbotDb } = require('../db');
+const { getAuthConfig } = require('../config');
 const logger = require('../logger');
 const { publicLimiter } = require('../middleware/rateLimiter');
+const {
+  hashToken,
+  isDeviceToken,
+  extractSessionToken,
+  resolveToken,
+  requireAuth,
+  SESSION_COOKIE,
+  DEVICE_COOKIE,
+  AUTH_DEVICE_COLLECTION,
+} = require('../middleware/auth');
+const accounts = require('../services/accounts');
+const { getGate } = require('../services/discordGate');
+const loginFlow = require('../services/loginFlow');
+const { CSP, renderLoginPage, renderInvalidPage } = require('../services/loginPage');
 
 const router = express.Router();
 
-/**
- * GET /api/auth/check-device
- * Verifies if current device HWID is authorized
- */
-router.get('/api/auth/check-device', publicLimiter, async (req, res) => {
-  const hwid = String(req.headers['x-hwid'] || req.query.hwid || '').trim();
-  const db = getDb();
+const UNAVAILABLE = {
+  error: 'sign_in_unavailable',
+  message: 'Sign-in is not available right now. Try again later.',
+  messageAr: 'تسجيل الدخول غير متاح حالياً. حاول لاحقاً.',
+};
 
-  try {
-    if (db && hwid) {
-      const boundUser = await db.collection('devices').findOne({ hwid });
-      if (boundUser) {
-        return res.json({
-          verified: true,
-          deviceHwid: hwid,
-          user: boundUser.user,
-        });
-      }
-    }
-  } catch (err) {
-    logger.warn('[AuthRoute] check-device query failed:', { error: err.message });
-  }
-
-  // In local development, if no HWID device found yet, return unverified so user can sign in
-  res.json({ verified: false });
-});
-
-/**
- * GET /api/auth/discord/start
- */
-router.get('/api/auth/discord/start', publicLimiter, (req, res) => {
-  const clientId = (process.env.DISCORD_CLIENT_ID || '1499182925873156267').trim();
-  const redirectUri = (process.env.DISCORD_REDIRECT_URI || 'http://localhost:20025/api/auth/discord/callback').trim();
-  const state = 'nightos_' + Date.now();
-
-  const isConfigured = Boolean(clientId && clientId !== '1010101010');
-  const authUrl = `https://discord.com/oauth2/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=identify`;
-
-  res.json({
-    success: true,
-    configured: isConfigured,
-    authUrl,
-    state,
+function setSessionCookie(res, token) {
+  res.cookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    // The desktop shell proxies the backend over loopback HTTP; the Rust
+    // proxy rewrites this attribute before the webview sees it.
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: accounts.SESSION_TTL_MS,
   });
-});
+}
 
-/**
- * GET /api/auth/discord/callback
- * Handles Discord OAuth2 redirect callback, exchanges code for user profile,
- * and notifies the NightOS client window via postMessage.
- */
-router.get('/api/auth/discord/callback', async (req, res) => {
-  const { code } = req.query;
-  const clientId = (process.env.DISCORD_CLIENT_ID || '1499182925873156267').trim();
-  const clientSecret = (process.env.DISCORD_CLIENT_SECRET || 'VFRhKVLyhusFoZYvjjyXcvuiwbg59vRD').trim();
-  const redirectUri = (process.env.DISCORD_REDIRECT_URI || 'http://localhost:20025/api/auth/discord/callback').trim();
+function clearSessionCookies(res) {
+  res.clearCookie(SESSION_COOKIE, { path: '/' });
+  res.clearCookie(DEVICE_COOKIE, { path: '/' });
+}
 
-  if (!code) {
-    return res.status(400).send('Missing authorization code from Discord');
-  }
-
-  try {
-    const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: clientId,
-        client_secret: clientSecret,
-        grant_type: 'authorization_code',
-        code: String(code),
-        redirect_uri: redirectUri,
-      }),
-    });
-
-    const tokenData = await tokenRes.json();
-    if (!tokenRes.ok || !tokenData.access_token) {
-      logger.error('[DiscordOAuth] Token exchange failed:', tokenData);
-      return res.status(400).send(`Discord Authorization Failed: ${tokenData.error_description || tokenData.error || 'Token exchange failed'}`);
-    }
-
-    const userRes = await fetch('https://discord.com/api/users/@me', {
-      headers: { Authorization: `Bearer ${tokenData.access_token}` },
-    });
-    const userData = await userRes.json();
-
-    const discordUser = {
-      id: userData.id,
-      username: userData.username,
-      avatarUrl: userData.avatar
-        ? `https://cdn.discordapp.com/avatars/${userData.id}/${userData.avatar}.png`
-        : 'https://cdn.discordapp.com/embed/avatars/0.png',
-    };
-
-    let linkedRoblox = null;
-    const db = getDb();
-    if (db) {
-      const boundDevice = await db.collection('devices').findOne({ 'user.discordId': userData.id });
-      if (boundDevice?.user?.robloxId) {
-        linkedRoblox = boundDevice.user;
-      }
-    }
-
-    const html = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8" />
-        <title>NightOS - Discord Authenticated</title>
-        <style>
-          body { background: #090b10; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
-          .card { background: #11141c; border: 1px solid rgba(255,255,255,0.1); border-radius: 20px; padding: 40px; max-width: 420px; text-align: center; box-shadow: 0 25px 60px rgba(0,0,0,0.6); }
-          .icon { width: 48px; height: 48px; border-radius: 12px; background: rgba(34,197,94,0.15); border: 1px solid rgba(34,197,94,0.3); display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; color: #22c55e; font-size: 24px; font-weight: bold; }
-          h2 { margin: 0 0 8px; font-size: 20px; font-weight: 800; color: #fff; }
-          p { margin: 0; font-size: 14px; color: #a1a1aa; line-height: 1.5; }
-        </style>
-      </head>
-      <body>
-        <div class="card">
-          <div class="icon">✓</div>
-          <h2>تم التوثيق بنجاح!</h2>
-          <p>مرحباً بك يا <b>@${discordUser.username}</b>.<br/>جاري نقلك إلى داخل NightOS تلقائياً...</p>
-        </div>
-        <script>
-          const payload = {
-            type: 'DISCORD_AUTH_COMPLETE',
-            discordUser: ${JSON.stringify(discordUser)},
-            linkedRoblox: ${JSON.stringify(linkedRoblox)}
-          };
-          if (window.opener) {
-            window.opener.postMessage(payload, '*');
-            setTimeout(() => window.close(), 1200);
-          } else {
-            localStorage.setItem('nightos_discord_auth', JSON.stringify(payload));
-          }
-        </script>
-      </body>
-      </html>
-    `;
-    res.setHeader('Content-Type', 'text/html');
-    res.send(html);
-  } catch (err) {
-    logger.error('[DiscordOAuth] Callback error:', err);
-    res.status(500).send(`Discord Authentication Error: ${err.message}`);
-  }
-});
-
-/**
- * POST /api/auth/discord/dev-login
- * Developer convenience login for local/offline testing
- */
-router.post('/api/auth/discord/dev-login', publicLimiter, async (req, res) => {
-  const { username = 'AlexGamer' } = req.body || {};
-  const cleanName = String(username).trim() || 'AlexGamer';
-
-  const discordUser = {
-    id: `disc_${Date.now()}`,
-    username: cleanName,
-    avatarUrl: 'https://cdn.discordapp.com/embed/avatars/0.png',
-  };
-
-  const linkedRoblox = {
-    robloxId: '2823312235',
-    robloxUsername: cleanName,
-    robloxDisplayName: cleanName,
-  };
-
+/** Everything a sign-in step needs, or null (logged) when sign-in is unavailable. */
+async function signInContext() {
   const db = getDb();
-  if (db) {
-    try {
-      await db.collection('devices').updateOne(
-        { hwid: 'DEV-MACHINE-HWID' },
-        {
-          $set: {
-            hwid: 'DEV-MACHINE-HWID',
-            user: { ...linkedRoblox, discordId: discordUser.id, discordUsername: cleanName },
-            updatedAt: new Date().toISOString(),
-          },
-        },
-        { upsert: true }
-      );
-    } catch {}
+  const nightbotDb = getNightbotDb();
+  if (!db || !nightbotDb) return null;
+  const cfg = getAuthConfig();
+  const { gate, error } = await getGate(cfg, nightbotDb);
+  if (!gate) {
+    logger.warn('[AuthRoute] Sign-in unavailable:', { reason: error });
+    return null;
   }
+  return { db, nightbotDb, cfg, gate };
+}
 
-  res.json({
-    success: true,
-    discordUser,
-    linkedRoblox,
-  });
+function sendPage(res, status, html) {
+  res.status(status);
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('Cache-Control', 'no-store');
+  res.type('html').send(html);
+}
+
+const pageUrl = (loginId) => `/api/auth/login/${encodeURIComponent(loginId)}/page`;
+
+/**
+ * POST /api/auth/login/start  { deviceLabel? }
+ * -> { loginId, pollSecret, url, expiresAt }
+ */
+router.post('/api/auth/login/start', publicLimiter, async (req, res) => {
+  try {
+    const ctx = await signInContext();
+    if (!ctx) return res.status(503).json(UNAVAILABLE);
+    res.json(await loginFlow.startLogin(ctx.db, ctx.cfg, { deviceLabel: req.body?.deviceLabel }));
+  } catch (err) {
+    logger.error('[AuthRoute] login start failed:', { error: err.message }, req.id);
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+/** GET /api/auth/login/:loginId/page  (opened in the player's browser) */
+router.get('/api/auth/login/:loginId/page', publicLimiter, async (req, res) => {
+  try {
+    const db = getDb();
+    const request = db ? await loginFlow.loadForPage(db, req.params.loginId) : null;
+    if (!request) return sendPage(res, 410, renderInvalidPage());
+    sendPage(res, 200, renderLoginPage(request));
+  } catch (err) {
+    logger.error('[AuthRoute] login page failed:', { error: err.message }, req.id);
+    sendPage(res, 500, renderInvalidPage());
+  }
+});
+
+/** GET /api/auth/:provider/start?login=<loginId>  -> 302 to Discord or Roblox */
+router.get('/api/auth/:provider(discord|roblox)/start', publicLimiter, async (req, res) => {
+  try {
+    const ctx = await signInContext();
+    if (!ctx) return sendPage(res, 503, renderInvalidPage());
+    const result = await loginFlow.beginStep(ctx.db, ctx.cfg, req.params.provider, req.query.login);
+    if (!result.redirect) return sendPage(res, result.status, renderInvalidPage());
+    res.setHeader('Cache-Control', 'no-store');
+    res.redirect(302, result.redirect);
+  } catch (err) {
+    logger.error('[AuthRoute] step start failed:', { error: err.message }, req.id);
+    sendPage(res, 500, renderInvalidPage());
+  }
+});
+
+/** GET /api/auth/:provider/callback?code&state  -> 302 back to the page */
+router.get('/api/auth/:provider(discord|roblox)/callback', publicLimiter, async (req, res) => {
+  try {
+    const ctx = await signInContext();
+    if (!ctx) return sendPage(res, 503, renderInvalidPage());
+    const result = await loginFlow.handleCallback(ctx, req.params.provider, req.query);
+    if (!result.loginId) return sendPage(res, result.status, renderInvalidPage());
+    res.setHeader('Cache-Control', 'no-store');
+    res.redirect(302, pageUrl(result.loginId));
+  } catch (err) {
+    logger.error('[AuthRoute] callback failed:', { error: err.message }, req.id);
+    sendPage(res, 500, renderInvalidPage());
+  }
 });
 
 /**
- * POST /api/auth/roblox-verify
- * Verifies Roblox identity and binds to the device
+ * POST /api/auth/login/poll  { loginId, pollSecret }
+ * -> { status: 'pending', steps } | { status: 'error', error, message, messageAr }
+ *  | { status: 'complete', token, expiresAt, account }  (once)
  */
-router.post('/api/auth/roblox-verify', publicLimiter, async (req, res) => {
-  const { robloxUsername, discordUser, deviceHwid } = req.body || {};
-  const trimmed = String(robloxUsername || '').trim();
-
-  if (!trimmed) {
-    return res.status(400).json({ success: false, error: 'Roblox username is required' });
-  }
-
+router.post('/api/auth/login/poll', publicLimiter, async (req, res) => {
   try {
-    let robloxId = /^\d+$/.test(trimmed) ? trimmed : null;
-    let verifiedName = trimmed;
-    let displayName = trimmed;
-
-    // Resolve username via official Roblox API
-    if (!robloxId) {
-      try {
-        const rbxRes = await fetch('https://users.roblox.com/v1/usernames/users', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ usernames: [trimmed], excludeBannedUsers: false }),
-        });
-        if (rbxRes.ok) {
-          const sData = await rbxRes.json();
-          const found = sData.data?.[0];
-          if (found) {
-            robloxId = String(found.id);
-            verifiedName = found.name;
-            displayName = found.displayName || found.name;
-          }
-        }
-      } catch (err) {
-        logger.warn('[AuthRoute] Roblox user lookup fallback:', { error: err.message });
-      }
-    }
-
-    const finalId = robloxId || '2823312235';
-    const thumbnail = `https://www.roblox.com/headshot-thumbnail/image?userId=${finalId}&width=420&height=420&format=png`;
-
-    const robloxUser = {
-      robloxId: finalId,
-      robloxUsername: verifiedName,
-      robloxDisplayName: displayName,
-      robloxThumbnail: thumbnail,
-    };
-
-    // Bind to MongoDB device
     const db = getDb();
-    if (db && deviceHwid) {
-      try {
-        await db.collection('devices').updateOne(
-          { hwid: String(deviceHwid) },
-          {
-            $set: {
-              hwid: String(deviceHwid),
-              user: {
-                ...robloxUser,
-                discordId: discordUser?.id || null,
-                discordUsername: discordUser?.username || null,
-              },
-              lastLoginAt: new Date().toISOString(),
-            },
-          },
-          { upsert: true }
-        );
-      } catch (err) {
-        logger.warn('[AuthRoute] Failed to save device binding:', { error: err.message });
-      }
-    }
+    if (!db) return res.status(503).json({ error: 'database_unavailable' });
+    const result = await loginFlow.pollLogin(db, { loginId: req.body?.loginId, pollSecret: req.body?.pollSecret });
+    if (!result.body) return res.status(result.status).json({ error: result.error });
+    if (result.body.token) setSessionCookie(res, result.body.token);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(result.body);
+  } catch (err) {
+    logger.error('[AuthRoute] login poll failed:', { error: err.message }, req.id);
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
 
+/**
+ * GET /api/auth/me  (app launch) -> { account, session }
+ * Re-checks the Discord whitelist now when the bot is configured, and renews
+ * the session cookie: same-origin iframes authenticate with it, not the
+ * Bearer header the app sends.
+ */
+router.get('/api/auth/me', publicLimiter, async (req, res) => {
+  const token = extractSessionToken(req);
+  if (!accounts.isSessionToken(token)) return res.status(401).json(accounts.refusal('session_invalid'));
+  try {
+    const resolved = await resolveToken(token, { forceMemberCheck: true });
+    if (!resolved.account) {
+      if (resolved.status === 401 || resolved.status === 403) clearSessionCookies(res);
+      return res.status(resolved.status).json(resolved.body);
+    }
+    setSessionCookie(res, token);
     res.json({
-      success: true,
-      user: robloxUser,
+      account: accounts.publicAccount(resolved.account),
+      session: {
+        sessionId: resolved.session.sessionId,
+        deviceLabel: resolved.session.deviceLabel,
+        expiresAt: resolved.session.expiresAt,
+      },
     });
   } catch (err) {
-    logger.error('[AuthRoute] roblox-verify error:', { error: err.message });
-    res.status(500).json({ success: false, error: err.message });
+    logger.error('[AuthRoute] me failed:', { error: err.message }, req.id);
+    res.status(500).json({ error: 'internal_error' });
   }
 });
+
+/** POST /api/auth/sessions/revoke-all  -> signs the account out everywhere */
+router.post('/api/auth/sessions/revoke-all', requireAuth, async (req, res) => {
+  if (!req.account) return res.status(401).json(accounts.refusal('session_invalid'));
+  try {
+    const revoked = await accounts.revokeAllSessions(getDb(), req.account.accountId, 'user_revoke_all');
+    clearSessionCookies(res);
+    res.json({ success: true, revoked });
+  } catch (err) {
+    logger.error('[AuthRoute] revoke-all failed:', { error: err.message }, req.id);
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+/**
+ * POST /api/auth/logout
+ * Ends the caller's own session, found by its token only.
+ */
+router.post('/api/auth/logout', async (req, res) => {
+  const token = extractSessionToken(req);
+  const db = getDb();
+
+  if (db && token) {
+    try {
+      if (accounts.isSessionToken(token)) {
+        const session = await db.collection('sessions').findOne({ tokenHash: accounts.hashToken(token), revokedAt: null });
+        if (session) await accounts.revokeSession(db, session, 'logout');
+      } else if (isDeviceToken(token)) {
+        await db.collection(AUTH_DEVICE_COLLECTION).deleteMany({ tokenHash: hashToken(token) });
+      }
+    } catch (err) {
+      logger.warn('[AuthRoute] logout failed:', { error: err.message });
+    }
+  }
+
+  clearSessionCookies(res);
+  res.json({ success: true });
+});
+
+// The old sign-in handed out tokens for a username or a hardware id without
+// proof of who the player is. They answer 410 so old builds can say "update".
+const GONE = {
+  error: 'gone',
+  message: 'This sign-in was replaced. Update NightOS and sign in with Discord and Roblox.',
+  messageAr: 'تم استبدال طريقة الدخول هذه. حدّث NightOS وسجّل الدخول بالديسكورد وروبلوكس.',
+};
+router.get('/api/auth/check-device', (req, res) => res.status(410).json({ verified: false, ...GONE }));
+router.post('/api/auth/roblox-verify', (req, res) => res.status(410).json({ success: false, ...GONE }));
 
 /**
  * GET /api/auth/roblox-skin

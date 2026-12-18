@@ -1,6 +1,6 @@
 // ============================================================
 // Night Town API - Characters & Inventory Routes
-// Authenticated character loading & creation matching Electron MongoDB schema
+// Authenticated character loading & creation
 // ============================================================
 
 const express = require('express');
@@ -8,11 +8,31 @@ const { getDb } = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const { protectedLimiter } = require('../middleware/rateLimiter');
 const logger = require('../logger');
+const { config } = require('../config');
+const { purchaseVehicle } = require('../services/vehiclePurchase');
+const { applyMoneyTransaction } = require('../services/moneyTransactions');
+const { listFines } = require('../services/fines');
+const {
+  findInventoryDoc,
+  inventoryRevision,
+  saveInventory,
+  giveItem,
+  updatePin,
+  setVehicleState,
+} = require('../services/characterData');
+
+// The job grants police powers (MDT data, ER:LC server commands), so players
+// cannot set it themselves in production; there it is assigned in the database.
+// Development keeps the dev bar's team switcher working.
+const clientMaySetJob = config.env !== 'production';
+
+// Fields PUT /api/player/character/:citizenId may change.
+const CLIENT_EDITABLE_FIELDS = ['metadata', 'job'];
 
 const router = express.Router();
 
 /**
- * Builds standard starter inventory (24 slots) matching electron/db.ts
+ * Builds the standard starter inventory (24 slots)
  */
 function buildStarterInventory(citizenId, characterName, dateOfBirth, gender, deviceId, imei, phoneNumber, iban, pin, isPolice = false) {
   const items = [
@@ -142,11 +162,10 @@ router.get('/api/player/:robloxId/characters', protectedLimiter, requireAuth, as
     const fullCharacters = await Promise.all(
       chars.map(async (char) => {
         // Query inventory with backwards-compatible fallback (citizenId OR characterCitizenId)
-        const invDoc = await db.collection('inventories').findOne({
-          $or: [{ citizenId: char.citizenId }, { characterCitizenId: char.citizenId }],
-        });
+        const invDoc = await findInventoryDoc(db, char.citizenId);
 
         const vehDocs = await db.collection('vehicles').find({ ownerCitizenId: char.citizenId }).toArray();
+        const fines = await listFines(db, char.citizenId);
 
         return {
           id: char._id ? char._id.toString() : char.id,
@@ -172,7 +191,9 @@ router.get('/api/player/:robloxId/characters', protectedLimiter, requireAuth, as
             isDuty: false,
           },
           inventory: invDoc?.items || invDoc?.slots || [],
+          inventoryRevision: inventoryRevision(invDoc),
           vehicles: vehDocs || [],
+          fines,
           metadata: {
             health: char.health ?? char.metadata?.health ?? 100,
             armor: char.armor ?? char.metadata?.armor ?? 0,
@@ -224,7 +245,7 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
       dateOfBirth = '2000-01-01',
       gender = 'male',
       personaType: requestedPersona,
-      job,
+      job: requestedJob,
       pin: requestedPin,
     } = req.body ?? {};
 
@@ -258,6 +279,7 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
     const imei = `35${Math.floor(1000000000000 + Math.random() * 9000000000000)}`;
     const phoneNumber = `555-0${citizenId}`;
 
+    const job = clientMaySetJob ? requestedJob : undefined;
     const isPolice = Boolean(
       job && (typeof job === 'string' ? job.toLowerCase().includes('police') : job.name?.toLowerCase().includes('police'))
     );
@@ -374,6 +396,16 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
   }
 });
 
+const CITIZEN_NOT_OWNED = {
+  error: 'citizen_not_found',
+  message: 'The requested citizen ID does not belong to this Roblox account.',
+};
+
+// Writes by citizen ID must only reach characters owned by the caller.
+function ownedCitizenFilter(req) {
+  return { citizenId: String(req.params.citizenId).trim(), robloxId: req.robloxUser.id };
+}
+
 /**
  * DELETE /api/player/character/:citizenId
  */
@@ -383,7 +415,8 @@ router.delete('/api/player/character/:citizenId', protectedLimiter, requireAuth,
 
   const citizenId = String(req.params.citizenId).trim();
   try {
-    await db.collection('characters').deleteOne({ citizenId });
+    const removed = await db.collection('characters').deleteOne(ownedCitizenFilter(req));
+    if (removed.deletedCount === 0) return res.status(403).json(CITIZEN_NOT_OWNED);
     await db.collection('inventories').deleteOne({ $or: [{ citizenId }, { characterCitizenId: citizenId }] });
     await db.collection('vehicles').deleteMany({ ownerCitizenId: citizenId });
     await db.collection('avatar_baselines').deleteOne({ citizenId });
@@ -403,17 +436,27 @@ router.put('/api/player/character/:citizenId', protectedLimiter, requireAuth, as
   const db = getDb();
   if (!db) return res.status(503).json({ error: 'database_unavailable' });
 
-  const citizenId = String(req.params.citizenId).trim();
-  const updates = req.body || {};
+  const body = req.body || {};
+  if (!clientMaySetJob && Object.prototype.hasOwnProperty.call(body, 'job')) {
+    return res.status(403).json({ error: 'job_not_editable', message: 'Jobs are assigned by staff.' });
+  }
+
+  // Only fields the client is meant to edit reach $set. Anything else
+  // (balances, IBAN, PIN, identity, dotted paths like "job.name") is ignored.
+  const updates = {};
+  for (const key of CLIENT_EDITABLE_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(body, key)) updates[key] = body[key];
+  }
+  if (Object.keys(updates).length === 0) {
+    return res.status(400).json({ error: 'no_editable_fields' });
+  }
 
   try {
-    delete updates._id;
-    delete updates.citizenId;
-
-    await db.collection('characters').updateOne(
-      { citizenId },
+    const result = await db.collection('characters').updateOne(
+      ownedCitizenFilter(req),
       { $set: { ...updates, updatedAt: new Date() } }
     );
+    if (result.matchedCount === 0) return res.status(403).json(CITIZEN_NOT_OWNED);
 
     res.json({ success: true });
   } catch (err) {
@@ -422,49 +465,159 @@ router.put('/api/player/character/:citizenId', protectedLimiter, requireAuth, as
 });
 
 /**
- * POST /api/player/character/:citizenId/money
+ * POST /api/player/character/:citizenId/money/transaction
+ * Body: { type, amount, target? }. The server checks and moves the money and
+ * answers with the character's balances afterwards.
  */
-router.post('/api/player/character/:citizenId/money', protectedLimiter, requireAuth, async (req, res) => {
+router.post('/api/player/character/:citizenId/money/transaction', protectedLimiter, requireAuth, async (req, res) => {
   const db = getDb();
   if (!db) return res.status(503).json({ error: 'database_unavailable' });
 
   const citizenId = String(req.params.citizenId).trim();
-  const { cash, bank } = req.body || {};
+  const { type, amount, target, fineId } = req.body || {};
 
   try {
-    const setObj = {};
-    if (typeof cash === 'number') setObj.cash = cash;
-    if (typeof bank === 'number') setObj.bank = bank;
-
-    await db.collection('characters').updateOne({ citizenId }, { $set: setObj });
-    res.json({ success: true, cash, bank });
+    const result = await applyMoneyTransaction(db, {
+      citizenId,
+      robloxId: req.robloxUser.id,
+      type,
+      amount,
+      target,
+      fineId,
+      allowDevGrant: config.env !== 'production',
+    });
+    if (result.status === 200) {
+      logger.info(`[Characters] #${citizenId} money ${type}`, { amount, target }, req.id);
+    }
+    res.status(result.status).json(result.body);
   } catch (err) {
+    logger.error('[Characters] Money transaction failed:', { error: err.message }, req.id);
     res.status(500).json({ error: 'internal_error' });
   }
 });
+
+/**
+ * GET /api/player/character/:citizenId/fines
+ * The owner's fines, newest first.
+ */
+router.get('/api/player/character/:citizenId/fines', protectedLimiter, requireAuth, async (req, res) => {
+  const db = getDb();
+  if (!db) return res.status(503).json({ error: 'database_unavailable' });
+
+  try {
+    const owner = await db.collection('characters').findOne(ownedCitizenFilter(req), { projection: { citizenId: 1 } });
+    if (!owner) return res.status(403).json(CITIZEN_NOT_OWNED);
+    res.json({ success: true, fines: await listFines(db, owner.citizenId) });
+  } catch (err) {
+    logger.error('[Characters] Fines query failed:', { error: err.message }, req.id);
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+/**
+ * POST /api/player/character/:citizenId/vehicle/purchase
+ * Protected: price comes from the backend catalogue; funds are checked and
+ * deducted server-side for a character owned by the caller.
+ */
+router.post('/api/player/character/:citizenId/vehicle/purchase', protectedLimiter, requireAuth, async (req, res) => {
+  const db = getDb();
+  if (!db) return res.status(503).json({ error: 'database_unavailable' });
+
+  const citizenId = String(req.params.citizenId).trim();
+  const { model, paymentType } = req.body || {};
+
+  try {
+    const result = await purchaseVehicle(db, { citizenId, robloxId: req.robloxUser.id, model, paymentType });
+    if (result.status === 200) {
+      logger.info(`[Characters] #${citizenId} bought ${model} [${result.body.vehicle.plate}]`, {}, req.id);
+    }
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    logger.error('[Characters] Vehicle purchase failed:', { error: err.message }, req.id);
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+// Runs a characterData operation for the caller and sends its result.
+function characterDataRoute(label, run) {
+  return async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ error: 'database_unavailable' });
+    try {
+      const result = await run(db, req);
+      res.status(result.status).json(result.body);
+    } catch (err) {
+      logger.error(`[Characters] ${label} failed:`, { error: err.message }, req.id);
+      res.status(500).json({ error: 'internal_error' });
+    }
+  };
+}
+
+const citizenOf = (req) => String(req.params.citizenId).trim();
 
 /**
  * POST /api/player/character/:citizenId/inventory
+ * Body: { items, revision? } — exactly 24 slots, each an item or null;
+ * revision is the one the client last saw (409 if the server has a newer one).
  */
-router.post('/api/player/character/:citizenId/inventory', protectedLimiter, requireAuth, async (req, res) => {
-  const db = getDb();
-  if (!db) return res.status(503).json({ error: 'database_unavailable' });
+router.post(
+  '/api/player/character/:citizenId/inventory',
+  protectedLimiter,
+  requireAuth,
+  characterDataRoute('Inventory save', (db, req) =>
+    saveInventory(db, {
+      citizenId: citizenOf(req),
+      robloxId: req.robloxUser.id,
+      items: req.body?.items,
+      revision: req.body?.revision,
+    })
+  )
+);
 
-  const citizenId = String(req.params.citizenId).trim();
-  const { items } = req.body || {};
+/**
+ * POST /api/player/character/:citizenId/inventory/give
+ * Body: { slot, amount, targetCitizenId } — the item is read from the
+ * stored inventory and moved to the target's.
+ */
+router.post(
+  '/api/player/character/:citizenId/inventory/give',
+  protectedLimiter,
+  requireAuth,
+  characterDataRoute('Item give', (db, req) => {
+    const { slot, amount, targetCitizenId } = req.body || {};
+    return giveItem(db, { citizenId: citizenOf(req), robloxId: req.robloxUser.id, slot, amount, targetCitizenId });
+  })
+);
 
-  try {
-    if (Array.isArray(items)) {
-      await db.collection('inventories').updateOne(
-        { citizenId },
-        { $set: { citizenId, characterCitizenId: citizenId, items, updatedAt: new Date() } },
-        { upsert: true }
-      );
-    }
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ error: 'internal_error' });
-  }
-});
+/**
+ * POST /api/player/character/:citizenId/pin
+ * Body: { pin } — 4 digits.
+ */
+router.post(
+  '/api/player/character/:citizenId/pin',
+  protectedLimiter,
+  requireAuth,
+  characterDataRoute('PIN update', (db, req) =>
+    updatePin(db, { citizenId: citizenOf(req), robloxId: req.robloxUser.id, pin: req.body?.pin })
+  )
+);
+
+/**
+ * POST /api/player/vehicle/:plate/state
+ * Body: { state: stored|out|impounded, garage? } — owner of the vehicle only.
+ */
+router.post(
+  '/api/player/vehicle/:plate/state',
+  protectedLimiter,
+  requireAuth,
+  characterDataRoute('Vehicle state', (db, req) =>
+    setVehicleState(db, {
+      robloxId: req.robloxUser.id,
+      plate: req.params.plate,
+      state: req.body?.state,
+      garage: req.body?.garage,
+    })
+  )
+);
 
 module.exports = router;

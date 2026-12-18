@@ -213,7 +213,6 @@ export function NightMap({ isOpen, onClose, character }: NightMapProps) {
     >
       <div
         ref={containerRef}
-        data-interactive="true"
         className="w-[1150px] max-w-[96vw] h-[740px] max-h-[92vh] bg-card border border-border text-card-foreground rounded-2xl flex flex-col overflow-hidden shadow-2xl pointer-events-auto"
       >
         {/* Header */}

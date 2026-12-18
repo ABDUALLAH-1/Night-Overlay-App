@@ -28,18 +28,33 @@ export interface TranslationSchema {
   };
   auth: {
     title: string;
-    welcome: string;
     subtitle: string;
-    login_discord: string;
-    dev_login: string;
-    connecting: string;
-    connected: string;
-    status_ready: string;
-    version: string;
-    terms: string;
-    privacy: string;
-    need_help: string;
-    discord_server: string;
+    sign_in: string;
+    sign_in_desc: string;
+    step_discord: string;
+    step_discord_desc: string;
+    step_roblox: string;
+    step_roblox_desc: string;
+    step_done: string;
+    step_waiting: string;
+    browser_hint: string;
+    reopen_browser: string;
+    expires_in: string;
+    expired: string;
+    start_failed: string;
+    poll_failed: string;
+    offline: string;
+    quit: string;
+    update_title: string;
+    update_body: string;
+    account: string;
+    account_desc: string;
+    discord_account: string;
+    roblox_account: string;
+    sign_out: string;
+    sign_out_everywhere: string;
+    sign_out_everywhere_confirm: string;
+    sign_out_failed: string;
   };
   characters: {
     title: string;
@@ -174,6 +189,18 @@ export interface TranslationSchema {
     danger_zone: string;
     commercial_zone: string;
     residential_zone: string;
+  };
+  overlay: {
+    open_hint: string;
+    return_hint: string;
+  };
+  systems: {
+    inventory_title: string;
+    access_denied: string;
+    no_phone: string;
+    no_radio: string;
+    police_hub_only: string;
+    mdt_only: string;
   };
   hud: {
     health: string;

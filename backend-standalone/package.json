@@ -3,9 +3,12 @@
   "version": "2.0.0",
   "description": "Night Town RP unified backend API (LiveKit voice + radio, ER:LC live, characters, MDT)",
   "main": "index.js",
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
     "start": "node index.js",
-    "test": "node test/server.test.js && node test/erlcEngines.test.js"
+    "test": "node test/server.test.js && node test/erlcEngines.test.js && node test/vehiclePurchase.test.js && node test/moneyTransactions.test.js && node test/fines.test.js && node test/migrations.test.js && node test/police.test.js && node test/characterData.test.js && node test/schema.test.js && node test/map.test.js && node test/mdt.test.js && node test/phone.test.js && node test/accounts.test.js"
   },
   "dependencies": {
     "axios": "^1.20.0",
@@ -14,6 +17,6 @@
     "express": "^4.22.3",
     "ioredis": "^6.0.0",
     "livekit-server-sdk": "^2.19.2",
-    "mongodb": "^6.21.0"
+    "mongodb": "^7.10.0"
   }
 }

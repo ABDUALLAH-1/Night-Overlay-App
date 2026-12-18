@@ -11,13 +11,17 @@ const logger = require('../logger');
 
 const router = express.Router();
 
+// Proximity voice has one room. The client does not choose it: a free room name
+// would let it join password-protected radio rooms (`radio-*`) directly.
+const PROXIMITY_ROOM = 'night-town-main';
+
 router.post('/api/voice/token', protectedLimiter, requireAuth, async (req, res) => {
   if (!isLiveKitAvailable()) {
     return res.status(503).json({ error: 'voice_not_configured' });
   }
 
   try {
-    const { name, room = 'night-town-main' } = req.body ?? {};
+    const { name } = req.body ?? {};
 
     // Bind identity to authenticated citizen or roblox account to prevent spoofing
     const citizenId = req.citizen ? req.citizen.citizenId : null;
@@ -27,7 +31,7 @@ router.post('/api/voice/token', protectedLimiter, requireAuth, async (req, res) 
     const tokenData = await mintToken({
       identity,
       name: displayName,
-      room: String(room).slice(0, 64) || 'night-town-main',
+      room: PROXIMITY_ROOM,
       ttl: '12h',
     });
 

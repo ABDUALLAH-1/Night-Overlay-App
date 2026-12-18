@@ -58,32 +58,6 @@ export interface GameStoreState {
   selectedCharIndex: number;
 }
 
-// Generate realistic Night Town license plate (e.g. "NT 914")
-function generateUniquePlate(existingPlates: Set<string>): string {
-  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const nums = '0123456789';
-  for (let attempt = 0; attempt < 100; attempt++) {
-    let p = '';
-    for (let i = 0; i < 2; i++) p += nums[Math.floor(Math.random() * nums.length)];
-    for (let i = 0; i < 3; i++) p += letters[Math.floor(Math.random() * letters.length)];
-    for (let i = 0; i < 3; i++) p += nums[Math.floor(Math.random() * nums.length)];
-    if (!existingPlates.has(p)) return p;
-  }
-  return `NT ${Math.floor(100 + Math.random() * 900)}`;
-}
-
-// Map appropriate garage depending on vehicle class
-function getTargetGarage(category?: string): string {
-  const cat = (category || '').toLowerCase();
-  if (cat === 'plane' || cat === 'helicopter') {
-    return 'Night Town Regional Airfield';
-  }
-  if (cat === 'boat') {
-    return 'Night Town Marina Pier';
-  }
-  return 'Night Town Central Garage';
-}
-
 // Strict sanitizer to prevent integer overflows, float exploits, and negative balance injection
 function sanitizeAmount(amount: unknown): number | null {
   if (typeof amount !== 'number' || !Number.isFinite(amount) || isNaN(amount) || amount <= 0) {
@@ -104,6 +78,98 @@ const listeners = new Set<() => void>();
 
 function notify() {
   listeners.forEach((listener) => listener());
+}
+
+type MoneyTransactionType = 'withdraw' | 'deposit' | 'transfer' | 'fine_payment' | 'valet_fee' | 'dev_grant';
+
+export interface MoneyResult {
+  success: boolean;
+  error?: string;
+  cash?: number;
+  bank?: number;
+}
+
+function updateCharacterWhere(match: (c: CharacterData) => boolean, update: (c: CharacterData) => CharacterData) {
+  if (!state.characters.some(match)) return;
+  state = { ...state, characters: state.characters.map((c) => (match(c) ? update(c) : c)) };
+  notify();
+}
+
+// The server refuses an inventory save made from a copy older than its own
+// (e.g. another citizen gave this one an item) and answers with what it has.
+// Saves of one character run one at a time and send the inventory as it is
+// when the save starts, so each carries the revision the previous returned.
+const inventorySaves = new Map<string, Promise<void>>();
+
+function setInventoryRevision(citizenId: string, revision: string | null | undefined) {
+  if (revision === undefined) return;
+  const target = state.characters.find((c) => c.citizenId === citizenId);
+  if (target) target.inventoryRevision = revision;
+}
+
+function persistInventory(citizenId: string | undefined) {
+  if (typeof window === 'undefined' || !citizenId) return;
+  const save = window.nightosAPI?.db?.updateInventory;
+  if (!save) return;
+  const run = async () => {
+    const char = state.characters.find((c) => c.citizenId === citizenId);
+    if (!char?.inventory) return;
+    const res = await save(citizenId, char.inventory, char.inventoryRevision);
+    setInventoryRevision(citizenId, res.revision);
+    if (res.conflict && Array.isArray(res.items) && res.items.length === 24) {
+      const stored = res.items as (InventoryItem | null)[];
+      updateCharacterWhere((c) => c.citizenId === citizenId, (c) => ({ ...c, inventory: stored }));
+    }
+  };
+  const next = (inventorySaves.get(citizenId) ?? Promise.resolve())
+    .then(run)
+    .catch((err) => console.error('[GameStore] Error saving inventory:', err));
+  inventorySaves.set(citizenId, next);
+}
+
+// Responses can arrive out of order; per character, only a response newer than
+// the last one applied may set balances.
+let lastMoneyRequest = 0;
+const lastAppliedMoneyRequest = new Map<string, number>();
+
+/**
+ * The server checks the balance and moves the money; the store only adopts
+ * the balances it answers with, so the client never decides a balance.
+ */
+async function postMoneyTransaction(tx: {
+  type: MoneyTransactionType;
+  amount?: number;
+  target?: string;
+  fineId?: string;
+}): Promise<MoneyResult & { fine?: CharacterFine }> {
+  const char = gameStore.getActiveCharacter();
+  if (!char.citizenId) return { success: false, error: 'No active character' };
+  const requestId = ++lastMoneyRequest;
+
+  let response: Response;
+  let body: { success?: boolean; cash?: number; bank?: number; message?: string; error?: string; fine?: CharacterFine };
+  try {
+    response = await fetch(`/api/player/character/${encodeURIComponent(char.citizenId)}/money/transaction`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
+      body: JSON.stringify({ ...tx, robloxId: char.robloxId }),
+    });
+    body = await response.json().catch(() => ({}));
+  } catch {
+    return { success: false, error: 'Bank server unreachable' };
+  }
+
+  // A refused transfer that was refunded still reports the current balances.
+  const { cash, bank } = body;
+  if (typeof cash === 'number' && typeof bank === 'number' && requestId > (lastAppliedMoneyRequest.get(char.citizenId) ?? 0)) {
+    lastAppliedMoneyRequest.set(char.citizenId, requestId);
+    updateCharacterWhere((c) => c.citizenId === char.citizenId, (c) => ({ ...c, cash, bank }));
+  }
+
+  if (!response.ok || !body.success) {
+    return { success: false, error: body.message || body.error || 'Transaction rejected' };
+  }
+  return { success: true, cash, bank, fine: body.fine };
 }
 
 export const gameStore = {
@@ -129,8 +195,18 @@ export const gameStore = {
     notify();
   },
 
-  // Fetch player characters directly from backend API (legacy fallback)
-  syncFromServer: async (robloxId: string, apiBaseUrl = 'https://nightrp.awtadlabs.com'): Promise<boolean> => {
+  // Drop everything tied to the signed-in account (used on logout).
+  resetSession: () => {
+    state = {
+      characters: DEFAULT_CHARACTERS,
+      selectedCharIndex: 0,
+    };
+    notify();
+  },
+
+  // Fetch player characters directly from backend API (legacy fallback).
+  // Relative by default so the local single-origin proxy handles it.
+  syncFromServer: async (robloxId: string, apiBaseUrl = ''): Promise<boolean> => {
     try {
       const response = await fetch(`${apiBaseUrl}/api/player/${robloxId}/characters`);
       if (response.ok) {
@@ -146,7 +222,7 @@ export const gameStore = {
     return false;
   },
 
-  // Direct sync with MongoDB Atlas via Electron IPC
+  // Loads the verified owner's characters from the backend
   syncFromMongo: async (robloxId?: string): Promise<CharacterData[]> => {
     const owner = String(robloxId || '').trim();
     if (!/^\d{1,25}$/.test(owner)) {
@@ -157,9 +233,9 @@ export const gameStore = {
       return [];
     }
 
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.getCharacters) {
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.getCharacters) {
       try {
-        const docs = await window.electronAPI.db.getCharacters(owner);
+        const docs = await window.nightosAPI.db.getCharacters(owner);
         if (Array.isArray(docs)) {
           gameStore.setCharactersFromServer(docs);
           console.log(`✓ [GameStore] Synced ${docs.length} character(s) from MongoDB Atlas`);
@@ -180,10 +256,10 @@ export const gameStore = {
     }
   },
 
-  createCharacter: (
+  createCharacter: async (
     newChar: Partial<CharacterData> & { name: string; citizenId?: string },
     robloxId?: string
-  ): CharacterData | null => {
+  ): Promise<CharacterData | null> => {
     // Characters are owned by a real Roblox account. Without the id we would
     // have to invent a fake owner (`rbx_default`), which silently merges every
     // player into one account — refuse instead.
@@ -207,28 +283,6 @@ export const gameStore = {
     const deviceId = `dev_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const imei = `35${Math.floor(1000000000000 + Math.random() * 9000000000000)}`;
     const phoneNumber = newChar.phone || `555-0${citizenId}`;
-
-    // Seed phone apps and settings in localStorage for immediate hydration
-    try {
-      localStorage.setItem(
-        `phone_apps_${deviceId}`,
-        JSON.stringify({
-          claimedApps: ['banking', 'garage', 'billing', 'crypto', 'citymarkt', 'skyride'],
-          homeLayout: null,
-          launchCounts: {},
-          uninstalledApps: [],
-        })
-      );
-      localStorage.setItem(
-        `phone_settings_${deviceId}`,
-        JSON.stringify({
-          setupCompleted: true,
-          setupStep: 10,
-          wallpaper: 'midnight',
-          darkMode: true,
-        })
-      );
-    } catch {}
 
     const isPolice =
       newChar.job &&
@@ -343,26 +397,7 @@ export const gameStore = {
       },
       inventory: newChar.inventory || starterInventory,
       vehicles: newChar.vehicles || [],
-      fines: newChar.fines || [
-        {
-          id: `fine_${citizenId}_1`,
-          amount: 150,
-          reason: 'Exceeding Speed Limit (75 in a 45 MPH zone)',
-          officerName: 'Sgt. J. Miller #402',
-          department: 'Liberty County Police Department',
-          issuedAt: new Date(Date.now() - 3600000).toISOString(),
-          paid: false,
-        },
-        {
-          id: `fine_${citizenId}_2`,
-          amount: 300,
-          reason: 'Failure to Stop at Red Light (River City Blvd)',
-          officerName: 'Ofc. D. Davis #218',
-          department: 'Liberty County Police Department',
-          issuedAt: new Date(Date.now() - 86400000).toISOString(),
-          paid: false,
-        },
-      ],
+      fines: newChar.fines || [],
       metadata: newChar.metadata || {
         health: 100,
         armor: 0,
@@ -371,24 +406,27 @@ export const gameStore = {
       },
     };
 
+    // The server assigns the real citizenId (with its IBAN, phone and starter
+    // inventory). Keeping the local draft would aim every later write, and the
+    // avatar baseline, at an id the server does not know.
+    let stored: CharacterData = char;
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.createCharacter) {
+      const saved = await window.nightosAPI.db.createCharacter(char, ownerRobloxId).catch((err) => {
+        console.error('[GameStore] Failed to persist character to MongoDB:', err);
+        return null;
+      });
+      // A character the server did not save would fail every later write.
+      if (!saved?.citizenId) return null;
+      stored = saved;
+    }
+
     state = {
-      characters: [...state.characters, char],
+      characters: [...state.characters, stored],
       selectedCharIndex: state.characters.length,
     };
     notify();
 
-    // Persist asynchronously to MongoDB Atlas
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.createCharacter) {
-      window.electronAPI.db.createCharacter(char, robloxId)
-        .then((saved) => {
-          if (saved) {
-            console.log(`✓ [GameStore] Character ${char.name} (#${citizenId}) saved to MongoDB Atlas`);
-          }
-        })
-        .catch((err) => console.error('[GameStore] Failed to persist character to MongoDB:', err));
-    }
-
-    return char;
+    return stored;
   },
 
   deleteCharacter: (index: number) => {
@@ -404,10 +442,20 @@ export const gameStore = {
     notify();
 
     // Persist deletion to MongoDB Atlas
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.deleteCharacter && target.citizenId) {
-      window.electronAPI.db.deleteCharacter(target.citizenId)
-        .then(() => console.log(`✓ [GameStore] Character #${target.citizenId} deleted from MongoDB Atlas`))
-        .catch((err) => console.error('[GameStore] Failed to delete character from MongoDB:', err));
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.deleteCharacter && target.citizenId) {
+      const restore = () => {
+        if (state.characters.some((c) => c.citizenId === target.citizenId)) return;
+        state = { ...state, characters: [...state.characters, target] };
+        notify();
+      };
+      window.nightosAPI.db.deleteCharacter(target.citizenId)
+        .then((deleted) => {
+          if (!deleted) restore();
+        })
+        .catch((err) => {
+          console.error('[GameStore] Failed to delete character:', err);
+          restore();
+        });
     }
   },
 
@@ -415,7 +463,7 @@ export const gameStore = {
     const active = gameStore.getActiveCharacter();
     if (!active || !active.citizenId) return false;
     const cleanPin = String(newPin).trim();
-    if (!cleanPin || cleanPin.length < 4) return false;
+    if (!/^\d{4}$/.test(cleanPin)) return false;
 
     // Update in-memory state
     const updatedChars = state.characters.map((c, idx) => {
@@ -446,11 +494,32 @@ export const gameStore = {
     state = { ...state, characters: updatedChars };
     notify();
 
-    // Persist to MongoDB Atlas
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateCharacterPin) {
-      window.electronAPI.db.updateCharacterPin(active.citizenId, cleanPin).catch((err) => {
-        console.error('[GameStore] Failed to update PIN in MongoDB:', err);
-      });
+    // The server refuses anything but 4 digits; put the old PIN back if it does.
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateCharacterPin) {
+      const oldCardPin = active.inventory?.find((it) => it?.name === 'bank_card')?.metadata?.cardPin;
+      // Only the PIN is put back: items used meanwhile stay as they are.
+      const restore = () =>
+        updateCharacterWhere(
+          (c) => c.citizenId === active.citizenId,
+          (c) => ({
+            ...c,
+            pin: active.pin,
+            bankPin: active.bankPin,
+            inventory: c.inventory?.map((it) =>
+              it && it.name === 'bank_card' ? { ...it, metadata: { ...(it.metadata || {}), cardPin: oldCardPin } } : it
+            ),
+          })
+        );
+      window.nightosAPI.db
+        .updateCharacterPin(active.citizenId, cleanPin)
+        .then((saved) => {
+          if (saved.success) setInventoryRevision(active.citizenId, saved.revision);
+          else restore();
+        })
+        .catch((err) => {
+          console.error('[GameStore] Failed to update PIN:', err);
+          restore();
+        });
     }
 
     return true;
@@ -460,283 +529,145 @@ export const gameStore = {
   // ECONOMY & BANKING TRANSACTIONS (ANTI-EXPLOIT)
   // ==========================================
 
-  withdrawMoney: (amount: number): { success: boolean; error?: string; newCash?: number; newBank?: number } => {
+  withdrawMoney: (amount: number): Promise<MoneyResult> => {
     const validAmount = sanitizeAmount(amount);
-    if (!validAmount) {
-      return { success: false, error: 'Invalid transaction amount' };
-    }
-
-    const char = gameStore.getActiveCharacter();
-    if (char.bank < validAmount) {
-      return { success: false, error: 'Insufficient bank balance' };
-    }
-
-    const newCash = char.cash + validAmount;
-    const newBank = char.bank - validAmount;
-
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i !== state.selectedCharIndex) return c;
-      return {
-        ...c,
-        bank: newBank,
-        cash: newCash,
-      };
-    });
-
-    state = { ...state, characters: updatedCharacters };
-    notify();
-
-    // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateMoney && char.citizenId) {
-      window.electronAPI.db.updateMoney(char.citizenId, newCash, newBank, {
-        type: 'withdraw',
-        amount: validAmount,
-        label: 'ATM Cash Withdrawal',
-      }).catch((err) => console.error('[GameStore] MongoDB withdrawMoney failed:', err));
-    }
-
-    return { success: true, newCash, newBank };
+    if (!validAmount) return Promise.resolve({ success: false, error: 'Invalid transaction amount' });
+    return postMoneyTransaction({ type: 'withdraw', amount: validAmount });
   },
 
-  depositMoney: (amount: number): { success: boolean; error?: string; newCash?: number; newBank?: number } => {
+  depositMoney: (amount: number): Promise<MoneyResult> => {
     const validAmount = sanitizeAmount(amount);
-    if (!validAmount) {
-      return { success: false, error: 'Invalid transaction amount' };
-    }
-
-    const char = gameStore.getActiveCharacter();
-    if (char.cash < validAmount) {
-      return { success: false, error: 'Insufficient cash in wallet' };
-    }
-
-    const newCash = char.cash - validAmount;
-    const newBank = char.bank + validAmount;
-
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i !== state.selectedCharIndex) return c;
-      return {
-        ...c,
-        cash: newCash,
-        bank: newBank,
-      };
-    });
-
-    state = { ...state, characters: updatedCharacters };
-    notify();
-
-    // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateMoney && char.citizenId) {
-      window.electronAPI.db.updateMoney(char.citizenId, newCash, newBank, {
-        type: 'deposit',
-        amount: validAmount,
-        label: 'ATM Cash Deposit',
-      }).catch((err) => console.error('[GameStore] MongoDB depositMoney failed:', err));
-    }
-
-    return { success: true, newCash, newBank };
+    if (!validAmount) return Promise.resolve({ success: false, error: 'Invalid transaction amount' });
+    return postMoneyTransaction({ type: 'deposit', amount: validAmount });
   },
 
-  transferMoney: (amount: number, targetCitizenId: string): { success: boolean; error?: string } => {
+  transferMoney: async (amount: number, target: string): Promise<MoneyResult> => {
     const validAmount = sanitizeAmount(amount);
-    if (!validAmount) {
-      return { success: false, error: 'Invalid transfer amount' };
-    }
-
+    if (!validAmount) return { success: false, error: 'Invalid transfer amount' };
     const char = gameStore.getActiveCharacter();
-    if (char.citizenId === targetCitizenId) {
+    const key = target.trim().toUpperCase();
+    if (key === char.citizenId || key === char.iban?.toUpperCase()) {
       return { success: false, error: 'Cannot transfer to yourself' };
     }
 
-    if (char.bank < validAmount) {
-      return { success: false, error: 'Insufficient bank balance' };
+    const res = await postMoneyTransaction({ type: 'transfer', amount: validAmount, target: target.trim() });
+    if (res.success) {
+      // The server credited the recipient; mirror it when it is one of this
+      // account's own characters so the roster stays accurate.
+      updateCharacterWhere(
+        (c) => c.citizenId === key || c.iban?.toUpperCase() === key,
+        (c) => ({ ...c, bank: c.bank + validAmount })
+      );
     }
-
-    const newSenderBank = char.bank - validAmount;
-
-    // Atomically debit sender and credit recipient if present on local roster
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i === state.selectedCharIndex) {
-        return { ...c, bank: newSenderBank };
-      }
-      if (c.citizenId === targetCitizenId) {
-        return { ...c, bank: c.bank + validAmount };
-      }
-      return c;
-    });
-
-    state = { ...state, characters: updatedCharacters };
-    notify();
-
-    // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateMoney && char.citizenId) {
-      window.electronAPI.db.updateMoney(char.citizenId, char.cash, newSenderBank, {
-        type: 'transfer',
-        amount: validAmount,
-        targetCitizenId,
-        label: `Wire Transfer to Citizen #${targetCitizenId}`,
-      }).catch((err) => console.error('[GameStore] MongoDB wire transfer failed:', err));
-    }
-
-    return { success: true };
+    return res;
   },
 
-  payFine: (fineId: string): { success: boolean; error?: string; fine?: CharacterFine } => {
+  /** The server reads the amount from the stored fine and pays it once. */
+  payFine: async (fineId: string): Promise<MoneyResult & { fine?: CharacterFine }> => {
     const char = gameStore.getActiveCharacter();
-    const fines = char.fines || [];
-    const targetFine = fines.find((f) => f.id === fineId);
-    if (!targetFine) {
-      return { success: false, error: 'Fine not found' };
-    }
-    if (targetFine.paid) {
-      return { success: false, error: 'Fine already paid' };
-    }
-    if (char.bank < targetFine.amount) {
-      return { success: false, error: 'Insufficient bank balance' };
-    }
+    const targetFine = (char.fines || []).find((f) => f.id === fineId);
+    if (!targetFine) return { success: false, error: 'Fine not found' };
+    if (targetFine.paid) return { success: false, error: 'Fine already paid' };
 
-    const newBank = char.bank - targetFine.amount;
-    const updatedFines = fines.map((f) => (f.id === fineId ? { ...f, paid: true } : f));
+    const res = await postMoneyTransaction({ type: 'fine_payment', fineId });
+    if (!res.success) return res;
 
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i !== state.selectedCharIndex) return c;
-      return {
-        ...c,
-        bank: newBank,
-        fines: updatedFines,
-      };
-    });
-
-    state = { ...state, characters: updatedCharacters };
-    notify();
-
-    // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateMoney && char.citizenId) {
-      window.electronAPI.db.updateMoney(char.citizenId, char.cash, newBank, {
-        type: 'fine_payment',
-        amount: targetFine.amount,
-        fineId,
-        label: `Citation Payment: ${targetFine.reason}`,
-      }).catch((err) => console.error('[GameStore] MongoDB payFine failed:', err));
-    }
-
-    return { success: true, fine: { ...targetFine, paid: true } };
+    const paid = res.fine ?? { ...targetFine, paid: true };
+    updateCharacterWhere(
+      (c) => c.citizenId === char.citizenId,
+      (c) => ({ ...c, fines: (c.fines || []).map((f) => (f.id === fineId ? paid : f)) })
+    );
+    return { ...res, fine: paid };
   },
 
-  issueFine: (data: {
-    citizenId: string;
-    amount: number;
-    reason: string;
-    officerName?: string;
-    department?: string;
-  }): { success: boolean; error?: string; fine?: CharacterFine } => {
-    const validAmount = sanitizeAmount(data.amount);
-    if (!validAmount) return { success: false, error: 'Invalid fine amount' };
-
-    const newFine: CharacterFine = {
-      id: `fine_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`,
-      amount: validAmount,
-      reason: data.reason,
-      issuedAt: new Date().toISOString(),
-      officerName: data.officerName || 'Officer',
-      department: data.department || 'Liberty County Police Department (LCPD)',
-      paid: false,
-    };
-
-    const updatedCharacters = state.characters.map((c) => {
-      if (c.citizenId === data.citizenId) {
-        const fines = c.fines ? [...c.fines, newFine] : [newFine];
-        return { ...c, fines };
+  /** Reloads a character's fines from the server, e.g. after an officer fined them. */
+  refreshFines: async (citizenId: string): Promise<void> => {
+    if (!citizenId || !state.characters.some((c) => c.citizenId === citizenId)) return;
+    try {
+      const response = await fetch(`/api/player/character/${encodeURIComponent(citizenId)}/fines`, {
+        headers: { 'x-nightos-client': 'desktop' },
+      });
+      const body = await response.json().catch(() => ({}));
+      if (response.ok && Array.isArray(body.fines)) {
+        updateCharacterWhere((c) => c.citizenId === citizenId, (c) => ({ ...c, fines: body.fines }));
       }
-      return c;
-    });
+    } catch {
+      // The next character sync brings the fines anyway.
+    }
+  },
 
-    state = { ...state, characters: updatedCharacters };
-    notify();
+  /** The fee is set by the server. */
+  payValetFee: (): Promise<MoneyResult> => postMoneyTransaction({ type: 'valet_fee' }),
 
-    return { success: true, fine: newFine };
+  /** Development servers only; production refuses it. */
+  grantDevCash: (amount: number): Promise<MoneyResult> => {
+    const validAmount = sanitizeAmount(amount);
+    if (!validAmount) return Promise.resolve({ success: false, error: 'Invalid amount' });
+    return postMoneyTransaction({ type: 'dev_grant', amount: validAmount });
   },
 
   // ==========================================
   // VEHICLE DEALERSHIP & GARAGE OWNERSHIP
   // ==========================================
 
-  purchaseVehicle: (data: {
+  /**
+   * The backend owns the price and the balance check; the client only names
+   * the model, so a tampered iframe cannot buy a vehicle for any price.
+   */
+  purchaseVehicle: async (data: {
     model: string;
-    label: string;
-    price: number;
-    category?: string;
-    color?: { r: number; g: number; b: number };
     paymentType: 'cash' | 'bank';
-  }): { success: boolean; error?: string; vehicle?: OwnedVehicle } => {
-    const price = sanitizeAmount(data.price);
-    if (!price) {
-      return { success: false, error: 'Invalid vehicle price' };
-    }
-
+  }): Promise<{ success: boolean; error?: string; vehicle?: OwnedVehicle }> => {
     const char = gameStore.getActiveCharacter();
-    const availableFunds = data.paymentType === 'cash' ? char.cash : char.bank;
-
-    if (availableFunds < price) {
-      return {
-        success: false,
-        error: `Insufficient ${data.paymentType === 'cash' ? 'cash in wallet' : 'funds in bank'}`,
-      };
+    if (!char.citizenId) {
+      return { success: false, error: 'No active character' };
     }
 
-    // Generate unique license plate
-    const existingPlates = new Set<string>();
-    state.characters.forEach((c) => (c.vehicles || []).forEach((v) => existingPlates.add(v.plate)));
-    const plate = generateUniquePlate(existingPlates);
-
-    const newVehicle: OwnedVehicle = {
-      id: `veh_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      plate,
-      model: data.model,
-      label: data.label || data.model.toUpperCase(),
-      price,
-      category: data.category || 'sedan',
-      color: data.color || { r: 12, g: 124, b: 255 },
-      garage: getTargetGarage(data.category),
-      state: 'stored',
-      fuel: 100,
-      engine: 1000,
-      body: 1000,
-      purchasedAt: new Date().toISOString().split('T')[0],
+    let response: Response;
+    let body: {
+      vehicle?: OwnedVehicle;
+      cash?: number;
+      bank?: number;
+      message?: string;
+      error?: string;
     };
+    try {
+      response = await fetch(
+        `/api/player/character/${encodeURIComponent(char.citizenId)}/vehicle/purchase`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
+          body: JSON.stringify({
+            model: data.model,
+            paymentType: data.paymentType,
+            robloxId: char.robloxId,
+          }),
+        }
+      );
+      body = await response.json().catch(() => ({}));
+    } catch {
+      return { success: false, error: 'Dealership server unreachable' };
+    }
 
-    const newCash = data.paymentType === 'cash' ? char.cash - price : char.cash;
-    const newBank = data.paymentType === 'bank' ? char.bank - price : char.bank;
+    if (!response.ok || !body.vehicle) {
+      return { success: false, error: body.message || body.error || 'Transaction rejected' };
+    }
 
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i !== state.selectedCharIndex) return c;
+    const vehicle = body.vehicle;
+    const updatedCharacters = state.characters.map((c) => {
+      if (c.citizenId !== char.citizenId) return c;
       return {
         ...c,
-        cash: newCash,
-        bank: newBank,
-        vehicles: [...(c.vehicles || []), newVehicle],
+        cash: typeof body.cash === 'number' ? body.cash : c.cash,
+        bank: typeof body.bank === 'number' ? body.bank : c.bank,
+        vehicles: [...(c.vehicles || []), vehicle],
       };
     });
 
     state = { ...state, characters: updatedCharacters };
     notify();
 
-    // Real MongoDB Atlas persistence: record vehicle + update money
-    if (typeof window !== 'undefined' && char.citizenId) {
-      if (window.electronAPI?.db?.addVehicle) {
-        window.electronAPI.db.addVehicle(char.citizenId, newVehicle).catch((err) =>
-          console.error('[GameStore] Error saving vehicle to MongoDB:', err)
-        );
-      }
-      if (window.electronAPI?.db?.updateMoney) {
-        window.electronAPI.db.updateMoney(char.citizenId, newCash, newBank, {
-          type: 'purchase',
-          amount: price,
-          label: `Dealership Purchase: ${newVehicle.label} [${newVehicle.plate}]`,
-        }).catch((err) => console.error('[GameStore] Error updating purchase funds in MongoDB:', err));
-      }
-    }
-
-    return { success: true, vehicle: newVehicle };
+    return { success: true, vehicle };
   },
 
   setVehicleState: (plate: string, vehicleState: 'stored' | 'out' | 'impounded', garage?: string) => {
@@ -757,8 +688,8 @@ export const gameStore = {
     notify();
 
     // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateVehicleState) {
-      window.electronAPI.db.updateVehicleState(plate, vehicleState, garage).catch((err) =>
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateVehicleState) {
+      window.nightosAPI.db.updateVehicleState(plate, vehicleState, garage).catch((err) =>
         console.error('[GameStore] Error updating vehicle state in MongoDB:', err)
       );
     }
@@ -779,12 +710,7 @@ export const gameStore = {
     state = { ...state, characters: updatedCharacters };
     notify();
 
-    // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateInventory && char.citizenId) {
-      window.electronAPI.db.updateInventory(char.citizenId, slots).catch((err) =>
-        console.error('[GameStore] Error updating inventory in MongoDB:', err)
-      );
-    }
+    persistInventory(char.citizenId);
   },
 
   useInventoryItem: (slotIndex: number): { success: boolean; message: string } => {
@@ -826,13 +752,9 @@ export const gameStore = {
 
     // Real MongoDB Atlas persistence: items + health/hunger/thirst metadata
     if (typeof window !== 'undefined' && char.citizenId) {
-      if (window.electronAPI?.db?.updateInventory) {
-        window.electronAPI.db.updateInventory(char.citizenId, newSlots).catch((err) =>
-          console.error('[GameStore] Error syncing inventory after item use to MongoDB:', err)
-        );
-      }
-      if (window.electronAPI?.db?.updateCharacter) {
-        window.electronAPI.db.updateCharacter(char.citizenId, { metadata: newMetadata }).catch((err) =>
+      persistInventory(char.citizenId);
+      if (window.nightosAPI?.db?.updateCharacter) {
+        window.nightosAPI.db.updateCharacter(char.citizenId, { metadata: newMetadata }).catch((err) =>
           console.error('[GameStore] Error syncing metadata after item use to MongoDB:', err)
         );
       }
@@ -855,37 +777,22 @@ export const gameStore = {
     if (!item) return { success: false, error: 'Slot is empty' };
 
     const safeAmount = Math.max(1, Math.min(amount, item.count));
-
-    // Optimistically update sender slots locally
-    if (item.count - safeAmount <= 0) {
-      inv[slotIndex] = null;
-    } else {
-      inv[slotIndex] = { ...item, count: item.count - safeAmount };
+    if (typeof window === 'undefined' || !window.nightosAPI?.db?.transferItem) {
+      return { success: false, error: 'Server unavailable' };
     }
 
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i !== state.selectedCharIndex) return c;
-      return { ...c, inventory: inv };
-    });
-    state = { ...state, characters: updatedCharacters };
-    notify();
-
-    // Call atomic transfer in MongoDB
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.transferItem) {
-      try {
-        const res = await window.electronAPI.db.transferItem(
-          char.citizenId,
-          targetCitizenId,
-          slotIndex,
-          safeAmount
-        );
-        return res;
-      } catch (err: any) {
-        return { success: false, error: err?.message || 'Transfer failed' };
+    // The server moves the stored item; the store adopts the inventory it answers with.
+    try {
+      const res = await window.nightosAPI.db.transferItem(char.citizenId, targetCitizenId, slotIndex, safeAmount);
+      if (res.success && Array.isArray(res.items) && res.items.length === 24) {
+        const items = res.items as (InventoryItem | null)[];
+        updateCharacterWhere((c) => c.citizenId === char.citizenId, (c) => ({ ...c, inventory: items }));
+        setInventoryRevision(char.citizenId, res.revision);
       }
+      return { success: res.success, error: res.error };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Transfer failed' };
     }
-
-    return { success: true };
   },
 
   // ==========================================
@@ -935,17 +842,21 @@ export const gameStore = {
 
   setJob: (job: CharacterJob | string) => {
     const char = gameStore.getActiveCharacter();
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i !== state.selectedCharIndex) return c;
-      return { ...c, job };
-    });
-    state = { ...state, characters: updatedCharacters };
-    notify();
+    const applyJob = (value: CharacterJob | string | undefined) => {
+      state = {
+        ...state,
+        characters: state.characters.map((c) => (c.citizenId === char.citizenId ? { ...c, job: value } : c)),
+      };
+      notify();
+    };
+    const previousJob = char.job;
+    applyJob(job);
 
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateCharacter && char.citizenId) {
-      window.electronAPI.db.updateCharacter(char.citizenId, { job }).catch((err) =>
-        console.error('[GameStore] Error updating job in MongoDB:', err)
-      );
+    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateCharacter && char.citizenId) {
+      // The server refuses job changes in production; keep the UI truthful.
+      window.nightosAPI.db.updateCharacter(char.citizenId, { job }).then((ok) => {
+        if (!ok) applyJob(previousJob);
+      });
     }
   },
 
@@ -979,16 +890,11 @@ export const gameStore = {
     state = { ...state, characters: updatedCharacters };
     notify();
 
-    // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.electronAPI?.db?.updateInventory && char.citizenId) {
-      window.electronAPI.db.updateInventory(char.citizenId, inv).catch((err) =>
-        console.error('[GameStore] Error syncing toggled item to MongoDB:', err)
-      );
-    }
+    persistInventory(char.citizenId);
   },
 };
 
-// Initial identity-scoped sync is driven by App.tsx as soon as the Electron
+// Initial identity-scoped sync is driven by App.tsx as soon as the Roblox
 // log watcher (or the manual override) reports the Roblox account. A blind
 // id-less query at module load would either leak every persona or hit the
 // main-process guard, so it is intentionally not attempted here.
@@ -1014,7 +920,9 @@ export function useGameStore() {
     depositMoney: gameStore.depositMoney,
     transferMoney: gameStore.transferMoney,
     payFine: gameStore.payFine,
-    issueFine: gameStore.issueFine,
+    payValetFee: gameStore.payValetFee,
+    grantDevCash: gameStore.grantDevCash,
+    refreshFines: gameStore.refreshFines,
     purchaseVehicle: gameStore.purchaseVehicle,
     setVehicleState: gameStore.setVehicleState,
     updateInventorySlots: gameStore.updateInventorySlots,
@@ -1026,5 +934,6 @@ export function useGameStore() {
     syncFromMongo: gameStore.syncFromMongo,
     updatePin: gameStore.updatePin,
     transferInventoryItem: gameStore.transferInventoryItem,
+    resetSession: gameStore.resetSession,
   };
 }

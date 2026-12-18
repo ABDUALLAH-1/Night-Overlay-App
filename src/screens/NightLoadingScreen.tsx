@@ -25,13 +25,13 @@ const OVERLAY_ASSETS: { url: string; kind: 'image' | 'fetch' | 'audio' }[] = [
   { url: './radio/assets/index-CJh_noHA.js', kind: 'fetch' },
 
   // ─── NightPhone Bundles & Sounds ───
+  { url: './phone/assets/sky-index-Bo-PhxYn.css', kind: 'fetch' },
+  { url: './phone/assets/sky-index-BTqWejI-.js', kind: 'fetch' },
   { url: './phone/sounds/button.mp3', kind: 'audio' },
   { url: './phone/sounds/vibration-call.mp3', kind: 'audio' },
   { url: './phone/sounds/vibration-notification.mp3', kind: 'audio' },
 
   // ─── PoliceHub & MDT Assets ───
-  { url: './police_hub/assets/index-Br8ihZZT.css', kind: 'fetch' },
-  { url: './police_hub/assets/index-C24swOHK.js', kind: 'fetch' },
   { url: './mdt/assets/index-CtWxf7Aw.css', kind: 'fetch' },
   { url: './mdt/assets/index-D9KhWiWM.js', kind: 'fetch' },
   { url: './mdt/images/erlc-map.png', kind: 'image' },

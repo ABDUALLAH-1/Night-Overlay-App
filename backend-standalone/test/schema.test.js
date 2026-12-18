@@ -1,0 +1,68 @@
+// ============================================================
+// Night Town API - Schema setup tests
+// Validators only warn, shared collections are never touched, and one
+// failing index does not stop the others.
+// ============================================================
+
+const assert = require('node:assert');
+const { INDEXES, VALIDATORS, ensureSchema } = require('../src/schema');
+
+const SHARED = ['users', 'verify_roblox_links', 'verify_applications', 'verify_pending_reviews', 'verification_meta', 'legacy_data'];
+
+function stubDb({ existing = [], failIndex = null } = {}) {
+  const calls = { indexes: [], commands: [], created: [] };
+  return {
+    calls,
+    collection: (name) => ({
+      createIndex: async (key, options) => {
+        if (failIndex && failIndex(name, key)) throw new Error('duplicate key');
+        calls.indexes.push({ name, key, options });
+      },
+    }),
+    listCollections: () => ({ toArray: async () => existing.map((name) => ({ name })) }),
+    command: async (cmd) => calls.commands.push(cmd),
+    createCollection: async (name, options) => calls.created.push({ name, options }),
+  };
+}
+
+async function runTests() {
+  console.log('--- Running Schema Tests ---');
+
+  {
+    for (const name of SHARED) {
+      assert.ok(!(name in INDEXES), `${name} must not get indexes`);
+      assert.ok(!(name in VALIDATORS), `${name} must not get a validator`);
+    }
+    console.log('✓ Shared collections are left alone');
+  }
+
+  {
+    const db = stubDb({ existing: ['characters', 'fines'] });
+    await ensureSchema(db);
+    const all = [...db.calls.commands, ...db.calls.created.map((c) => c.options)];
+    assert.strictEqual(all.length, Object.keys(VALIDATORS).length);
+    for (const options of all) {
+      assert.strictEqual(options.validationAction, 'warn');
+      assert.strictEqual(options.validationLevel, 'moderate');
+    }
+    assert.deepStrictEqual(db.calls.commands.map((c) => c.collMod).sort(), ['characters', 'fines']);
+    const indexCount = Object.values(INDEXES).reduce((n, list) => n + list.length, 0);
+    assert.strictEqual(db.calls.indexes.length, indexCount);
+    console.log('✓ Validators warn only; every index is requested');
+  }
+
+  {
+    const db = stubDb({ failIndex: (name, key) => name === 'characters' && 'iban' in key });
+    await ensureSchema(db);
+    const indexCount = Object.values(INDEXES).reduce((n, list) => n + list.length, 0);
+    assert.strictEqual(db.calls.indexes.length, indexCount - 1);
+    console.log('✓ A failing index does not stop the others');
+  }
+
+  console.log('--- All schema tests passed ---');
+}
+
+runTests().catch((err) => {
+  console.error('✗ Schema tests failed:', err);
+  process.exit(1);
+});

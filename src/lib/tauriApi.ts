@@ -1,6 +1,5 @@
 /**
- * Tauri v2 Bridge Adapter for NightOS Overlay
- * Provides 100% drop-in compatibility with window.electronAPI.
+ * Tauri v2 bridge, mounted as `window.nightosAPI`.
  */
 
 import { invoke } from '@tauri-apps/api/core';
@@ -12,16 +11,91 @@ import type {
   GameSessionPayload,
   NightOSOverlayAPI,
   HotkeyIPCEvent,
+  Diagnostics,
 } from '@/overlayApi';
+import { normalizeKey, GLOBAL_HOTKEY_ACTIONS, isGlobalCapableKey } from '@/lib/settingsStore';
+
+// Only the top-level overlay page owns the native bridge. A copy of the app
+// loaded inside an iframe must not drive the window, focus or hit-test.
+const isTopLevelWindow = (() => {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.top === window;
+  } catch {
+    return false;
+  }
+})();
 
 export const isTauriEnvironment =
-  typeof window !== 'undefined' &&
-  ('__TAURI_INTERNALS__' in window || '__TAURI__' in window);
+  isTopLevelWindow && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window);
 
 const localWidgetRects = new Map<string, WidgetRect>();
 
+// ─── Global keybinds (see ARCHITECTURE.md, section 9) ───────────────────────
+const VK_CAPSLOCK = 0x14;
+
+let lastKeybinds: Record<string, string> | null = null;
+
+/** Virtual-key code of an F-key (F1 = 0x70), or null for any other key. */
+function functionKeyVk(key: string | undefined): number | null {
+  if (!key || !isGlobalCapableKey(key)) return null;
+  return 0x6f + Number(normalizeKey(key).slice(1));
+}
+
+function sendKeybinds() {
+  if (!isTauriEnvironment || !lastKeybinds) return;
+  const binds = lastKeybinds;
+
+  const bindings: { vk: number; system: string }[] = [];
+  for (const system of GLOBAL_HOTKEY_ACTIONS) {
+    const vk = functionKeyVk(binds[system]);
+    if (vk !== null) bindings.push({ vk, system });
+  }
+
+  // Push-to-talk is held, not typed: CapsLock unless the radio key is an F-key.
+  const pttVk = functionKeyVk(binds.radioPtt) ?? VK_CAPSLOCK;
+
+  invoke('set_keybinds', { bindings, pttVk }).catch(() => {});
+}
+
+/** The browser preview has no Rust side, so it reports the screen it runs on. */
+function browserDisplayConfig(): DisplayConfig {
+  return {
+    currentDisplayId: 'auto',
+    activeDisplayId: 0,
+    displays: [
+      {
+        id: 0,
+        name: 'Browser',
+        bounds: { x: 0, y: 0, width: window.screen.width, height: window.screen.height },
+        scaleFactor: window.devicePixelRatio,
+        isPrimary: true,
+        isSelected: true,
+      },
+    ],
+  };
+}
+
+function getDisplayConfig(): Promise<DisplayConfig> {
+  if (!isTauriEnvironment) return Promise.resolve(browserDisplayConfig());
+  return invoke<DisplayConfig>('get_display_config');
+}
+
+/**
+ * Subscribes to a Rust event. In the browser preview (`npm run dev:web`) there
+ * is no Tauri runtime, so this is a no-op instead of an unhandled rejection.
+ */
+function onTauriEvent<T>(event: string, handler: (payload: T) => void): () => void {
+  if (!isTauriEnvironment) return () => {};
+  const unlistenPromise = listen<T>(event, (e) => handler(e.payload));
+  return () => {
+    unlistenPromise.then((unlisten) => unlisten()).catch(() => {});
+  };
+}
+
 export const tauriApi: NightOSOverlayAPI = {
   hideOverlay: () => {
+    if (!isTauriEnvironment) return;
     try {
       getCurrentWebviewWindow().hide();
     } catch {
@@ -30,6 +104,7 @@ export const tauriApi: NightOSOverlayAPI = {
   },
 
   showOverlay: () => {
+    if (!isTauriEnvironment) return;
     try {
       getCurrentWebviewWindow().show();
     } catch {
@@ -39,7 +114,7 @@ export const tauriApi: NightOSOverlayAPI = {
 
   getScreenSize: async () => {
     try {
-      const config = await invoke<DisplayConfig>('get_display_config');
+      const config = await getDisplayConfig();
       const primary = config.displays.find((d) => d.isPrimary) || config.displays[0];
       return {
         width: primary?.bounds.width ?? window.innerWidth,
@@ -53,98 +128,50 @@ export const tauriApi: NightOSOverlayAPI = {
     }
   },
 
-  getDisplays: async (): Promise<DisplayConfig> => {
-    return invoke('get_display_config');
-  },
+  getDisplays: getDisplayConfig,
 
-  setDisplay: async () => {
-    return invoke('get_display_config');
-  },
+  setDisplay: getDisplayConfig,
 
-  onDisplaysChanged: (callback: (config: DisplayConfig) => void) => {
-    const unlistenPromise = listen<DisplayConfig>('displays-changed', (event) => {
-      callback(event.payload);
-    });
-    return () => {
-      unlistenPromise.then((unlisten) => unlisten());
-    };
-  },
+  onDisplaysChanged: (callback: (config: DisplayConfig) => void) =>
+    onTauriEvent<DisplayConfig>('displays-changed', callback),
 
   getVersion: async () => '1.0.0-tauri-v2',
 
-  setIgnoreMouseEvents: (ignore: boolean) => {
-    invoke('set_game_mode', { inGame: ignore }).catch(() => {});
+  getDiagnostics: async (): Promise<Diagnostics> => {
+    return invoke('get_diagnostics');
   },
 
   getGameSession: async (): Promise<GameSessionPayload> => {
     return invoke('get_game_session');
   },
 
-  onGameSessionUpdate: (callback: (session: GameSessionPayload) => void) => {
-    const unlistenPromise = listen<GameSessionPayload>('game-session-update', (event) => {
-      callback(event.payload);
-    });
-    return () => {
-      unlistenPromise.then((unlisten) => unlisten());
-    };
-  },
+  onGameSessionUpdate: (callback: (session: GameSessionPayload) => void) =>
+    onTauriEvent<GameSessionPayload>('game-session-update', callback),
 
-  onHotkeyToggle: (callback: (system: string) => void) => {
-    const unlistenPromise = listen<string>('hotkey-toggle', (event) => {
-      callback(event.payload);
-    });
-    return () => {
-      unlistenPromise.then((unlisten) => unlisten());
-    };
-  },
+  onHotkeyToggle: (callback: (system: string) => void) =>
+    onTauriEvent<string>('hotkey-toggle', callback),
 
-  onVoiceHotkey: (callback: (event: HotkeyIPCEvent) => void) => {
-    const unlistenPromise = listen<boolean>('radio-ptt-state', (event) => {
-      callback({
-        action: event.payload ? 'radio-down' : 'radio-up',
-        timestamp: Date.now(),
-      });
-    });
-    return () => {
-      unlistenPromise.then((unlisten) => unlisten());
-    };
-  },
+  onVoiceHotkey: (callback: (event: HotkeyIPCEvent) => void) =>
+    onTauriEvent<boolean>('radio-ptt-state', (pressed) =>
+      callback({ action: pressed ? 'radio-down' : 'radio-up', timestamp: Date.now() })
+    ),
 
   quit: () => {
-    try {
-      invoke('exit_app').catch(() => {
-        getCurrentWebviewWindow().close();
-      });
-    } catch {
-      // Fallback
-    }
+    if (!isTauriEnvironment) return;
+    invoke('exit_app').catch(() => {
+      getCurrentWebviewWindow().close().catch(() => {});
+    });
   },
 
   forceOverlay: () => {
     invoke('force_overlay').catch(() => {});
   },
 
-  focusWindow: () => {
-    try {
-      invoke('focus_window').catch(() => {
-        getCurrentWebviewWindow().setFocus().catch(() => {});
-      });
-    } catch {
-      // Fallback
-    }
-  },
+  onForceOverlay: (callback: () => void) => onTauriEvent('night:force-overlay', () => callback()),
 
-  onForceOverlay: (callback: () => void) => {
-    const unlistenPromise = listen('night:force-overlay', () => {
-      callback();
-    });
-    return () => {
-      unlistenPromise.then((unlisten) => unlisten());
-    };
-  },
-
-  updateKeybinds: () => {
-    // Keybinds are handled via native hook in Tauri
+  updateKeybinds: (binds: Record<string, string>) => {
+    lastKeybinds = binds;
+    sendKeybinds();
   },
 
   registerWidgetRect: (rect: WidgetRect) => {
@@ -163,8 +190,9 @@ export const tauriApi: NightOSOverlayAPI = {
     }).catch(() => {});
   },
 
-  setInGameMode: (inGame: boolean) => {
-    invoke('set_game_mode', { inGame }).catch(() => {});
+  setOverlayMode: (interactive: boolean) => {
+    if (!isTauriEnvironment) return;
+    invoke('set_overlay_mode', { interactive }).catch(() => {});
   },
 
   setPlayerIdentity: (username?: string, id?: string) => {
@@ -183,21 +211,12 @@ export const tauriApi: NightOSOverlayAPI = {
     }
   },
 
-  auth: {
-    getHwid: async () => {
-      return invoke('get_device_hwid');
-    },
-    openExternal: (url: string) => {
-      window.open(url, '_blank');
-    },
-  },
-
   db: {
     getStatus: async () => ({ connected: true, database: 'night_town_rp', error: null }),
     getCharacters: async (robloxId?: string) => {
       try {
-        const id = robloxId || '2823312235';
-        const res = await fetch(`/api/player/${id}/characters`, {
+        if (!robloxId) return [];
+        const res = await fetch(`/api/player/${robloxId}/characters`, {
           headers: { 'x-nightos-client': 'desktop' },
         });
         if (res.ok) {
@@ -211,8 +230,8 @@ export const tauriApi: NightOSOverlayAPI = {
     },
     createCharacter: async (charData: any, robloxId?: string) => {
       try {
-        const id = robloxId || '2823312235';
-        const res = await fetch(`/api/player/${id}/characters`, {
+        if (!robloxId) return null;
+        const res = await fetch(`/api/player/${robloxId}/characters`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
           body: JSON.stringify(charData),
@@ -249,42 +268,22 @@ export const tauriApi: NightOSOverlayAPI = {
         return false;
       }
     },
-    updateMoney: async (citizenId: string, cash: number, bank: number) => {
+    updateInventory: async (citizenId: string, items: any[], revision?: string | null) => {
       try {
-        const res = await fetch(`/api/player/character/${citizenId}/money`, {
+        const res = await fetch(`/api/player/character/${encodeURIComponent(citizenId)}/inventory`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
-          body: JSON.stringify({ cash, bank }),
+          body: JSON.stringify(revision === undefined ? { items } : { items, revision }),
         });
-        if (res.ok) {
-          const data = await res.json();
-          return { success: true, cash: data.cash ?? cash, bank: data.bank ?? bank };
-        }
-      } catch {}
-      return { success: true, cash, bank };
-    },
-    updateInventory: async (citizenId: string, items: any[]) => {
-      try {
-        const res = await fetch(`/api/player/character/${citizenId}/inventory`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
-          body: JSON.stringify({ items }),
-        });
-        return res.ok;
+        const body = await res.json().catch(() => ({}));
+        return {
+          success: res.ok,
+          conflict: res.status === 409 && body.error === 'inventory_changed',
+          items: Array.isArray(body.items) ? body.items : undefined,
+          revision: typeof body.revision === 'string' || body.revision === null ? body.revision : undefined,
+        };
       } catch {
-        return false;
-      }
-    },
-    addVehicle: async (citizenId: string, vehicle: any) => {
-      try {
-        const res = await fetch(`/api/player/character/${citizenId}/vehicle`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
-          body: JSON.stringify(vehicle),
-        });
-        return res.ok;
-      } catch {
-        return false;
+        return { success: false };
       }
     },
     updateVehicleState: async (
@@ -303,25 +302,41 @@ export const tauriApi: NightOSOverlayAPI = {
         return false;
       }
     },
-    registerUser: async (robloxId: string, robloxUsername: string) => {
+    updateCharacterPin: async (citizenId: string, newPin: string) => {
       try {
-        const res = await fetch('/api/auth/roblox-verify', {
+        const res = await fetch(`/api/player/character/${encodeURIComponent(citizenId)}/pin`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
-          body: JSON.stringify({ robloxId, robloxUsername }),
+          body: JSON.stringify({ pin: newPin }),
         });
-        return res.ok;
+        const body = await res.json().catch(() => ({}));
+        return { success: res.ok, revision: typeof body.revision === 'string' ? body.revision : undefined };
       } catch {
-        return false;
+        return { success: false };
+      }
+    },
+    transferItem: async (fromCitizenId: string, toCitizenId: string, fromSlotIndex: number, amount = 1) => {
+      try {
+        const res = await fetch(`/api/player/character/${encodeURIComponent(fromCitizenId)}/inventory/give`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
+          body: JSON.stringify({ slot: fromSlotIndex, amount, targetCitizenId: toCitizenId }),
+        });
+        const body = await res.json().catch(() => ({}));
+        return res.ok
+          ? {
+              success: true,
+              items: Array.isArray(body.items) ? body.items : undefined,
+              revision: typeof body.revision === 'string' ? body.revision : undefined,
+            }
+          : { success: false, error: body.message || body.error || 'Transfer failed' };
+      } catch {
+        return { success: false, error: 'Server unreachable' };
       }
     },
   },
 };
 
-// Mount window.nightosAPI & backward-compatible window.electronAPI
-if (typeof window !== 'undefined') {
-  (window as unknown as { nightosAPI: NightOSOverlayAPI; electronAPI: NightOSOverlayAPI }).nightosAPI = tauriApi;
-  if (isTauriEnvironment || !window.electronAPI) {
-    (window as unknown as { nightosAPI: NightOSOverlayAPI; electronAPI: NightOSOverlayAPI }).electronAPI = tauriApi;
-  }
+if (isTopLevelWindow) {
+  window.nightosAPI = tauriApi;
 }

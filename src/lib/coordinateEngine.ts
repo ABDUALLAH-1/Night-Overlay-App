@@ -127,13 +127,6 @@ export function worldStudsToErlcLocation(worldX: number, worldZ: number) {
   };
 }
 
-export function erlcLocationToWorldStuds(lx: number, lz: number) {
-  return {
-    worldX: 4641.842 - 2 * lz,
-    worldZ: -5426.232 + 2 * lx,
-  };
-}
-
 export function pctToErlcLocation(pctX: number, pctY: number): PolygonVertex {
   const mapPxX = (pctX / 100) * 29700;
   const mapPxY = (pctY / 100) * 29700;
@@ -268,6 +261,13 @@ function notify() {
   listeners.forEach((listener) => listener());
 }
 
+// Subscribers compare snapshots by identity, so a status change needs a new object.
+function setLiveApiConnected(connected: boolean) {
+  if (coordinateState.isLiveApiConnected === connected) return;
+  coordinateState = { ...coordinateState, isLiveApiConnected: connected };
+  notify();
+}
+
 function evaluatePosition(x: number, z: number) {
   // 1. Proximity to interactives
   let foundInteractive: InteractivePoint | null = null;
@@ -307,7 +307,7 @@ function evaluatePosition(x: number, z: number) {
 
 /**
  * Matches an ER:LC `Username:RobloxId` tag against the identity that the
- * Electron log watcher (or the manual override in Settings) discovered.
+ * Roblox log watcher (or the manual override in Settings) discovered.
  * Only the immutable Roblox id and the exact Roblox username are accepted:
  * character names and citizen ids are roleplay data and must never decide who
  * the player is in the game.
@@ -338,7 +338,7 @@ export function matchErlcPlayer(
 
 const killListeners = new Set<(kill: ErlcKillLog) => void>();
 let lastProcessedKillTimestamp = Math.floor(Date.now() / 1000);
-let hasInitializedKills = false;
+let hasCalibratedKills = false;
 let lastKnownPlayerString: string | null = null;
 
 function processKillLogs(
@@ -346,17 +346,19 @@ function processKillLogs(
   robloxId?: string,
   robloxUsername?: string
 ) {
-  if (!Array.isArray(killLogs) || killLogs.length === 0) return;
+  if (!Array.isArray(killLogs)) return;
 
-  // On initial fetch, calibrate timestamp to the latest existing kill so old past kills don't trigger death
-  if (!hasInitializedKills) {
-    const maxTs = killLogs.reduce((max, k) => Math.max(max, Number(k.Timestamp) || 0), 0);
-    lastProcessedKillTimestamp = Math.max(Math.floor(Date.now() / 1000), maxTs);
-    hasInitializedKills = true;
+  // The first batch after start (or a reset) only sets the watermark: kill
+  // timestamps come from the ER:LC server, whose clock may run ahead of this
+  // PC, so earlier kills must not count as new. An empty batch calibrates too,
+  // so a later first kill is still reported.
+  if (!hasCalibratedKills) {
+    const newest = killLogs.reduce((max, k) => Math.max(max, Number(k.Timestamp) || 0), 0);
+    lastProcessedKillTimestamp = Math.max(lastProcessedKillTimestamp, newest);
+    hasCalibratedKills = true;
     return;
   }
 
-  // Filter for new kills strictly greater than lastProcessedKillTimestamp
   const newKills = killLogs
     .filter((k) => Number(k.Timestamp) > lastProcessedKillTimestamp)
     .sort((a, b) => Number(a.Timestamp) - Number(b.Timestamp));
@@ -379,6 +381,25 @@ function processKillLogs(
 }
 
 let rateLimitCooldownUntil = 0;
+
+type MapKind = 'regions' | 'interactives';
+
+// Map data lives on the server; only development servers accept edits.
+async function sendMapItem(kind: MapKind, method: 'POST' | 'DELETE', body: unknown): Promise<boolean> {
+  const res = await fetch(`/api/map/${kind}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
+    body: JSON.stringify(body),
+  });
+  return res.ok;
+}
+
+async function fetchMapItems(kind: MapKind): Promise<unknown[] | null> {
+  const res = await fetch(`/api/map/${kind}`);
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => ({}));
+  return Array.isArray(data[kind]) ? data[kind] : null;
+}
 
 export const coordinateEngine = {
   getState: () => coordinateState,
@@ -416,7 +437,7 @@ export const coordinateEngine = {
    */
   resetKillWatermark: () => {
     lastProcessedKillTimestamp = Math.floor(Date.now() / 1000);
-    hasInitializedKills = false;
+    hasCalibratedKills = false;
   },
 
   /**
@@ -488,7 +509,8 @@ export const coordinateEngine = {
    *
    * The renderer never talks to api.erlc.gg and never sees the server key: the
    * key would ship in the bundle and the browser preflight is rejected anyway.
-   * `electron/server/erlc.ts` owns the shared 4s cache and the 429 cooldown.
+   * The backend (`backend-standalone/src/services/erlcQueue.js`) owns the shared
+   * cache and the 429 cooldown.
    */
   fetchErlcPlayerData: async (robloxId?: string, robloxUsername?: string) => {
     const id = String(robloxId || '').trim();
@@ -506,10 +528,14 @@ export const coordinateEngine = {
       });
 
       if (resp.status === 429 || resp.status === 503) {
+        // Throttled, not disconnected: the last state stands during the cooldown.
         rateLimitCooldownUntil = Date.now() + (resp.status === 429 ? 15_000 : 30_000);
         return null;
       }
-      if (!resp.ok) return null;
+      if (!resp.ok) {
+        setLiveApiConnected(false);
+        return null;
+      }
 
       const data = (await resp.json()) as {
         success?: boolean;
@@ -519,7 +545,7 @@ export const coordinateEngine = {
       };
 
       if (!data?.success || !data.online) {
-        coordinateState.isLiveApiConnected = false;
+        setLiveApiConnected(false);
         return null;
       }
 
@@ -531,7 +557,7 @@ export const coordinateEngine = {
       // 2. The server already matched the player by Roblox id / username
       const match = data.player || null;
       if (!match) {
-        coordinateState.isLiveApiConnected = false;
+        setLiveApiConnected(false);
         return null;
       }
 
@@ -547,13 +573,13 @@ export const coordinateEngine = {
         const street = String(match.Location.StreetName || coordinateState.streetName);
         const team = (match.Team || coordinateState.team) as CoordinateState['team'];
 
-        coordinateState.isLiveApiConnected = true;
         coordinateEngine.updatePosition(lx, lz, postal, street, team);
       }
 
-      coordinateState.isLiveApiConnected = true;
+      setLiveApiConnected(true);
       return match;
     } catch {
+      setLiveApiConnected(false);
       return null;
     }
   },
@@ -572,16 +598,7 @@ export const coordinateEngine = {
     coordinateEngine.updatePosition(coordinateState.x, coordinateState.z);
 
     try {
-      if (typeof window !== 'undefined' && window.electronAPI?.db?.saveRegion) {
-        await window.electronAPI.db.saveRegion(zone);
-      } else {
-        await fetch('/api/map/regions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(zone),
-        });
-      }
-      return true;
+      return await sendMapItem('regions', 'POST', zone);
     } catch (err) {
       console.error('[CoordinateEngine] Error saving region:', err);
       return false;
@@ -593,16 +610,7 @@ export const coordinateEngine = {
     coordinateEngine.updatePosition(coordinateState.x, coordinateState.z);
 
     try {
-      if (typeof window !== 'undefined' && window.electronAPI?.db?.deleteRegion) {
-        await window.electronAPI.db.deleteRegion(id);
-      } else {
-        await fetch('/api/map/regions', {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id }),
-        });
-      }
-      return true;
+      return await sendMapItem('regions', 'DELETE', { id });
     } catch (err) {
       console.error('[CoordinateEngine] Error deleting region:', err);
       return false;
@@ -619,16 +627,7 @@ export const coordinateEngine = {
     coordinateEngine.updatePosition(coordinateState.x, coordinateState.z);
 
     try {
-      if (typeof window !== 'undefined' && window.electronAPI?.db?.saveInteractive) {
-        await window.electronAPI.db.saveInteractive(point);
-      } else {
-        await fetch('/api/map/interactives', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(point),
-        });
-      }
-      return true;
+      return await sendMapItem('interactives', 'POST', point);
     } catch (err) {
       console.error('[CoordinateEngine] Error saving interactive:', err);
       return false;
@@ -640,16 +639,7 @@ export const coordinateEngine = {
     coordinateEngine.updatePosition(coordinateState.x, coordinateState.z);
 
     try {
-      if (typeof window !== 'undefined' && window.electronAPI?.db?.deleteInteractive) {
-        await window.electronAPI.db.deleteInteractive(id);
-      } else {
-        await fetch('/api/map/interactives', {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id }),
-        });
-      }
-      return true;
+      return await sendMapItem('interactives', 'DELETE', { id });
     } catch (err) {
       console.error('[CoordinateEngine] Error deleting interactive:', err);
       return false;
@@ -658,31 +648,9 @@ export const coordinateEngine = {
 
   syncFromDatabase: async () => {
     try {
-      if (typeof window !== 'undefined' && window.electronAPI?.db) {
-        if (window.electronAPI.db.getRegions) {
-          const regions = await window.electronAPI.db.getRegions();
-          if (Array.isArray(regions)) {
-            customZones = regions;
-          }
-        }
-        if (window.electronAPI.db.getInteractives) {
-          const interactives = await window.electronAPI.db.getInteractives();
-          if (Array.isArray(interactives)) {
-            customInteractives = interactives;
-          }
-        }
-      } else {
-        const regRes = await fetch('/api/map/regions');
-        if (regRes.ok) {
-          const data = await regRes.json();
-          if (Array.isArray(data.regions)) customZones = data.regions;
-        }
-        const intRes = await fetch('/api/map/interactives');
-        if (intRes.ok) {
-          const data = await intRes.json();
-          if (Array.isArray(data.interactives)) customInteractives = data.interactives;
-        }
-      }
+      const [regions, interactives] = await Promise.all([fetchMapItems('regions'), fetchMapItems('interactives')]);
+      if (regions) customZones = regions as BoundingZone[];
+      if (interactives) customInteractives = interactives as InteractivePoint[];
       coordinateEngine.updatePosition(coordinateState.x, coordinateState.z);
     } catch (err) {
       console.warn('[CoordinateEngine] Database sync fallback:', err);
