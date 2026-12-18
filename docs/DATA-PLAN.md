@@ -1,6 +1,6 @@
 # NightOS data plan (Phase D2)
 
-Branch `data-model`. Built on `docs/DATA-AUDIT.md`. Every change is marked
+Branch `data-model`. Built on the data audit (removed from the tree on December 17; see the git history). Every change is marked
 **additive** (new collections, new fields on new documents, new indexes,
 "warn" validators, code that writes new shapes) or **migration** (changes
 existing documents; needs the owner's approval, recorded below).

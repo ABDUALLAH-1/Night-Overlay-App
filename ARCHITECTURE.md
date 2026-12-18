@@ -46,14 +46,13 @@
 
 ### Running & Developing the Desktop App
 ```bash
-# Dev: starts the local backend on :20025 if needed, then `npm run tauri:dev`
-start-dev.bat
-# Or only the app (PowerShell execution policy workaround):
+# Dev: start the backend (port 20025), then the app
+cd backend-standalone && node index.js
 cmd /c "npm run tauri:dev"
 
 # Front-end build (tsc + vite into dist/):
 cmd /c "npm run build"
-# Installer (NSIS):
+# Installer (NSIS); releases are built on GitHub instead (README, "Release"):
 cmd /c "npm run tauri:build"
 ```
 
@@ -151,8 +150,8 @@ NightOS Overlay/
 │       └── utils.ts            # clsx / twMerge utility
 │
 ├── public/                     # Static assets and prebuilt iframe apps (see public/VENDOR.md)
-├── build-resources/            # Application icons, Windows packaging resources & BrandKit
-├── scripts/                    # Development, branding, database and test scripts
+├── build-resources/            # Logo source art and icons (`npm run brand` regenerates the icons)
+├── scripts/                    # Test runners, translation check, branding
 ├── tests/                      # Avatar self-tests (helpers in tests/helpers/avatar)
 ├── backend-standalone/         # Standalone Express API backend for remote VPS deployment
 ├── package.json                # Dependencies & build scripts
@@ -297,7 +296,7 @@ Checks (also run by `.github/workflows/ci.yml` on Windows for every PR and every
 - **Rust:** `cargo check` in `src-tauri`.
 - **Avatar Self-Tests (`npm run test:avatar`):** 33/33 passing.
 - **Backend tests:** `npm test` in `backend-standalone` (mocked, no database).
-- **Installer Build:** `start-build.bat` (NSIS setup `.exe` in `release\`). It builds outside the project folder because `windres` fails on the space in its path, and with `CARGO_BUILD_JOBS=1` because the build PC has 4 GB RAM. Release steps are in the README.
+- **Installer Build:** the Release workflow (`.github/workflows/release.yml`) builds and publishes the NSIS installer when a `vX.Y.Z` tag is pushed. Release steps are in the README.
 
 ---
 
@@ -399,7 +398,7 @@ The desktop application employs a secure BFF pattern:
 
 ### 8.5 Backend Availability
 - The Electron-era embedded backend and direct MongoDB fallback were removed. The local shell proxies to exactly one backend; if it is unreachable, `/api` calls return `502 backend_unreachable`, and backend errors are returned to the caller unchanged.
-- For development, `start-dev.bat` starts `backend-standalone` locally on port `20025`.
+- For development, run `backend-standalone` locally (`node index.js`, port `20025`); debug builds proxy to it.
 
 ### 8.6 Operational Endpoints
 | Endpoint | Method | Auth | Description |

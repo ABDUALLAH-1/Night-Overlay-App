@@ -23,8 +23,7 @@
     "test:rust": "node scripts/rust-tests.mjs",
     "test:proxy": "node scripts/proxy-smoke.mjs",
     "test:auth": "node scripts/backend-auth-test.mjs",
-    "brand": "node scripts/process-brand.cjs",
-    "db:reset": "node scripts/full-reset-db.cjs"
+    "brand": "node scripts/process-brand.cjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",
@@ -55,7 +54,6 @@
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
     "autoprefixer": "^10.5.6",
-    "mongodb": "^7.7.0",
     "oxlint": "^1.81.0",
     "png-to-ico": "^3.0.2",
     "postcss": "^8.5.28",
