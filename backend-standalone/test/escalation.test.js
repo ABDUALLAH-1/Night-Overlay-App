@@ -116,7 +116,7 @@ async function test(name, fn) {
 
   await test('A deny always wins over an allow, except for the Owner', async () => {
     const suspendedChief = perms(
-      { staffRank: 'supervisor', discordSync: fromRoles('👮🏻〡Police Chief', 'Suspended From Police') },
+      { discordSync: fromRoles('ᴺᵀ Supervisor', '👮🏻〡Police Chief', 'Suspended From Police') },
       { job: { name: 'police', grade: 10 } }
     );
     for (const key of POLICE_KEYS) assert.ok(!has(suspendedChief, key), `suspended chief kept ${key}`);
