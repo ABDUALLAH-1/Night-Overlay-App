@@ -10,7 +10,8 @@ const { erlcEventWorker } = require('../services/erlcEventWorker');
 const { protectedLimiter } = require('../middleware/rateLimiter');
 const { requireAuth } = require('../middleware/auth');
 const { getDb } = require('../db');
-const { isStaff, checkCommand, auditCommand } = require('../services/serverCommands');
+const { checkCommand, auditCommand, commandPermission, COMMAND_LEVELS } = require('../services/serverCommands');
+const { can } = require('../middleware/permissions');
 const { findPoliceCharacter } = require('../services/policeRoster');
 const logger = require('../logger');
 
@@ -29,7 +30,7 @@ function splitPlayerTag(tag) {
  * everyone else sees only themselves.
  */
 async function seesWholeServer(req) {
-  if (isStaff(req.account)) return true;
+  if (await can(req, 'admin.players.view')) return true;
   const db = getDb();
   if (!db) return false;
   const police = await findPoliceCharacter(db, req.robloxUser.id, req.citizen?.citizenId);
@@ -153,7 +154,14 @@ router.post('/api/server/command', protectedLimiter, requireAuth, async (req, re
   const db = getDb();
   const raw = req.body?.command;
 
-  if (!isStaff(req.account)) {
+  let mayCommand = false;
+  try {
+    for (const key of COMMAND_LEVELS) if (await can(req, key)) mayCommand = true;
+  } catch (err) {
+    logger.error('[ERLC] Permission check failed:', { error: err.message }, req.id);
+    return res.status(500).json({ error: 'internal_error' });
+  }
+  if (!mayCommand) {
     await auditCommand(db, req, { type: 'server_command_refused', reason: 'not_staff', command: String(raw ?? '').slice(0, 200) });
     return res.status(403).json({ error: 'staff_required', message: 'Only Night Town staff may send server commands.' });
   }
@@ -165,6 +173,12 @@ router.post('/api/server/command', protectedLimiter, requireAuth, async (req, re
       return res.status(400).json({ error: 'missing_command', message: 'Command string is required' });
     }
     return res.status(403).json({ error: 'command_not_allowed', reason: check.reason, message: 'This command is not allowed from the overlay.' });
+  }
+
+  const needed = commandPermission(check.command);
+  if (!(await can(req, needed))) {
+    await auditCommand(db, req, { type: 'server_command_refused', reason: 'rank_too_low', command: check.command });
+    return res.status(403).json({ error: 'permission_required', permission: needed, message: 'Your rank does not allow this command.' });
   }
 
   try {

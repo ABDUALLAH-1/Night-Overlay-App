@@ -117,17 +117,43 @@ async function loadInventory(db, citizenId) {
 }
 
 /**
- * Saves the client's 24 slots. A client that sends the revision it last saw
- * is refused (409, with the stored items) when the server changed the
- * inventory since, e.g. another citizen gave it an item.
+ * Saves the client's 24 slots, which may only rearrange the stored items
+ * (move, swap, split, merge): anything else is refused with 403
+ * inventory_items_changed and the stored items. A client that sends the
+ * revision it last saw is refused (409, with the stored items) when the
+ * server changed the inventory since, e.g. another citizen gave it an item.
  */
 async function saveInventory(db, { citizenId, robloxId, items, revision }) {
   if (!(await ownedCharacter(db, citizenId, robloxId))) return NOT_OWNED;
   const { items: cleaned, error } = cleanInventory(items);
   if (error) return error;
-  const { doc, items: stored } = await loadInventory(db, citizenId);
+  const { doc, items: stored, usable } = await loadInventory(db, citizenId);
+  // Required here: items.js builds on this module.
+  const { rearrangeOf } = require('./items');
+  // Stored items are compared as they would be saved (e.g. no card PIN in metadata).
+  const comparable = stored.map((slot) => (slot ? cleanItem(slot) || slot : null));
+  const rearranged = usable ? rearrangeOf(comparable, cleaned) : null;
+  if (!rearranged) {
+    // A stale client sees the conflict first, so it adopts the newer items.
+    if (revision !== undefined && inventoryRevision(doc) !== revision) {
+      return {
+        status: 409,
+        body: { success: false, error: 'inventory_changed', message: 'The inventory changed on the server.', items: stored, revision: inventoryRevision(doc) },
+      };
+    }
+    return {
+      status: 403,
+      body: {
+        success: false,
+        error: 'inventory_items_changed',
+        message: 'Items can only be moved here; they are added and removed by the server.',
+        items: stored,
+        revision: inventoryRevision(doc),
+      },
+    };
+  }
   const now = nextRevisionDate(doc);
-  const set = { citizenId, characterCitizenId: citizenId, items: cleaned, updatedAt: now };
+  const set = { citizenId, characterCitizenId: citizenId, items: rearranged, updatedAt: now };
 
   if (revision === undefined) {
     await db.collection('inventories').updateOne({ citizenId }, { $set: set }, { upsert: true });
@@ -419,6 +445,11 @@ async function setVehicleState(db, { robloxId, plate, state, garage }) {
 module.exports = {
   INVENTORY_SLOTS,
   VEHICLE_STATES,
+  fail,
+  ownedCharacter,
+  loadInventory,
+  replaceInventory,
+  addToSlots,
   cleanInventory,
   findInventoryDoc,
   inventoryRevision,

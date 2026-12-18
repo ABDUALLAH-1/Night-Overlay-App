@@ -31,7 +31,8 @@ const STAFF_RANKS = [
 const g = (grade, id, label, labelAr, permissions = [], isBoss = false) => ({ grade, id, label, labelAr, salary: 0, isBoss, permissions });
 const u = (unitId, label, permissions = [], leadPermissions = []) => ({ unitId, label, permissions, leadPermissions });
 
-const LE_OFFICER = ['police.powers', 'mdt.read', 'mdt.write', 'fines.issue', 'server.command.police'];
+// ER:LC server commands are staff-only (owner, 18 Dec); ranks get them from the dashboard.
+const LE_OFFICER = ['police.powers', 'mdt.read', 'mdt.write', 'fines.issue'];
 const LE_BOSS = [...LE_OFFICER, 'police.supervise', 'mdt.warrant.issue', 'jobs.assign.own'];
 const LE_TOP = [...LE_BOSS, 'jobs.assign.law_enforcement'];
 // Units shared by every law-enforcement job (section 5.5).
@@ -194,7 +195,8 @@ const ROLE_MAPPINGS = [
   ...m('staff_function', { permissions: ['events.host', 'server.command.basic'] }, 'ᴺᵀ Host RA', 'ᴺᵀ Map Host', 'ᴺᵀ Scenario Organizer'),
   ...m('staff_function', { permissions: ['applications.review'] }, 'ᴺᵀ Apply Team'),
   ...m('badge', { badge: 'staff' }, 'ᴺᵀ Management'),
-  ...m('modifier', { deny: ['admin.*', 'server.command.*'] }, 'ᴺᵀ Vacation From Management'),
+  // On vacation: the same powers stop as when fired, but the rank is kept.
+  ...m('modifier', { deny: STAFF_DENY }, 'ᴺᵀ Vacation From Management'),
   ...m('modifier', { deny: STAFF_DENY, dropStaffRank: true }, 'ᴺᵀ Fired From Management'),
   ...[1, 2, 3].flatMap((level) => m('record', { record: 'staffWarn', level }, `ᴺᵀ Staff Warning ${level}`)),
   ...m('badge', { badge: 'admin_of_the_week' }, 'ᴺᵀ Admin Of The Week'),
@@ -229,7 +231,7 @@ const ROLE_MAPPINGS = [
   ...m('job_unit', { jobId: null, jobCategory: 'police', unitId: 'negotiation', lead: false }, '🎖〡Negotiation'),
   // 5.6 police discipline
   ...[1, 2, 3].flatMap((level) => m('record', { record: 'pdWarn', level }, `PD Warn [ ${level} ]`)),
-  ...m('modifier', { deny: ['police.*', 'mdt.*', 'server.command.police'] }, 'Suspended From Police'),
+  ...m('modifier', { deny: ['police.*', 'mdt.*', 'fines.issue', 'server.command.police'] }, 'Suspended From Police'),
   ...m('modifier', { deny: [], removeJobs: ['police', 'sheriff'] }, 'Fired From Police', 'Retired From Police'),
   // 5.7 justice
   ...m('job_grade', { jobId: 'doj', grade: 4 }, 'ᴺᵀ Chief of Justice'),

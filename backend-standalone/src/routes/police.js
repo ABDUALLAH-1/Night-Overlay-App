@@ -6,7 +6,7 @@
 
 const express = require('express');
 const { getDb } = require('../db');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, policeSuspended } = require('../middleware/auth');
 const { protectedLimiter } = require('../middleware/rateLimiter');
 const logger = require('../logger');
 const {
@@ -45,7 +45,8 @@ async function requireOfficer(req, res, next) {
   try {
     const requested = req.citizen?.citizenId ?? (typeof req.query.citizenId === 'string' ? req.query.citizenId : null);
     const character = await findPoliceCharacter(db, req.robloxUser.id, requested);
-    const officer = character && (await upsertOfficer(db, character));
+    // A suspended officer (Discord modifier) is refused before anything is written.
+    const officer = character && !(await policeSuspended(req)) && (await upsertOfficer(db, character));
     if (!officer) {
       return res.status(403).json({
         ok: false,

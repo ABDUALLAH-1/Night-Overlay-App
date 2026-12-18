@@ -12,8 +12,19 @@ const accounts = require('./accounts');
 // ERLC_COMMAND_ALLOWLIST (comma list, e.g. ":h,:m") replaces it when set.
 const DEFAULT_ALLOWED_COMMANDS = [':h', ':m', ':pm', ':wanted', ':unwanted', ':jail', ':unjail', ':refresh'];
 
-// Account roles (accounts.roles, assigned in the database) that may send commands.
-const STAFF_ROLES = ['staff', 'admin'];
+// Which permission each command needs. Anything else on the allowlist needs
+// server.command.admin. Ranks get these keys from the permission config.
+const COMMAND_PERMISSIONS = {
+  ':h': 'server.command.basic',
+  ':m': 'server.command.basic',
+  ':pm': 'server.command.basic',
+  ':refresh': 'server.command.basic',
+  ':wanted': 'server.command.police',
+  ':unwanted': 'server.command.police',
+  ':jail': 'server.command.police',
+  ':unjail': 'server.command.police',
+};
+const COMMAND_LEVELS = ['server.command.basic', 'server.command.police', 'server.command.admin'];
 
 const MAX_COMMAND_LENGTH = 200;
 
@@ -25,9 +36,10 @@ function allowedCommands() {
   return new Set(fromEnv.length ? fromEnv : DEFAULT_ALLOWED_COMMANDS);
 }
 
-function isStaff(account) {
-  const roles = Array.isArray(account?.roles) ? account.roles : [];
-  return roles.some((role) => STAFF_ROLES.includes(String(role).toLowerCase()));
+/** The permission key a checked command needs. */
+function commandPermission(command) {
+  const name = String(command).trim().split(/\s+/)[0].toLowerCase();
+  return COMMAND_PERMISSIONS[name] || 'server.command.admin';
 }
 
 /**
@@ -58,10 +70,11 @@ async function auditCommand(db, req, entry) {
 
 module.exports = {
   DEFAULT_ALLOWED_COMMANDS,
-  STAFF_ROLES,
+  COMMAND_PERMISSIONS,
+  COMMAND_LEVELS,
   MAX_COMMAND_LENGTH,
   allowedCommands,
-  isStaff,
+  commandPermission,
   checkCommand,
   auditCommand,
 };
