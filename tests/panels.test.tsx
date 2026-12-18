@@ -12,6 +12,9 @@ import { checkModuleAccess } from '../src/lib/overlaySystems';
 import { runOverlaySystem, type KeybindHandlers } from '../src/hooks/useOverlayKeybinds';
 import { usePanels, type PanelControls, type PanelOpenState } from '../src/modules/usePanels';
 import { ModuleErrorBoundary } from '../src/modules/ModuleErrorBoundary';
+import { isRearrange, sameKind } from '../src/lib/inventoryRules';
+import { gameStore, BLANK_CHARACTER_TEMPLATE } from '../src/lib/gameStore';
+import type { InventoryItem } from '../src/types';
 
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -238,4 +241,70 @@ await test('a crashing module shows its own notice; the others keep rendering; r
 });
 
 await act(async () => root.unmount());
+
+// ─── Inventory: rearrange only (roles & permissions, finding A1) ───────────
+const item = (name: string, count: number, metadata?: Record<string, unknown>): InventoryItem => ({
+  id: name, name, label: name, count, icon: '', weight: 0.1, ...(metadata ? { metadata } : {}),
+});
+const slots = (...items: (InventoryItem | null)[]) => [...items, ...Array(24 - items.length).fill(null)];
+
+await test('inventory rule: moves, swaps, splits and merges are rearranges', () => {
+  const before = slots(item('water', 3), item('phone', 1));
+  assert.ok(isRearrange(before, slots(null, item('phone', 1), item('water', 3))), 'move');
+  assert.ok(isRearrange(before, slots(item('water', 1), item('phone', 1), item('water', 2))), 'split');
+  assert.ok(isRearrange(slots(item('water', 1), item('water', 2)), slots(item('water', 3))), 'merge');
+});
+
+await test('inventory rule: adding, removing, recounting or editing metadata is not', () => {
+  const before = slots(item('water', 3), item('phone', 1));
+  assert.ok(!isRearrange(before, slots(item('water', 3), item('phone', 1), item('police_badge', 1))), 'added an item');
+  assert.ok(!isRearrange(before, slots(item('water', 3))), 'removed an item');
+  assert.ok(!isRearrange(before, slots(item('water', 9), item('phone', 1))), 'more of an item');
+  assert.ok(!isRearrange(slots(item('id', 1, { name: 'A' })), slots(item('id', 1, { name: 'B' }))), 'metadata');
+  assert.ok(!sameKind(item('id', 1, { name: 'A' }), item('id', 1, { name: 'B' })), 'different metadata never merge');
+});
+
+type SaveAnswer = Awaited<ReturnType<NonNullable<NonNullable<typeof window.nightosAPI>['db']>['updateInventory']>>;
+const saves: unknown[][] = [];
+let saveAnswer: SaveAnswer = { success: true };
+const refusals: string[] = [];
+window.addEventListener('night:inventory-refused', (e) => refusals.push((e as CustomEvent).detail.reason));
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+function loadCharacter(inventory: (InventoryItem | null)[]) {
+  (window as unknown as { nightosAPI: unknown }).nightosAPI = {
+    db: {
+      updateInventory: async (_id: string, items: unknown[]) => {
+        saves.push(items);
+        return saveAnswer;
+      },
+    },
+  };
+  gameStore.setCharactersFromServer([{ ...BLANK_CHARACTER_TEMPLATE, citizenId: 'C1', inventory }]);
+  gameStore.selectCharacter(0);
+  saves.length = 0;
+  refusals.length = 0;
+}
+
+await test('inventory store: a change that is not a rearrange is never sent', async () => {
+  loadCharacter(slots(item('water', 3)));
+  const ok = gameStore.updateInventorySlots(slots(item('water', 3), item('police_badge', 1)));
+  await flush();
+  assert.equal(ok, false);
+  assert.equal(saves.length, 0, 'a forged item reached the server');
+  assert.equal(gameStore.getActiveCharacter().inventory?.[1], null);
+});
+
+await test('inventory store: a refused save puts back what the server holds and tells the panel', async () => {
+  loadCharacter(slots(item('water', 3)));
+  saveAnswer = { success: false, refused: true, error: 'inventory_items_changed' };
+  assert.equal(gameStore.updateInventorySlots(slots(null, item('water', 3))), true);
+  assert.equal(gameStore.getActiveCharacter().inventory?.[1]?.name, 'water', 'the move shows at once');
+  await flush();
+  assert.equal(saves.length, 1);
+  assert.equal(gameStore.getActiveCharacter().inventory?.[0]?.name, 'water', 'not reverted to the server copy');
+  assert.deepEqual(refusals, ['inventory_items_changed']);
+  saveAnswer = { success: true };
+});
+
 console.log(`panel behaviour: ${passed} passed`);

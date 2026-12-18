@@ -249,11 +249,14 @@ export function DevMenuBar({
                 <div className="flex items-center gap-1 ml-auto">
                   <span className="text-[10px] text-zinc-400">Bag:</span>
                   <button
-                    onClick={() => {
-                      toggleInventoryItem({ name: 'phone', label: 'NightPhone', icon: '📱', weight: 0.3 });
-                      toast.info('Inventory Item', {
-                        description: hasItem('phone') ? 'Removed NightPhone from Bag' : 'Added NightPhone to Bag',
-                      });
+                    onClick={async () => {
+                      const had = hasItem('phone');
+                      const res = await toggleInventoryItem('phone');
+                      if (res.success) {
+                        toast.info('Inventory Item', { description: had ? 'Removed NightPhone from Bag' : 'Added NightPhone to Bag' });
+                      } else {
+                        toast.error('Inventory Item', { description: `The server refused: ${res.error}` });
+                      }
                     }}
                     className={`px-2 py-0.5 rounded text-[10px] font-mono border ${
                       hasItem('phone') ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40' : 'bg-white/5 text-zinc-500 border-white/5'
@@ -262,11 +265,14 @@ export function DevMenuBar({
                     NightPhone {hasItem('phone') ? '✓' : '✗'}
                   </button>
                   <button
-                    onClick={() => {
-                      toggleInventoryItem({ name: 'radio', label: 'NightRadio', icon: '📻', weight: 0.8 });
-                      toast.info('Inventory Item', {
-                        description: hasItem('radio') ? 'Removed NightRadio from Bag' : 'Added NightRadio to Bag',
-                      });
+                    onClick={async () => {
+                      const had = hasItem('radio');
+                      const res = await toggleInventoryItem('radio');
+                      if (res.success) {
+                        toast.info('Inventory Item', { description: had ? 'Removed NightRadio from Bag' : 'Added NightRadio to Bag' });
+                      } else {
+                        toast.error('Inventory Item', { description: `The server refused: ${res.error}` });
+                      }
                     }}
                     className={`px-2 py-0.5 rounded text-[10px] font-mono border ${
                       hasItem('radio') ? 'bg-orange-500/20 text-orange-300 border-orange-500/40' : 'bg-white/5 text-zinc-500 border-white/5'
@@ -275,11 +281,14 @@ export function DevMenuBar({
                     NightRadio {hasItem('radio') ? '✓' : '✗'}
                   </button>
                   <button
-                    onClick={() => {
-                      toggleInventoryItem({ name: 'police_badge', label: 'NightBadge', icon: '🛡️', weight: 0.2 });
-                      toast.info('Inventory Item', {
-                        description: hasItem('police_badge') ? 'Removed NightBadge from Bag' : 'Added NightBadge to Bag',
-                      });
+                    onClick={async () => {
+                      const had = hasItem('police_badge');
+                      const res = await toggleInventoryItem('police_badge');
+                      if (res.success) {
+                        toast.info('Inventory Item', { description: had ? 'Removed NightBadge from Bag' : 'Added NightBadge to Bag' });
+                      } else {
+                        toast.error('Inventory Item', { description: `The server refused: ${res.error}` });
+                      }
                     }}
                     className={`px-2 py-0.5 rounded text-[10px] font-mono border ${
                       hasItem('police_badge') ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-white/5 text-zinc-500 border-white/5'

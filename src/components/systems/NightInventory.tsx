@@ -1,28 +1,15 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Send, Zap, Package } from 'lucide-react';
 import { toast } from 'sonner';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
-import { useGameStore } from '@/lib/gameStore';
+import { useGameStore, EMPTY_INVENTORY } from '@/lib/gameStore';
+import { sameKind } from '@/lib/inventoryRules';
 import { useTranslation } from '@/i18n';
 import type { InventoryItem } from '@/types';
 
 const MAX_WEIGHT_KG = 20.0;
 const TOTAL_SLOTS = 24; // 3 rows of 8 columns for a balanced horizontal HUD
-
-// Initial sample items distributed in the 24-slot horizontal grid
-const INITIAL_ITEMS: (InventoryItem | null)[] = [
-  { id: '1', name: 'lockpick', label: 'Lockpick', count: 3, icon: '🔓', weight: 0.2, description: 'Used to bypass locks', useTime: 4000 },
-  { id: '2', name: 'water', label: 'Water Bottle', count: 5, icon: '💧', weight: 0.5, description: 'Restores hydration', useTime: 2000 },
-  { id: '3', name: 'medkit', label: 'First Aid Kit', count: 2, icon: '🩹', weight: 1.2, description: 'Restores player health', useTime: 3500 },
-  { id: '4', name: 'repairkit', label: 'Repair Kit', count: 1, icon: '🔧', weight: 3.5, description: 'Fixes damaged vehicles', useTime: 5000 },
-  { id: '5', name: 'burger', label: 'Burger', count: 4, icon: '🍔', weight: 0.3, description: 'Restores hunger', useTime: 2500 },
-  null,
-  { id: '6', name: 'radio', label: 'NightRadio', count: 1, icon: '📻', weight: 0.8, description: 'Used for tactical comms', useTime: 1000 },
-  { id: '7', name: 'handcuffs', label: 'Handcuffs', count: 1, icon: '⛓️', weight: 0.5, description: 'Used to restrain suspects', useTime: 1500 },
-  // Remaining empty slots to complete 24 slots (3 rows x 8 columns)
-  ...Array(16).fill(null),
-];
 
 interface NightInventoryProps {
   isOpen: boolean;
@@ -40,13 +27,20 @@ export function NightInventory({
   onOpenBadge,
 }: NightInventoryProps) {
   const { t } = useTranslation();
-  const { activeCharacter, updateInventorySlots, isPolice, transferInventoryItem } = useGameStore();
-  const slots = activeCharacter.inventory || INITIAL_ITEMS;
+  const { activeCharacter, updateInventorySlots, isPolice, transferInventoryItem, useInventoryItem: consumeItem } = useGameStore();
+  const slots = activeCharacter.inventory || [...EMPTY_INVENTORY];
 
   const setSlots = (updater: ((prev: (InventoryItem | null)[]) => (InventoryItem | null)[]) | ((InventoryItem | null)[])) => {
     const nextSlots = typeof updater === 'function' ? updater(slots) : updater;
     updateInventorySlots(nextSlots);
   };
+
+  // The server refused a change: the store already put its copy back.
+  useEffect(() => {
+    const onRefused = () => toast.error(t('inventory.refused_title'), { description: t('inventory.refused_desc') });
+    window.addEventListener('night:inventory-refused', onRefused);
+    return () => window.removeEventListener('night:inventory-refused', onRefused);
+  }, [t]);
 
   const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
   const [draggedSlot, setDraggedSlot] = useState<number | null>(null);
@@ -127,8 +121,8 @@ export function NightInventory({
 
       if (!sourceItem) return copy;
 
-      // If target has same item, merge stacks
-      if (targetItem && targetItem.name === sourceItem.name) {
+      // Same item with the same metadata: merge stacks (the server allows it)
+      if (targetItem && sameKind(targetItem, sourceItem)) {
         copy[targetIndex] = {
           ...targetItem,
           count: targetItem.count + sourceItem.count,
@@ -254,20 +248,15 @@ export function NightInventory({
       await executeActionWithProgress(item.useTime, `Using ${item.label}...`);
     }
 
-    // Deduct count
-    setSlots((prev) => {
-      const copy = [...prev];
-      if (item.count - 1 <= 0) {
-        copy[index] = null;
-      } else {
-        copy[index] = { ...item, count: item.count - 1 };
-      }
-      return copy;
-    });
-
-    toast.info('Item Used', {
-      description: `Successfully used ${item.label}`,
-    });
+    // The server removes one and applies the effect.
+    const res = await consumeItem(index);
+    if (res.success) {
+      toast.info(t('inventory.item_used'), { description: t('inventory.item_used_desc', { label: item.label }) });
+    } else {
+      toast.error(t('inventory.use_failed'), {
+        description: res.error === 'not_available' ? t('inventory.use_not_available') : res.error || t('inventory.use_failed'),
+      });
+    }
   };
 
   const occupiedCount = slots.filter(Boolean).length;
