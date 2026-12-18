@@ -10,7 +10,6 @@ import type {
   AvatarApiErrorBody,
   AvatarApiErrorCode,
   AvatarDraft,
-  AvatarOAuthStatus,
   AvatarProfile,
   AvatarProfileSummary,
   AvatarUser,
@@ -107,27 +106,6 @@ export interface ImportedAvatar {
 }
 
 export const avatarApi = {
-  getOAuthStatus: async (): Promise<AvatarOAuthStatus> => {
-    const data = await request<{ status: AvatarOAuthStatus }>('/api/avatar/oauth/status');
-    return data.status;
-  },
-
-  startOAuth: async (): Promise<{
-    authorizationUrl: string;
-    redirectUri: string;
-    opened: boolean;
-  }> => {
-    return request('/api/avatar/oauth/start', { method: 'POST', body: {} });
-  },
-
-  disconnectOAuth: async (): Promise<AvatarOAuthStatus> => {
-    const data = await request<{ status: AvatarOAuthStatus }>(
-      '/api/avatar/oauth/disconnect',
-      { method: 'POST', body: {} }
-    );
-    return data.status;
-  },
-
   resolveUser: async (input: {
     userId?: string;
     username?: string;

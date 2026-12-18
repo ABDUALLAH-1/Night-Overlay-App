@@ -4,7 +4,18 @@
 
 const assert = require('node:assert');
 const { createMemoryDb } = require('./helpers/memoryDb');
-const { saveInventory, giveItem, updatePin, setVehicleState, cleanInventory } = require('../src/services/characterData');
+const {
+  saveInventory,
+  giveItem,
+  getPinState,
+  setPin,
+  verifyAtmPin,
+  PIN_MAX_FAILURES,
+  PIN_LOCK_MS,
+  setVehicleState,
+  cleanInventory,
+} = require('../src/services/characterData');
+const { hashPin, verifyPin, isPinHash } = require('../src/services/pinHash');
 
 const slots = (...items) => [...items, ...Array(24 - items.length).fill(null)];
 const water = (count) => ({ id: 'w', name: 'water', label: 'Water', count, icon: '💧', weight: 0.5 });
@@ -187,17 +198,87 @@ async function runTests() {
     console.log('✓ A lost hand-back is raised with the item');
   }
 
-  // PIN: 4 digits, owner only, card updated
+  // PIN hashing format
+  {
+    const stored = await hashPin('4321');
+    assert.ok(/^scrypt\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/.test(stored), 'scrypt$<salt>$<hash>');
+    assert.notStrictEqual(await hashPin('4321'), stored, 'a fresh salt every time');
+    assert.strictEqual(await verifyPin('4321', stored), true);
+    assert.strictEqual(await verifyPin('4320', stored), false);
+    assert.strictEqual(await verifyPin('4321', '4321'), false, 'a plaintext value is never a match');
+    assert.strictEqual(isPinHash(stored), true);
+    assert.strictEqual(isPinHash('1234'), false);
+    await assert.rejects(hashPin('12345'));
+    console.log('✓ PIN hash format');
+  }
+
+  // PIN: no default, first set clears every plaintext copy, owner only
   {
     const db = freshDb();
-    assert.strictEqual((await updatePin(db, { citizenId: '101', robloxId: 'r1', pin: '12345' })).status, 400);
-    assert.strictEqual((await updatePin(db, { citizenId: '101', robloxId: 'r1', pin: 1234 })).status, 400);
-    assert.strictEqual((await updatePin(db, { citizenId: '101', robloxId: 'r2', pin: '4321' })).status, 403);
-    assert.strictEqual((await updatePin(db, { citizenId: '101', robloxId: 'r1', pin: '4321' })).status, 200);
+    db.docs('characters')[0].pin = '1234';
+    assert.deepStrictEqual((await getPinState(db, { citizenId: '101', robloxId: 'r1' })).body,
+      { success: true, pinSet: false, locked: false, lockedUntil: null }, 'a plaintext PIN does not count as set');
+    assert.strictEqual((await verifyAtmPin(db, { citizenId: '101', robloxId: 'r1', pin: '1234' })).body.error, 'pin_not_set',
+      'the old plaintext or default PIN never opens the ATM');
+
+    assert.strictEqual((await setPin(db, { citizenId: '101', robloxId: 'r1', pin: '12345' })).status, 400);
+    assert.strictEqual((await setPin(db, { citizenId: '101', robloxId: 'r1', pin: 1234 })).status, 400);
+    assert.strictEqual((await setPin(db, { citizenId: '101', robloxId: 'r2', pin: '4321' })).status, 403);
+    const first = await setPin(db, { citizenId: '101', robloxId: 'r1', pin: '4321' });
+    assert.strictEqual(first.status, 200);
+    assert.ok(!JSON.stringify(first.body).includes('4321') && !('pinHash' in first.body), 'never answers with the PIN or hash');
+
     const char = db.docs('characters')[0];
-    assert.deepStrictEqual([char.pin, char.bankPin], ['4321', '4321']);
-    assert.strictEqual(inventoryOf(db, '101')[2].metadata.cardPin, '4321');
-    console.log('✓ PIN changes are saved');
+    assert.ok(isPinHash(char.pinHash));
+    assert.strictEqual(char.pin, undefined);
+    assert.strictEqual(char.bankPin, undefined);
+    assert.ok(!('cardPin' in inventoryOf(db, '101')[2].metadata), 'the card item loses its plaintext PIN');
+    console.log('✓ First PIN is hashed and plaintext copies are cleared');
+  }
+
+  // Changing the PIN needs the current one; verify opens an ATM session
+  {
+    const db = freshDb();
+    await setPin(db, { citizenId: '101', robloxId: 'r1', pin: '4321' });
+    assert.strictEqual((await setPin(db, { citizenId: '101', robloxId: 'r1', pin: '1111' })).body.error, 'pin_incorrect');
+    assert.strictEqual((await setPin(db, { citizenId: '101', robloxId: 'r1', pin: '1111', currentPin: '0000' })).body.error, 'pin_incorrect');
+    assert.strictEqual((await setPin(db, { citizenId: '101', robloxId: 'r1', pin: '1111', currentPin: '4321' })).status, 200);
+
+    const ok = await verifyAtmPin(db, { citizenId: '101', robloxId: 'r1', pin: '1111' });
+    assert.strictEqual(ok.status, 200);
+    assert.ok(Date.parse(ok.body.atmSessionUntil) > Date.now());
+    assert.strictEqual(db.docs('characters')[0].pinFailures, 0, 'a match resets the failure count');
+    assert.strictEqual((await verifyAtmPin(db, { citizenId: '101', robloxId: 'r2', pin: '1111' })).status, 403, 'owner only');
+    console.log('✓ PIN change and ATM verify');
+  }
+
+  // Lockout after 5 wrong PINs, also against the right PIN
+  {
+    const db = freshDb();
+    await setPin(db, { citizenId: '101', robloxId: 'r1', pin: '4321' });
+    for (let i = 1; i <= 4; i++) {
+      const wrong = await verifyAtmPin(db, { citizenId: '101', robloxId: 'r1', pin: '0000' });
+      assert.strictEqual(wrong.status, 403);
+      assert.strictEqual(wrong.body.attemptsLeft, PIN_MAX_FAILURES - i);
+    }
+    const locked = await verifyAtmPin(db, { citizenId: '101', robloxId: 'r1', pin: 'abcd' });
+    assert.strictEqual(locked.status, 423);
+    assert.strictEqual(locked.body.error, 'pin_locked');
+    assert.ok(locked.body.retryAfterSeconds > 0 && locked.body.retryAfterSeconds <= PIN_LOCK_MS / 1000);
+    assert.strictEqual((await verifyAtmPin(db, { citizenId: '101', robloxId: 'r1', pin: '4321' })).status, 423, 'locked even with the right PIN');
+    assert.strictEqual((await setPin(db, { citizenId: '101', robloxId: 'r1', pin: '1111', currentPin: '4321' })).status, 423, 'no change while locked');
+    assert.strictEqual((await getPinState(db, { citizenId: '101', robloxId: 'r1' })).body.locked, true);
+
+    db.docs('characters')[0].pinLockedUntil = new Date(Date.now() - 1000);
+    assert.strictEqual((await verifyAtmPin(db, { citizenId: '101', robloxId: 'r1', pin: '4321' })).status, 200, 'the lock expires');
+    console.log('✓ PIN lockout');
+  }
+
+  // Inventory saves cannot put a plaintext PIN back on the card
+  {
+    const { items } = cleanInventory(slots({ ...card, metadata: { ...card.metadata, cardPin: '9999' } }));
+    assert.ok(!('cardPin' in items[0].metadata));
+    console.log('✓ cardPin is dropped from saved inventories');
   }
 
   // Vehicle state: owner only, enum checked

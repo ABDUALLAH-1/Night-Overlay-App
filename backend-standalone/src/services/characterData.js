@@ -5,6 +5,8 @@
 // returns { status, body } for the route to send.
 // ============================================================
 
+const { hashPin, verifyPin, isPinHash, isValidPin } = require('./pinHash');
+
 const INVENTORY_SLOTS = 24;
 const MAX_STACK = 1000;
 const MAX_METADATA_BYTES = 4096;
@@ -27,6 +29,9 @@ function plainObject(value) {
 function cleanMetadata(value) {
   if (value === undefined || value === null) return undefined;
   if (!plainObject(value)) return null;
+  // The bank PIN is never stored on the card item; only its hash on the character.
+  const { cardPin: _cardPin, ...rest } = value;
+  value = rest;
   const json = JSON.stringify(value);
   if (json.length > MAX_METADATA_BYTES || /"(\$[^"]*|[^"]*\.[^"]*)":/.test(json)) return null;
   return JSON.parse(json);
@@ -254,24 +259,142 @@ async function giveItem(db, { citizenId, robloxId, slot, amount, targetCitizenId
   return { status: 200, body: { success: true, items, revision: inventoryRevision(doc) } };
 }
 
-/** The bank PIN lives on the character and on its debit card item. */
-async function updatePin(db, { citizenId, robloxId, pin }) {
-  if (typeof pin !== 'string' || !/^\d{4}$/.test(pin)) return fail(400, 'invalid_pin', 'The PIN must be 4 digits.');
-  const now = new Date();
-  const updated = await db.collection('characters').updateOne(
-    { citizenId, robloxId: String(robloxId) },
-    { $set: { pin, bankPin: pin, updatedAt: now } }
+// ------------------------------------------------------------
+// Bank PIN. Only a scrypt hash is stored (characters.pinHash, see pinHash.js).
+// The PIN and its hash are never sent back. A character without a hash has
+// no PIN yet and must set one; there is no default.
+// ------------------------------------------------------------
+
+const PIN_MAX_FAILURES = 5;
+const PIN_LOCK_MS = 15 * 60 * 1000;
+const ATM_SESSION_MS = 5 * 60 * 1000;
+
+function pinLockedUntil(character, now = Date.now()) {
+  const until = character?.pinLockedUntil instanceof Date ? character.pinLockedUntil.getTime() : 0;
+  return until > now ? until : 0;
+}
+
+function pinStateOf(character) {
+  const lockedUntil = pinLockedUntil(character);
+  return {
+    pinSet: isPinHash(character?.pinHash),
+    locked: lockedUntil > 0,
+    lockedUntil: lockedUntil ? new Date(lockedUntil).toISOString() : null,
+  };
+}
+
+const pinLocked = (until) => ({
+  status: 423,
+  body: {
+    success: false,
+    error: 'pin_locked',
+    message: 'Too many wrong PINs. Try again later.',
+    lockedUntil: new Date(until).toISOString(),
+    retryAfterSeconds: Math.ceil((until - Date.now()) / 1000),
+  },
+});
+
+/**
+ * Counts a wrong PIN. The count is one atomic $inc, so parallel guesses
+ * cannot skip the lock; the 5th failure locks the PIN for 15 minutes.
+ */
+async function recordPinFailure(db, character) {
+  const after = await db.collection('characters').findOneAndUpdate(
+    { _id: character._id },
+    { $inc: { pinFailures: 1 } },
+    { returnDocument: 'after' }
   );
-  if (updated.matchedCount === 0) return NOT_OWNED;
+  const failures = after?.pinFailures ?? PIN_MAX_FAILURES;
+  if (failures >= PIN_MAX_FAILURES) {
+    const until = Date.now() + PIN_LOCK_MS;
+    await db.collection('characters').updateOne(
+      { _id: character._id },
+      { $set: { pinLockedUntil: new Date(until), pinFailures: 0 } }
+    );
+    return pinLocked(until);
+  }
+  return {
+    status: 403,
+    body: { success: false, error: 'pin_incorrect', message: 'Wrong PIN.', attemptsLeft: PIN_MAX_FAILURES - failures },
+  };
+}
+
+/**
+ * Checks `pin` for an owned character, with the lock and failure count.
+ * Returns { character } when it matches, or a { status, body } refusal.
+ */
+async function checkPin(db, character, pin) {
+  const until = pinLockedUntil(character);
+  if (until) return pinLocked(until);
+  if (!isPinHash(character.pinHash)) {
+    return fail(409, 'pin_not_set', 'This character has no bank PIN yet. Set one first.');
+  }
+  if (!isValidPin(pin) || !(await verifyPin(pin, character.pinHash))) return recordPinFailure(db, character);
+  if (character.pinFailures) {
+    await db.collection('characters').updateOne({ _id: character._id }, { $set: { pinFailures: 0 } });
+  }
+  return { character };
+}
+
+/** GET .../pin: whether a PIN is set and whether it is locked. */
+async function getPinState(db, { citizenId, robloxId }) {
+  const character = await ownedCharacter(db, citizenId, robloxId);
+  if (!character) return NOT_OWNED;
+  return { status: 200, body: { success: true, ...pinStateOf(character) } };
+}
+
+/**
+ * POST .../pin: sets the first PIN, or changes it with { currentPin }.
+ * Clears every plaintext copy left from before hashing.
+ */
+async function setPin(db, { citizenId, robloxId, pin, currentPin }) {
+  const character = await ownedCharacter(db, citizenId, robloxId);
+  if (!character) return NOT_OWNED;
+  if (!isValidPin(pin)) return fail(400, 'invalid_pin', 'The PIN must be 4 digits.');
+
+  if (isPinHash(character.pinHash)) {
+    const checked = await checkPin(db, character, currentPin);
+    if (!checked.character) return checked;
+  }
+
+  const pinHash = await hashPin(pin);
+  const now = new Date();
+  await db.collection('characters').updateOne(
+    { _id: character._id },
+    {
+      $set: { pinHash, pinFailures: 0, pinChangedAt: now, updatedAt: now },
+      $unset: { pin: '', bankPin: '', pinLockedUntil: '', atmSessionUntil: '' },
+    }
+  );
+  await db.collection('bank_accounts').updateOne({ citizenId: String(citizenId) }, { $unset: { pin: '' } });
 
   await retry(async () => {
     const { doc, items, usable } = await loadInventory(db, citizenId);
-    if (!doc || !usable || !items.some((s) => s && s.name === 'bank_card')) return true;
-    const next = items.map((s) => (s && s.name === 'bank_card' ? { ...s, metadata: { ...(s.metadata || {}), cardPin: pin } } : s));
+    const hasPin = (s) => s && s.name === 'bank_card' && s.metadata && 'cardPin' in s.metadata;
+    if (!doc || !usable || !items.some(hasPin)) return true;
+    const next = items.map((s) => {
+      if (!hasPin(s)) return s;
+      const { cardPin: _cardPin, ...metadata } = s.metadata;
+      return { ...s, metadata };
+    });
     return replaceInventory(db, citizenId, doc, next);
   });
   const { doc } = await loadInventory(db, citizenId);
-  return { status: 200, body: { success: true, revision: inventoryRevision(doc) } };
+  return { status: 200, body: { success: true, pinSet: true, revision: inventoryRevision(doc) } };
+}
+
+/**
+ * POST .../pin/verify: checks the PIN at an ATM and opens a short ATM
+ * session on the server (atmSessionUntil), 5 minutes.
+ */
+async function verifyAtmPin(db, { citizenId, robloxId, pin }) {
+  const character = await ownedCharacter(db, citizenId, robloxId);
+  if (!character) return NOT_OWNED;
+  const checked = await checkPin(db, character, pin);
+  if (!checked.character) return checked;
+  const until = new Date(Date.now() + ATM_SESSION_MS);
+  await db.collection('characters').updateOne({ _id: character._id }, { $set: { atmSessionUntil: until } });
+  return { status: 200, body: { success: true, atmSessionUntil: until.toISOString() } };
 }
 
 /** Vehicles are owned by a character; the caller must own that character. */
@@ -301,6 +424,12 @@ module.exports = {
   inventoryRevision,
   saveInventory,
   giveItem,
-  updatePin,
+  PIN_MAX_FAILURES,
+  PIN_LOCK_MS,
+  ATM_SESSION_MS,
+  pinStateOf,
+  getPinState,
+  setPin,
+  verifyAtmPin,
   setVehicleState,
 };

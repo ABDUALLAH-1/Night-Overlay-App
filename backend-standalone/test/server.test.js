@@ -64,8 +64,12 @@ async function runTests() {
   {
     assert.strictEqual(isPoliceJob('police'), true);
     assert.strictEqual(isPoliceJob({ name: 'sheriff', label: 'Deputy' }), true);
-    assert.strictEqual(isPoliceJob({ name: 'lspd_officer' }), true);
-    assert.strictEqual(isPoliceJob({ name: 'civilian', label: 'LEO Dispatch' }), true);
+    assert.strictEqual(isPoliceJob({ name: ' Police ' }), true, 'ids match case-insensitively');
+    // Exact ids only: no substring matches, and the label never counts
+    assert.strictEqual(isPoliceJob({ name: 'lspd_officer' }), false);
+    assert.strictEqual(isPoliceJob({ name: 'civilian', label: 'LEO Dispatch' }), false);
+    assert.strictEqual(isPoliceJob({ name: 'copilot' }), false);
+    assert.strictEqual(isPoliceJob({ name: 'police_cadet_fake' }), false);
     assert.strictEqual(isPoliceJob('unemployed'), false);
     assert.strictEqual(isPoliceJob({ name: 'ems', label: 'Paramedic' }), false);
     assert.strictEqual(isPoliceJob(null), false);
@@ -85,6 +89,8 @@ async function runTests() {
   {
     const limiter = createRateLimiter({ windowMs: 1000, maxRequests: 2, name: 'test' });
     const req = { headers: {}, ip: '192.168.1.100', socket: {} };
+    // Faked forwarding headers must not give the caller a fresh limit
+    const spoofed = (n) => ({ headers: { 'x-forwarded-for': `10.0.0.${n}`, 'cf-connecting-ip': `10.1.0.${n}` }, ip: '192.168.1.100', socket: {} });
     let statusSet = 0;
     let jsonSet = null;
     let nextCalled = 0;
@@ -108,6 +114,11 @@ async function runTests() {
     assert.strictEqual(nextCalled, 2, 'First 2 requests should call next()');
     assert.strictEqual(statusSet, 429, '3rd request should receive 429 status');
     assert.strictEqual(jsonSet.error, 'rate_limited', '3rd request should receive rate_limited error');
+    statusSet = 0;
+    limiter(spoofed(1), mockRes(), () => nextCalled++);
+    limiter(spoofed(2), mockRes(), () => nextCalled++);
+    assert.strictEqual(nextCalled, 2, 'changing X-Forwarded-For or CF-Connecting-IP must not reset the limit');
+    assert.strictEqual(statusSet, 429);
     console.log('✓ In-memory rate limiter passed');
   }
 
