@@ -67,6 +67,12 @@ async function test(name, fn) {
     assert.strictEqual(page.body.player.characters.length, 2);
     assert.deepStrictEqual(page.body.player.discordJobs, { police: 1 });
     assert.strictEqual((await players.playerPage(db, 'nobody')).status, 404);
+    const config = await store.getPermissionConfig(db, {}, { fresh: true });
+    const staff = await players.listStaff(db, config, ['3']);
+    assert.deepStrictEqual(staff.body.items.map((i) => [i.accountId, i.staffRank.rankId]), [
+      ['acc_mod', 'owner'], ['acc_owner', 'owner'], ['acc_sup', 'supervisor'],
+    ], 'highest first; an OWNER_DISCORD_IDS account counts as Owner');
+    assert.ok(!staff.body.items.some((i) => i.accountId === 'acc_ann'), 'players are not staff');
   });
 
   await test('Moderation: reason required, rank guard, ban ends sessions, unban', async () => {

@@ -66,6 +66,35 @@ function characterSummary(c) {
   };
 }
 
+/** Every account with a staff rank (and the Owner ids), highest level first. */
+async function listStaff(db, config, ownerDiscordIds = []) {
+  const ranks = new Map((config.staffRanks || []).map((r) => [r.rankId, r]));
+  const rows = await db
+    .collection('accounts')
+    .find({ $or: [{ staffRank: { $in: [...ranks.keys()].filter((id) => id !== 'player') } }, { 'discord.id': { $in: ownerDiscordIds.map(String) } }] })
+    .limit(500)
+    .toArray();
+  const items = rows.map((a) => {
+    const perms = effectivePermissions(config, { account: a, ownerDiscordIds });
+    const rank = ranks.get(perms.rankId);
+    const sync = a.discordSync || {};
+    return {
+      accountId: a.accountId,
+      username: a.roblox?.username,
+      displayName: a.roblox?.displayName,
+      discordUsername: a.discord?.username,
+      staffRank: { rankId: perms.rankId, label: rank?.label ?? perms.rankId, labelAr: rank?.labelAr ?? null, level: perms.level },
+      // Staff functions (Developer, Hosts) give keys through Discord roles.
+      functions: sync.permissions || [],
+      onVacation: (sync.deny || []).includes('admin.*') && Boolean(sync.staffRank),
+      staffWarnings: sync.records?.staffWarn || 0,
+      status: a.status || 'active',
+    };
+  });
+  items.sort((x, y) => y.staffRank.level - x.staffRank.level || String(x.username).localeCompare(String(y.username)));
+  return ok({ items });
+}
+
 async function searchPlayers(db, q) {
   const query = text(q, 40);
   if (query.length < 2) return fail(400, 'query_too_short', 'Search with at least 2 characters.');
@@ -385,6 +414,7 @@ async function applyRoleCharacters(db, config, account, discordSync) {
 }
 
 module.exports = {
+  listStaff,
   searchPlayers,
   playerPage,
   moderate,
