@@ -149,6 +149,12 @@ export const en: TranslationSchema = {
     empty_pocket: 'Empty Slot',
     quick_slots: 'Quick Slots',
     primary_inventory: 'Primary Storage',
+    item_used: 'Item used',
+    item_used_desc: 'Used {label}',
+    use_failed: 'Could not use the item',
+    use_not_available: "Using items isn't available on this server yet.",
+    refused_title: 'Inventory change refused',
+    refused_desc: 'Items can only be moved here. Your inventory was restored from the server.',
   },
   map: {
     title: 'Los Santos Map',

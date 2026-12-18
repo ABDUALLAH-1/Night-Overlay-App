@@ -149,6 +149,12 @@ export interface TranslationSchema {
     empty_pocket: string;
     quick_slots: string;
     primary_inventory: string;
+    item_used: string;
+    item_used_desc: string;
+    use_failed: string;
+    use_not_available: string;
+    refused_title: string;
+    refused_desc: string;
   };
   map: {
     title: string;
