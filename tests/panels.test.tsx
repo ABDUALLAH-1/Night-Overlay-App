@@ -13,6 +13,15 @@ import { runOverlaySystem, type KeybindHandlers } from '../src/hooks/useOverlayK
 import { usePanels, type PanelControls, type PanelOpenState } from '../src/modules/usePanels';
 import { ModuleErrorBoundary } from '../src/modules/ModuleErrorBoundary';
 import { isRearrange, sameKind } from '../src/lib/inventoryRules';
+import { hasPermission, readPermissionFields, permissionStore } from '../src/lib/permissions';
+import { OwnerDashboard, visibleSections, DASHBOARD_SECTIONS } from '../src/components/admin/OwnerDashboard';
+import { RolesSection } from '../src/components/admin/roles/RolesSection';
+import { PlayerPage } from '../src/components/admin/sections/PlayerPage';
+import { DepartmentsSection } from '../src/components/admin/sections/DepartmentsSection';
+import { MappingsSection, describeTarget } from '../src/components/admin/sections/MappingsSection';
+import { ItemsSection } from '../src/components/admin/sections/ItemsSection';
+import { RoleCharacterPicker } from '../src/components/characters/RoleCharacterPicker';
+import { staffColumns, jobColumns, applyToJob, canChangeKey, toggleKey, type Editor } from '../src/components/admin/roles/matrix';
 import { gameStore, BLANK_CHARACTER_TEMPLATE } from '../src/lib/gameStore';
 import type { InventoryItem } from '../src/types';
 
@@ -305,6 +314,487 @@ await test('inventory store: a refused save puts back what the server holds and 
   assert.equal(gameStore.getActiveCharacter().inventory?.[0]?.name, 'water', 'not reverted to the server copy');
   assert.deepEqual(refusals, ['inventory_items_changed']);
   saveAnswer = { success: true };
+});
+
+// ─── Permissions (roles & permissions, section 6) ──────────────────────────
+await test('permission keys: exact, domain wildcard and * match; nothing else does', () => {
+  assert.ok(hasPermission(['admin.dashboard'], 'admin.dashboard'));
+  assert.ok(hasPermission(['admin.*'], 'admin.players.view'));
+  assert.ok(hasPermission(['items.grant.*'], 'items.grant.medical'));
+  assert.ok(hasPermission(['*'], 'money.adjust'));
+  assert.ok(!hasPermission(['admin.players'], 'admin.players.view'), 'a prefix without * is not a wildcard');
+  assert.ok(!hasPermission(['admin.dashboard'], 'admin.ban'));
+  assert.ok(!hasPermission(['police.*'], 'mdt.read'));
+  assert.ok(!hasPermission([], 'admin.dashboard'));
+});
+
+await test('permission keys: an explicit deny always wins, wildcards included', () => {
+  assert.ok(!hasPermission(['police.*', 'mdt.read'], 'police.powers', ['police.*']), 'suspended officer');
+  assert.ok(hasPermission(['police.*', 'mdt.read'], 'mdt.read', ['police.*']));
+  assert.ok(!hasPermission(['*'], 'admin.ban', ['admin.*']), 'staff on vacation');
+});
+
+await test('account answer: permission fields are read safely', () => {
+  const read = readPermissionFields({
+    permissions: ['admin.dashboard', 3, ''],
+    deny: ['police.*'],
+    records: { pdWarn: 1, bad: 'x' },
+    staffRank: { rankId: 'admin', label: 'Admin', level: 60 },
+  });
+  assert.deepEqual(read.permissions, ['admin.dashboard']);
+  assert.deepEqual(read.deny, ['police.*']);
+  assert.deepEqual(read.records, { pdWarn: 1 });
+  assert.equal(read.staffRank?.level, 60);
+  assert.deepEqual(readPermissionFields(undefined).permissions, []);
+});
+
+await test('a module that needs a permission key is refused without it, with its toast', () => {
+  const staffOnly: ModuleManifest = {
+    id: 'x', kind: 'page', title: 'modules.settings',
+    requires: { permission: 'admin.dashboard' },
+    denied: { permission: { title: 'systems.access_denied', description: 'systems.mdt_only' } },
+  };
+  const base = { hasItem: () => true, isPolice: () => true };
+  assert.deepEqual(checkModuleAccess(staffOnly, base)?.title, 'systems.access_denied', 'no keys at all');
+  assert.ok(checkModuleAccess(staffOnly, { ...base, can: (k) => hasPermission(['police.*'], k) }));
+  assert.equal(checkModuleAccess(staffOnly, { ...base, can: (k) => hasPermission(['admin.*'], k) }), null);
+});
+
+// ─── Staff dashboard ─────────────────────────────────────────────────────────
+await test('dashboard: each rank sees only the sections its keys allow', () => {
+  const ids = (keys: string[], deny: string[] = []) => visibleSections((k) => hasPermission(keys, k, deny)).map((x) => x.id);
+  assert.deepEqual(ids([]), []);
+  assert.deepEqual(ids(['admin.dashboard']), ['overview'], 'trial / support');
+  assert.deepEqual(ids(['admin.dashboard', 'admin.players.view']), ['overview', 'staff', 'citizens'], 'moderator');
+  assert.deepEqual(ids(['*']), DASHBOARD_SECTIONS.map((x) => x.id), 'owner sees everything');
+  assert.deepEqual(ids(['*'], ['admin.*']), [], 'staff on vacation');
+});
+
+await test('dashboard: the module needs admin.dashboard; a player gets the staff-only toast', () => {
+  const dash = getModule('adminDashboard');
+  const player = { hasItem: () => true, isPolice: () => true, can: () => false };
+  assert.equal(checkModuleAccess(dash, player)?.description, 'admin.not_allowed');
+  assert.equal(checkModuleAccess(dash, { ...player, can: (k: string) => hasPermission(['admin.dashboard'], k) }), null);
+});
+
+await test('dashboard: overview renders the server numbers; a refusal shows a retry, not a crash', async () => {
+  permissionStore.setFromAccount({ permissions: ['admin.dashboard'], staffRank: { rankId: 'trial', label: 'Trial', level: 10 } });
+  const realFetch = globalThis.fetch;
+  let answer: { status: number; body: unknown } = {
+    status: 200,
+    body: {
+      success: true,
+      overview: { accounts: 140, characters: 210, staff: { admin: 4, player: 130 }, jobs: { police: 12, unemployed: 90 }, gangs: { familia: 5 } },
+    },
+  };
+  const catalogue = {
+    success: true,
+    keys: [],
+    staffRanks: [{ rankId: 'admin', label: 'Admin', level: 60 }, { rankId: 'player', label: 'Player', level: 0 }],
+    jobs: [{ jobId: 'police', label: 'LSPD' }],
+    gangs: [{ gangId: 'familia', label: 'Familia' }],
+  };
+  globalThis.fetch = (async (input: RequestInfo | URL) =>
+    String(input).endsWith('/api/admin/permissions')
+      ? new Response(JSON.stringify(catalogue))
+      : new Response(JSON.stringify(answer.body), { status: answer.status })) as typeof fetch;
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const dashRoot = createRoot(box);
+  try {
+    await act(async () => dashRoot.render(<OwnerDashboard isOpen onClose={() => {}} />));
+    await act(async () => new Promise((r) => setTimeout(r, 10)));
+    const text = box.textContent ?? '';
+    for (const expected of ['140', '210', 'LSPD', 'Familia', 'Admin · 4']) assert.ok(text.includes(expected), `missing ${expected}`);
+    assert.ok(!text.includes('unemployed'), 'civilians are not a department');
+    assert.ok(!text.includes('Audit'), 'a trial member saw the audit log');
+
+    answer = { status: 403, body: { success: false, error: 'forbidden' } };
+    await act(async () => dashRoot.render(<OwnerDashboard isOpen={false} onClose={() => {}} />));
+    await act(async () => dashRoot.render(<OwnerDashboard isOpen onClose={() => {}} />));
+    await act(async () => new Promise((r) => setTimeout(r, 10)));
+    assert.ok([...box.querySelectorAll('button')].some((b) => /retry|again/i.test(b.textContent ?? '')), 'no retry after a refusal');
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => dashRoot.unmount());
+    permissionStore.clear();
+  }
+});
+
+// ─── Roles & permissions page ───────────────────────────────────────────────
+const RANKS = [
+  { rankId: 'owner', label: 'Owner', level: 100, permissions: ['*'] },
+  { rankId: 'head_management', label: 'Head Management', level: 90, permissions: ['admin.roles.edit', 'money.adjust'] },
+  { rankId: 'admin', label: 'Admin', level: 60, permissions: ['admin.warn'] },
+  { rankId: 'helper', label: 'Helper', level: 30, permissions: ['admin.dashboard'] },
+];
+
+await test('roles matrix: ranks inherit from below; the Owner column and ranks at or above mine are locked', () => {
+  const head: Editor = { level: 90, all: false, can: (k) => hasPermission(['admin.roles.edit', 'money.adjust', 'admin.warn', 'admin.dashboard'], k) };
+  const cols = staffColumns(RANKS, head);
+  assert.deepEqual(cols.map((c) => c.id), ['helper', 'admin', 'head_management', 'owner'], 'lowest first');
+  const admin = cols.find((c) => c.id === 'admin')!;
+  assert.ok(admin.inherited?.has('admin.dashboard') && !admin.keys.has('admin.dashboard'), 'helper keys show as inherited');
+  assert.equal(cols.find((c) => c.id === 'owner')!.locked, true);
+  assert.equal(cols.find((c) => c.id === 'head_management')!.locked, true, 'my own rank');
+  assert.equal(admin.locked, false);
+  assert.ok(!canChangeKey(head, 'admin.ban'), 'cannot grant a key I do not hold');
+  assert.ok(canChangeKey(head, 'money.adjust'));
+  const owner: Editor = { level: 100, all: true, can: () => true };
+  const ownerCols = staffColumns(RANKS, owner);
+  assert.equal(ownerCols.find((c) => c.id === 'head_management')!.locked, false, 'the Owner edits every rank');
+  assert.equal(ownerCols.find((c) => c.id === 'owner')!.locked, true, 'but never its own *');
+});
+
+await test('roles matrix: job grades, units and leads map back to the job when saved', () => {
+  const job = {
+    jobId: 'police', label: 'LSPD',
+    grades: [{ grade: 0, id: 'cadet', label: 'Cadet', permissions: ['mdt.read'] }, { grade: 1, id: 'officer', label: 'Officer', permissions: [] }],
+    units: [{ unitId: 'swat', label: 'SWAT', permissions: [], leadPermissions: [] }],
+  };
+  const owner: Editor = { level: 100, all: true, can: () => true };
+  assert.deepEqual(jobColumns(job, owner).map((c) => c.id), ['grade:cadet', 'grade:officer', 'unit:swat', 'lead:swat']);
+  const next = applyToJob(applyToJob(job, 'grade:officer', ['mdt.read', 'mdt.write']), 'lead:swat', ['items.grant.swat_equipment']);
+  assert.deepEqual(next.grades[1].permissions, ['mdt.read', 'mdt.write']);
+  assert.deepEqual(next.units[0].leadPermissions, ['items.grant.swat_equipment']);
+  assert.deepEqual(next.grades[0].permissions, ['mdt.read'], 'other grades untouched');
+  assert.deepEqual(toggleKey(new Set(['b']), 'a'), ['a', 'b']);
+});
+
+await test('roles page: the Owner ticks a key for a rank and saves it with a reason', async () => {
+  permissionStore.setFromAccount({ permissions: ['*'], staffRank: { rankId: 'owner', label: 'Owner', level: 100 } });
+  const realFetch = globalThis.fetch;
+  const puts: { url: string; body: unknown }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === 'PUT') {
+      puts.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ success: true }));
+    }
+    if (url.endsWith('/api/admin/permissions')) {
+      return new Response(
+        JSON.stringify({ success: true, keys: ['admin.kick', 'items.grant.weapon'], staffRanks: RANKS, jobs: [], gangs: [], me: { rankId: 'owner', level: 100, owner: true } })
+      );
+    }
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  try {
+    await act(async () => r.render(<RolesSection />));
+    await act(async () => new Promise((res) => setTimeout(res, 10)));
+    const cell = box.querySelector('[aria-label="admin.kick · Admin"]') as HTMLButtonElement;
+    assert.ok(cell && !cell.disabled, 'the Admin column is editable for the Owner');
+    assert.equal(cell.getAttribute('aria-checked'), 'false');
+    await act(async () => cell.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+    assert.equal(cell.getAttribute('aria-checked'), 'true');
+    const ownerCell = box.querySelector('[aria-label="admin.kick · Owner"]') as HTMLButtonElement;
+    assert.ok(ownerCell.disabled, 'the Owner column is locked');
+    assert.ok(box.querySelector('[aria-label="items.grant.weapon · Admin"]'), 'a key only the server lists still gets a row');
+
+    const save = [...box.querySelectorAll('button')].find((b) => b.textContent === 'Save changes') as HTMLButtonElement;
+    assert.ok(save.disabled, 'Save needs a reason');
+    const input = box.querySelector('input') as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input, 'Admins may kick from now on');
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    assert.equal(save.disabled, false, 'Save stays disabled after a reason');
+    await act(async () => save.closest('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
+    await act(async () => new Promise((res) => setTimeout(res, 10)));
+    assert.equal(puts.length, 1, 'one rank changed, one save');
+    assert.match(puts[0].url, /\/api\/admin\/staff-ranks\/admin$/);
+    assert.deepEqual(puts[0].body, { permissions: ['admin.kick', 'admin.warn'], reason: 'Admins may kick from now on' });
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => r.unmount());
+    permissionStore.clear();
+  }
+});
+
+// ─── Player page (Backend PR 31 shapes) ─────────────────────────────────────
+await test('player page: reads PR 31 shapes, bans in days, adjusts money with a reason', async () => {
+  permissionStore.setFromAccount({ permissions: ['*'], staffRank: { rankId: 'owner', label: 'Owner', level: 100 } });
+  const realFetch = globalThis.fetch;
+  const posts: { url: string; body: unknown }[] = [];
+  const player = {
+    accountId: 'acc1', robloxId: '42', username: 'sam', displayName: 'Sam',
+    discord: { id: '9', username: 'sam#1' }, staffRank: 'admin', status: 'active', ban: null,
+    warnings: [{ id: 'w1', reason: 'RDM', by: 'acc0', at: '2026-12-18T10:00:00Z' }],
+    notes: [{ id: 'n1', text: 'Good player', by: 'acc0', at: '2026-12-18T10:00:00Z' }],
+    characters: [{ citizenId: '1001', name: 'Sam Cole', job: { name: 'police', label: 'LSPD', grade: 1, gradeName: 'Officer', units: [{ unitId: 'swat', lead: true }], source: 'discord' }, gang: null, cash: 50, bank: 900 }],
+    history: [{ action: 'player_warn', actor: { type: 'account', accountId: 'acc0' }, reason: 'RDM', createdAt: '2026-12-18T10:00:00Z' }],
+  };
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === 'POST') {
+      posts.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ success: true, player, cash: 50, bank: 1000 }));
+    }
+    if (url.endsWith('/api/admin/permissions')) {
+      return new Response(JSON.stringify({ success: true, keys: [], staffRanks: RANKS, jobs: [{ jobId: 'police', label: 'LSPD', grades: [{ grade: 1, id: 'officer', label: 'Officer' }] }], gangs: [], me: { level: 100, owner: true } }));
+    }
+    if (url.endsWith('/api/admin/players/acc1')) return new Response(JSON.stringify({ success: true, player }));
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  const setValue = async (el: HTMLInputElement, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(el, value);
+      el.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+  const click = async (label: string) => {
+    const b = [...box.querySelectorAll('button')].find((x) => x.textContent?.trim() === label) as HTMLButtonElement;
+    assert.ok(b, `no ${label} button`);
+    await act(async () => b.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+  };
+  const submit = async () => {
+    const form = [...box.querySelectorAll('form')].pop()!;
+    await act(async () => form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
+    await act(async () => new Promise((res) => setTimeout(res, 10)));
+  };
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  try {
+    await act(async () => r.render(<PlayerPage accountId="acc1" onBack={() => {}} />));
+    await act(async () => new Promise((res) => setTimeout(res, 10)));
+    const text = box.textContent ?? '';
+    for (const expected of ['Sam', 'Admin', 'sam#1', 'Warnings: 1', 'LSPD · Officer', 'swat ★', 'From Discord', 'Good player', 'player_warn', 'acc0']) {
+      assert.ok(text.includes(expected), `missing ${expected}`);
+    }
+
+    await click('Ban');
+    const [reason, days] = [...box.querySelectorAll('form input')] as HTMLInputElement[];
+    await setValue(reason, 'Cheating');
+    await setValue(days, '7');
+    await submit();
+    assert.deepEqual(posts.pop(), { url: '/api/admin/players/acc1/ban', body: { reason: 'Cheating', days: 7 } });
+
+    await click('Adjust money');
+    const [amount, why] = [...[...box.querySelectorAll('form')].pop()!.querySelectorAll('input')] as HTMLInputElement[];
+    await setValue(amount, '-100');
+    await setValue(why, 'Refund mistake');
+    await submit();
+    assert.deepEqual(posts.pop(), { url: '/api/admin/characters/1001/money', body: { account: 'bank', amount: -100, reason: 'Refund mistake' } });
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => r.unmount());
+    permissionStore.clear();
+  }
+});
+
+// ─── Discord job → character picker ─────────────────────────────────────────
+await test('job picker: lists Discord-given jobs and moves one to the chosen character', async () => {
+  assert.deepEqual(readPermissionFields({ discordJobs: { police: 1, bad: 'x' }, roleCharacters: { 'job:police': '1001', n: 3 } }).discordJobs, { police: 1 });
+  permissionStore.setFromAccount({ permissions: [], discordJobs: { police: 1 }, discordGangs: {}, roleCharacters: { 'job:police': '1001' } });
+  const realFetch = globalThis.fetch;
+  const puts: unknown[] = [];
+  let synced = '';
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'PUT' && String(input) === '/api/me/job-character') {
+      puts.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ success: true, character: {} }));
+    }
+    return new Response(JSON.stringify({ success: true, account: { discordJobs: { police: 1 }, roleCharacters: { 'job:police': '1002' } } }));
+  }) as typeof fetch;
+  const characters = [
+    { ...BLANK_CHARACTER_TEMPLATE, citizenId: '1001', name: 'Sam Cole', job: { name: 'police', label: 'LSPD', grade: 1, gradeName: 'Officer', isDuty: false } },
+    { ...BLANK_CHARACTER_TEMPLATE, citizenId: '1002', name: 'Max Ray' },
+  ];
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  try {
+    await act(async () => r.render(<RoleCharacterPicker characters={characters} robloxId="42" onChanged={(id) => { synced = id; }} />));
+    const select = box.querySelector('select[aria-label="LSPD"]') as HTMLSelectElement;
+    assert.ok(select, 'without discordGroups the job shows with the name a character holds it under');
+    await act(async () => permissionStore.setFromAccount({ discordJobs: { police: 1 }, roleCharacters: { 'job:police': '1001' }, discordGroups: [{ kind: 'job', id: 'police', label: 'Los Santos PD', grade: 1, gradeLabel: 'Officer' }, { kind: 'x', id: 'y' }] }));
+    await act(async () => new Promise((res) => setTimeout(res, 10)));
+    assert.equal(permissionStore.get().discordGroups.length, 1, 'a bad group entry is dropped');
+    assert.ok(box.querySelector('select[aria-label="Los Santos PD · Officer"]'), 'discordGroups names the job and grade');
+    assert.equal(select.value, '1001');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!.call(select, '1002');
+      select.dispatchEvent(new window.Event('change', { bubbles: true }));
+    });
+    await act(async () => new Promise((res) => setTimeout(res, 10)));
+    assert.deepEqual(puts, [{ kind: 'job', id: 'police', citizenId: '1002' }]);
+    assert.equal(synced, '42', 'characters reload after the move');
+    assert.equal(permissionStore.get().roleCharacters['job:police'], '1002', 'the account answer is read again');
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => r.unmount());
+    permissionStore.clear();
+  }
+  const empty = document.createElement('div');
+  const r2 = createRoot(empty);
+  await act(async () => r2.render(<RoleCharacterPicker characters={[]} />));
+  assert.equal(empty.innerHTML, '', 'nothing shows without a Discord job');
+  await act(async () => r2.unmount());
+});
+
+// ─── Departments roster ─────────────────────────────────────────────────────
+await test('departments: law-enforcement staff see police jobs only and set a grade with a reason', async () => {
+  assert.ok(visibleSections((k) => k === 'admin.dashboard' || k === 'jobs.assign.law_enforcement').some((x) => x.id === 'departments'));
+  permissionStore.setFromAccount({ permissions: ['admin.dashboard', 'jobs.assign.law_enforcement'] });
+  const realFetch = globalThis.fetch;
+  const posts: { url: string; body: unknown }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === 'POST') {
+      posts.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ success: false, error: 'discord_floor' }), { status: 403 });
+    }
+    if (url.endsWith('/api/admin/permissions')) {
+      return new Response(JSON.stringify({ success: true, keys: [], staffRanks: [], gangs: [], jobs: [
+        { jobId: 'police', label: 'LSPD', category: 'police', grades: [{ grade: 0, id: 'cadet', label: 'Cadet' }, { grade: 1, id: 'officer', label: 'Officer' }] },
+        { jobId: 'mechanic', label: 'Mechanic', category: 'civil', grades: [] },
+      ] }));
+    }
+    if (url.endsWith('/api/jobs/police/members')) {
+      return new Response(JSON.stringify({ success: true, job: { jobId: 'police', grades: [{ grade: 0, id: 'cadet', label: 'Cadet' }, { grade: 1, id: 'officer', label: 'Officer' }] }, items: [{ citizenId: '1001', name: 'Sam Cole', job: { name: 'police', grade: 1, gradeName: 'Officer', units: [], source: 'app' } }] }));
+    }
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  const setValue = async (el: HTMLInputElement | HTMLSelectElement, value: string) =>
+    act(async () => {
+      const proto = el instanceof window.HTMLSelectElement ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+      el.dispatchEvent(new window.Event(el instanceof window.HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+    });
+  try {
+    await act(async () => r.render(<DepartmentsSection />));
+    await act(async () => new Promise((res) => setTimeout(res, 10)));
+    const text = box.textContent ?? '';
+    assert.ok(text.includes('Sam Cole') && text.includes('Officer'), 'roster shows');
+    assert.ok(!text.includes('Mechanic'), 'a non-police job is hidden');
+    const [cid, reason] = [...box.querySelectorAll('form input')] as HTMLInputElement[];
+    await setValue(cid, '1002');
+    await setValue(box.querySelector('form select') as HTMLSelectElement, 'fire');
+    await setValue(reason, 'Left the department');
+    await act(async () => box.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
+    await act(async () => new Promise((res) => setTimeout(res, 10)));
+    assert.deepEqual(posts, [{ url: '/api/jobs/police/members/1002', body: { grade: null, reason: 'Left the department' } }]);
+    assert.ok((box.textContent ?? '').includes('Discord role'), 'the Discord floor refusal is explained');
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => r.unmount());
+    permissionStore.clear();
+  }
+});
+
+// ─── Discord mapping and items ──────────────────────────────────────────────
+const fill = async (el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, value: string) =>
+  act(async () => {
+    const proto =
+      el instanceof window.HTMLSelectElement ? window.HTMLSelectElement.prototype
+      : el instanceof window.HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype
+      : window.HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+    el.dispatchEvent(new window.Event(el instanceof window.HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+  });
+const press = async (box: HTMLElement, text: string) => {
+  const b = [...box.querySelectorAll('button')].find((x) => x.textContent?.trim() === text) as HTMLButtonElement;
+  assert.ok(b, `no ${text} button`);
+  await act(async () => b.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+};
+const settle = () => act(async () => new Promise((res) => setTimeout(res, 10)));
+
+await test('discord mapping: lists live roles, maps one to a job grade with a reason, re-syncs', async () => {
+  assert.equal(describeTarget('job_grade', { jobId: 'police', grade: 3 }), 'job_grade · police 3');
+  assert.equal(describeTarget('modifier', { deny: ['admin.*'] }), 'modifier · {"deny":["admin.*"]}');
+  const realFetch = globalThis.fetch;
+  const sent: { method: string; url: string; body: unknown }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === 'PUT' || init?.method === 'POST') {
+      sent.push({ method: init.method, url, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ success: true, sessions: 12 }));
+    }
+    if (url.endsWith('/api/admin/permissions')) {
+      return new Response(JSON.stringify({ success: true, keys: [], staffRanks: [], gangs: [], jobs: [{ jobId: 'police', label: 'LSPD', grades: [{ grade: 0, id: 'cadet', label: 'Cadet' }, { grade: 3, id: 'sergeant', label: 'Sergeant' }], units: [] }] }));
+    }
+    return new Response(JSON.stringify({
+      success: true, rolesAvailable: true,
+      roles: [
+        { discordRoleId: '111111', discordRoleName: 'LSPD Sergeant', mapped: false, type: null, target: null },
+        { discordRoleId: '222222', discordRoleName: 'Booster', mapped: true, type: 'badge', target: { badge: 'supporter' } },
+      ],
+      unmapped: ['111111'],
+      missing: [{ discordRoleId: null, discordRoleName: 'Old Role', type: 'badge', target: { badge: 'x' } }],
+    }));
+  }) as typeof fetch;
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  try {
+    await act(async () => r.render(<MappingsSection />));
+    await settle();
+    const text = box.textContent ?? '';
+    for (const expected of ['LSPD Sergeant', 'Not mapped', 'badge · supporter', 'Old Role']) assert.ok(text.includes(expected), `missing ${expected}`);
+    await press(box, 'Edit');
+    await fill(box.querySelector('select[aria-label="Mapping type"]') as HTMLSelectElement, 'job_grade');
+    await fill(box.querySelector('form select[aria-label="Job"]') as HTMLSelectElement, 'police');
+    await fill(box.querySelector('form select[aria-label="Grade"]') as HTMLSelectElement, '3');
+    await fill(box.querySelector('form input') as HTMLInputElement, 'Sergeants get grade 3');
+    await act(async () => box.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
+    await settle();
+    assert.deepEqual(sent.pop(), { method: 'PUT', url: '/api/admin/role-mappings/111111', body: { type: 'job_grade', target: { jobId: 'police', grade: 3 }, reason: 'Sergeants get grade 3' } });
+    await press(box, 'Re-sync everyone');
+    await settle();
+    assert.equal(sent.pop()?.url, '/api/admin/role-mappings/resync');
+    assert.ok((box.textContent ?? '').includes('12 signed-in members'));
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => r.unmount());
+  }
+});
+
+await test('items: the catalogue lists items and a new item is saved with its flags and a reason', async () => {
+  const realFetch = globalThis.fetch;
+  const puts: { url: string; body: unknown }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'PUT') {
+      puts.push({ url: String(input), body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ success: true }));
+    }
+    return new Response(JSON.stringify({ success: true, items: [
+      { itemId: 'radio', label: 'NightRadio', labelAr: 'راديو', category: 'basic', stackable: false, maxStack: 1, usable: true, starter: true, active: true },
+      { itemId: 'old_gun', label: 'Old gun', category: 'weapon', active: false },
+    ] }));
+  }) as typeof fetch;
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  try {
+    await act(async () => r.render(<ItemsSection />));
+    await settle();
+    const text = box.textContent ?? '';
+    for (const expected of ['NightRadio', 'radio', 'Usable', 'Starter', 'Old gun', 'Inactive']) assert.ok(text.includes(expected), `missing ${expected}`);
+    await press(box, 'New item');
+    const form = box.querySelector('form')!;
+    await fill(form.querySelector('input[aria-label="Item id"]') as HTMLInputElement, 'Bandage');
+    await fill(form.querySelector('input[aria-label="Name (English)"]') as HTMLInputElement, 'Bandage');
+    await fill(form.querySelector('input[aria-label="Category"]') as HTMLInputElement, 'medical');
+    const stack = [...form.querySelectorAll('label')].find((l) => l.textContent?.includes('Stacks'))!.querySelector('input')!;
+    await act(async () => stack.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+    await fill(form.querySelector('input[aria-label="Max stack"]') as HTMLInputElement, '10');
+    await fill(form.querySelector('input[placeholder="Reason (required)"]') as HTMLInputElement, 'EMS needs bandages');
+    await act(async () => form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
+    await settle();
+    assert.deepEqual(puts, [{
+      url: '/api/admin/items/bandage',
+      body: { label: 'Bandage', labelAr: '', category: 'medical', stackable: true, maxStack: 10, unique: false, usable: false, starter: false, active: true, reason: 'EMS needs bandages' },
+    }]);
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => r.unmount());
+  }
 });
 
 console.log(`panel behaviour: ${passed} passed`);

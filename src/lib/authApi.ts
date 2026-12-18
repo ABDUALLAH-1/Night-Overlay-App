@@ -18,6 +18,13 @@ export interface Account {
   discord: { id: string; username: string; globalName: string | null };
   roles: string[];
   createdAt: string;
+  /** Effective permission keys (docs/ROLES-PERMISSIONS.md). Display only. */
+  permissions?: string[];
+  deny?: string[];
+  licences?: string[];
+  records?: Record<string, number>;
+  staffRank?: { rankId: string; label: string; labelAr?: string; level: number } | string | null;
+  badges?: string[];
 }
 
 /** A refusal from the backend, in both languages. */

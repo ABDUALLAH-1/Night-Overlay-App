@@ -21,6 +21,9 @@ export interface NightPauseMenuProps {
   onOpenMap?: () => void;
   onOpenHUD?: () => void;
   onQuitGame?: () => void;
+  /** Shown only for staff (the module passes it when the keys allow). */
+  onOpenDashboard?: () => void;
+  dashboardLabel?: string;
 }
 
 type NavigableAction = 'hud' | 'map' | 'store_robbery' | 'house_robbery' | 'settings' | 'quit';
@@ -33,6 +36,8 @@ export function NightPauseMenu({
   onOpenMap,
   onOpenHUD,
   onQuitGame,
+  onOpenDashboard,
+  dashboardLabel,
 }: NightPauseMenuProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { activeCharacter } = useGameStore();
@@ -384,6 +389,15 @@ export function NightPauseMenu({
                     >
                       WORLD MAP
                     </button>
+                    {onOpenDashboard && (
+                      <button
+                        type="button"
+                        onClick={onOpenDashboard}
+                        className="w-full h-9 rounded-md text-[11px] font-black tracking-[0.2em] uppercase transition-all duration-150 border text-center bg-amber-500/10 border-amber-400/30 text-amber-200 hover:border-amber-300/60 hover:bg-amber-500/20 hover:text-white"
+                      >
+                        {dashboardLabel}
+                      </button>
+                    )}
                   </div>
                 </div>
 

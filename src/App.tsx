@@ -9,6 +9,7 @@ import type { ModuleContext } from '@/modules/context';
 import type { ModuleId } from '@/modules/manifest';
 import { getModule } from '@/modules/manifest';
 import { checkModuleAccess } from '@/lib/overlaySystems';
+import { permissionStore, usePermissions } from '@/lib/permissions';
 
 // Types
 import type { AppState, CharacterData, ZoneType } from '@/types';
@@ -63,6 +64,7 @@ export default function App() {
 
   // One open/closed flag per module (src/modules/manifest.ts).
   const panels = usePanels();
+  const perms = usePermissions();
   const {
     inventory: inventoryOpen,
     phone: phoneOpen,
@@ -233,6 +235,7 @@ export default function App() {
 
   const applyAccount = (signedIn: Account) => {
     setAccount(signedIn);
+    permissionStore.setFromAccount(signedIn);
     setAuthReason(null);
     setRobloxSession({ robloxId: signedIn.robloxId, robloxUsername: signedIn.username });
     window.nightosAPI?.setPlayerIdentity?.(signedIn.username, signedIn.robloxId);
@@ -243,6 +246,7 @@ export default function App() {
   const showSignIn = (reason: string | null) => {
     resetSession();
     setAccount(null);
+    permissionStore.clear();
     setRobloxSession({});
     panels.closeWhere((m) => Boolean(m.closeOnSignOut));
     setAuthReason(reason);
@@ -292,6 +296,14 @@ export default function App() {
     character,
     coords: { x, z },
   });
+
+  // Job and gang keys depend on the character in play: ask again on entering
+  // the game and whenever the active character changes.
+  const activeCitizenId = appState === 'IN_GAME' ? character?.citizenId : undefined;
+  useEffect(() => {
+    if (!account) return;
+    void permissionStore.refresh(activeCitizenId ?? null);
+  }, [account, activeCitizenId]);
 
   const currentZone: ZoneType = appState === 'IN_GAME' ? activeZone : null;
 
@@ -491,6 +503,7 @@ export default function App() {
       appState,
       hasItem,
       isPolice,
+      can: perms.can,
       nearbyInteractive,
       panels,
       interactive: overlayMode.interactive,
@@ -498,7 +511,7 @@ export default function App() {
       requestInteraction: overlayMode.request,
       releaseInteraction: overlayMode.release,
     }),
-    [appState, hasItem, isPolice, nearbyInteractive, panels, overlayMode, isMenuOpen]
+    [appState, hasItem, isPolice, perms.can, nearbyInteractive, panels, overlayMode, isMenuOpen]
   );
 
   // Global hotkeys from the Rust keyboard hook (fired only while the game, not
@@ -561,7 +574,7 @@ export default function App() {
 
   // Opens or toggles a module through its roleplay rules (src/modules/manifest.ts).
   const requestModule = (id: ModuleId, how: 'open' | 'toggle', options?: { silent?: boolean }) => {
-    const denied = checkModuleAccess(getModule(id), { hasItem, isPolice });
+    const denied = checkModuleAccess(getModule(id), { hasItem, isPolice, can: perms.can });
     if (denied) {
       if (!options?.silent && denied.title && denied.description) {
         notify({ title: t(denied.title), description: t(denied.description), type: 'error' });
@@ -581,6 +594,7 @@ export default function App() {
     language,
     t,
     notify,
+    can: perms.can,
     panels,
     isOpen: (id) => panels.open[id],
     set: panels.setter,

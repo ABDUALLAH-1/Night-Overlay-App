@@ -21,6 +21,8 @@ export interface ModuleRequirements {
   police?: boolean;
   /** The player must carry at least one of these inventory items. */
   anyItem?: readonly string[];
+  /** A permission key the server sent (docs/ROLES-PERMISSIONS.md section 6). */
+  permission?: string;
 }
 
 export interface ModuleManifest {
@@ -32,7 +34,7 @@ export interface ModuleManifest {
   keybind?: KeybindAction;
   requires?: ModuleRequirements;
   /** Toast shown when a rule refuses the player, per rule. */
-  denied?: { police?: DeniedMessage; item?: DeniedMessage };
+  denied?: { police?: DeniedMessage; item?: DeniedMessage; permission?: DeniedMessage };
   /** While open, the overlay takes the mouse and keyboard. */
   takesInput?: boolean;
   /** While open, the game is covered by the dark full-screen backdrop. */
@@ -157,6 +159,17 @@ export const MODULE_MANIFEST = [
     id: 'settings',
     kind: 'page',
     title: 'modules.settings',
+    takesInput: true,
+    backdrop: true,
+    closeWithAll: true,
+    closeOnSignOut: true,
+  },
+  {
+    id: 'adminDashboard',
+    kind: 'page',
+    title: 'modules.adminDashboard',
+    requires: { permission: 'admin.dashboard' },
+    denied: { permission: { title: 'systems.access_denied', description: 'admin.not_allowed' } },
     takesInput: true,
     backdrop: true,
     closeWithAll: true,
