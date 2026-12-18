@@ -167,3 +167,17 @@ database. It refuses the live database, so a restore never overwrites data.
 The files sit on NightUi's own 1 GB disk: they protect against bad writes and
 lost data in Atlas, not against losing the NightUi server. Copy one off the
 server now and then (Awtad file download).
+
+### Running migrations on NightUi
+
+NightUi has no shell. Write `migrate.request.json` next to `index.js` with
+the Awtad file manager, then restart:
+
+```json
+{"run": ["m1", "m2", "m4"], "apply": false}
+```
+
+At start the API takes the file (renamed, so it never runs twice), logs each
+plan, and with `"apply": true` backs up to `backups-db/` and applies. The
+result is in the console log and in `migrate.result-<time>.json`. Do the dry
+run first, read the counts, then request again with `"apply": true`.

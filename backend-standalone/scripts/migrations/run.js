@@ -24,7 +24,9 @@ const MIGRATIONS = {
   m4: require('./m4-hash-bank-pins'),
 };
 
-const BACKUP_DIR = path.resolve(__dirname, '../../../backups-db');
+// The working directory, so it lands inside the server's own folder on NightUi
+// (backups-db/ is ignored by git wherever it sits).
+const BACKUP_DIR = path.resolve(process.env.MIGRATION_BACKUP_DIR || path.join(process.cwd(), 'backups-db'));
 
 function backup(migration, docs) {
   fs.mkdirSync(BACKUP_DIR, { recursive: true });

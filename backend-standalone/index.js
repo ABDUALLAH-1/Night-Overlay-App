@@ -11,6 +11,7 @@ const logger = require('./src/logger');
 const { connectDb, closeDb, getDb, getNightbotDb } = require('./src/db');
 const { getGate } = require('./src/services/discordGate');
 const { startDailyBackup } = require('./src/services/dbBackup');
+const { runRequestedMigrations } = require('./scripts/migrations/onBoot');
 
 // Background Workers & Engines
 const { erlcEventWorker } = require('./src/services/erlcEventWorker');
@@ -98,7 +99,11 @@ async function start() {
 
   // Initiate MongoDB connection in background (non-blocking server boot)
   connectDb()
-    .then(() => {
+    .then(async (db) => {
+      // A migration requested with migrate.request.json runs before the
+      // workers start (see scripts/migrations/onBoot.js).
+      if (db) await runRequestedMigrations(db, { log: logger });
+
       // Resolve the Discord server gate now so a bad role name shows in the
       // startup log, not at the first sign-in. getGate logs the outcome.
       getGate(getAuthConfig(), getNightbotDb()).catch((err) => {
