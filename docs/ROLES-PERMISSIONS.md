@@ -258,7 +258,7 @@ Today `POST /api/player/character/:citizenId/inventory` accepts any well-formed 
 | `items` | section 7 | `{itemId:1}` unique; `{category:1}` |
 | `admin_audit` | `actor`, `action`, `target`, `before`, `after`, `reason`, `createdAt` | `{createdAt:-1}`; `{"target.id":1, createdAt:-1}`; `{"actor.accountId":1, createdAt:-1}` |
 
-`accounts.roles` (`player`, plus `staff`/`admin` read by `/api/server/command` today) is replaced by `staffRank`. Migration M5 maps `admin` → `admin` and `staff` → `moderator`, and the old field is read until M5 has run.
+`accounts.roles` (`player`, plus `staff`/`admin` read by `/api/server/command` today) is replaced by `staffRank`. Migration M5 maps both `admin` and `staff` → `admin` (both could run the same server commands before, so nobody loses access; the owner can lower anyone from the dashboard), and the old field is read until M5 has run.
 
 ## 9. API (Backend)
 
