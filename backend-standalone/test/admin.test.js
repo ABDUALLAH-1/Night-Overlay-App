@@ -120,6 +120,23 @@ async function test(name, fn) {
     } });
     assert.strictEqual(escalate.status, 403);
     assert.deepStrictEqual(escalate.body.permissions, ['admin.roles.edit']);
+
+    // Moving a key down the ladder is adding it to the lower grade (QA #30).
+    await freshDb();
+    const hm = await permsOf('head_management');
+    const police = (await store.getPermissionConfig(db, {}, { fresh: true })).jobs.find((j) => j.jobId === 'police');
+    const moved = structuredClone(police.grades);
+    moved.find((g) => g.grade === 1).permissions.push('jobs.assign.law_enforcement', 'police.supervise');
+    moved.find((g) => g.grade === 10).permissions = moved.find((g) => g.grade === 10).permissions.filter((k) => k !== 'jobs.assign.law_enforcement');
+    const down = await admin.updateGroup(db, { perms: hm, actor: actor('hm'), kind: 'job', id: 'police', body: { grades: moved } });
+    assert.strictEqual(down.status, 403, 'moving keys between grades is checked per grade');
+    assert.deepStrictEqual(down.body.permissions, ['jobs.assign.law_enforcement', 'police.supervise']);
+    const units = structuredClone(police.units);
+    units.find((u) => u.unitId === 'trainer').permissions = ['ia.investigate'];
+    const unitMove = await admin.updateGroup(db, { perms: hm, actor: actor('hm'), kind: 'job', id: 'police', body: { units } });
+    assert.strictEqual(unitMove.status, 403, 'and per unit');
+    const kept = await admin.updateGroup(db, { perms: hm, actor: actor('hm'), kind: 'job', id: 'police', body: { label: 'LSPD' } });
+    assert.strictEqual(kept.status, 200, 'a rename with every key in place is fine');
   });
 
   await test('Items: create and edit the catalogue', async () => {
@@ -151,6 +168,25 @@ async function test(name, fn) {
     assert.strictEqual((await map('999999', { type: 'badge', target: {} })).status, 404);
     assert.strictEqual((await map('100002', { type: 'nope', target: {} })).status, 400);
     assert.strictEqual((await map('100002', { type: 'badge', target: { $where: 1 } })).status, 400);
+    // What a role gives through a job, unit, gang or licence counts too (QA #30).
+    for (const [type, target] of [
+      ['job_grade', { jobId: 'police', grade: 10 }],
+      ['job_unit', { jobId: 'police', unitId: 'internal_affairs', lead: true }],
+      ['job_unit', { jobId: null, jobCategory: 'police', unitId: 'dispatch', lead: false }],
+      ['gang_grade', { gangId: 'mundo', grade: 2 }],
+      ['licence', { licence: 'bar', jobId: 'doj', grade: 4 }],
+    ]) {
+      const r = await map('100002', { type, target });
+      assert.strictEqual(r.status, 403, `${type} ${JSON.stringify(target)}`);
+      assert.strictEqual(r.body.error, 'permission_not_held');
+    }
+    const cats = { ...config, itemCategories: { beretta_m9: 'weapon', water: 'basic' } };
+    const ent = (target, perms) => admin.updateRoleMapping(db, { perms, actor: actor('x'), config: cats, roles, discordRoleId: '100002', body: { type: 'entitlement', target } });
+    assert.strictEqual((await ent({ kind: 'item', itemId: 'beretta_m9' }, await permsOf('head_moderator'))).status, 403, 'items.grant.basic is not weapon');
+    assert.strictEqual((await ent({ kind: 'vehicle', model: 'Falcon Stallion 350 2015' }, hm)).status, 403, 'vehicles need vehicles.grant');
+    assert.strictEqual((await ent({ kind: 'item', itemId: 'gold' }, hm)).status, 400);
+    assert.strictEqual((await ent({ kind: 'item', itemId: 'water' }, await permsOf('head_moderator'))).status, 200);
+    assert.strictEqual((await map('100002', { type: 'job_grade', target: { jobId: 'la_mesa', grade: 0 } })).status, 200, 'a grade with no keys is fine');
     const okRes = await map('100002', { type: 'staff_rank', target: { rankId: 'supervisor' } });
     assert.strictEqual(okRes.status, 200, JSON.stringify(okRes.body));
     config = await store.getPermissionConfig(db, {}, { fresh: true });

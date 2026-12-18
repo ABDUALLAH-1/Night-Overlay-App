@@ -11,7 +11,7 @@
 // once: the permission and catalogue caches are cleared.
 // ============================================================
 
-const { isValidKey, hasPermission } = require('./permissions/engine');
+const { isValidKey, hasPermission, jobPermissions, gangPermissions } = require('./permissions/engine');
 const { clearPermissionCache } = require('./permissions/store');
 const { clearCatalogueCache } = require('./items');
 const { MAPPING_TYPES } = require('../seeds/rolesData');
@@ -82,7 +82,7 @@ function knownKeys(config, catalogue) {
     ...COMMAND_LEVELS,
     'admin.dashboard', 'admin.players.view', 'admin.warn', 'admin.kick', 'admin.ban', 'admin.unban', 'admin.notes',
     'admin.audit.view', 'admin.roles.edit', 'admin.mappings.edit', 'admin.jobs.edit', 'admin.items.edit',
-    'characters.edit', 'money.adjust', 'jobs.assign.any', 'jobs.assign.own', 'items.grant.any', 'items.remove.any',
+    'characters.edit', 'money.adjust', 'vehicles.grant', 'jobs.assign.any', 'jobs.assign.own', 'items.grant.any', 'items.remove.any',
   ]);
   const add = (list) => (list || []).forEach((k) => isValidKey(k) && k !== '*' && keys.add(k));
   for (const r of config.staffRanks || []) add(r.permissions);
@@ -183,10 +183,23 @@ function cleanUnits(list) {
   return out;
 }
 
-const allKeys = (doc) => [
-  ...(doc?.grades || []).flatMap((g) => g.permissions || []),
-  ...(doc?.units || []).flatMap((u) => [...(u.permissions || []), ...(u.leadPermissions || [])]),
-];
+/**
+ * Keys the edit adds that the editor doesn't hold, compared per grade (by
+ * number) and per unit (members and leads apart): moving a key from the
+ * Chief grade down to Officer is adding it to Officer.
+ */
+function unheldInGroup(perms, before, next) {
+  const out = new Set();
+  const grades = new Map((before?.grades || []).map((g) => [g.grade, g.permissions || []]));
+  for (const g of next.grades || []) unheldKeys(perms, grades.get(g.grade), g.permissions || []).forEach((k) => out.add(k));
+  const units = new Map((before?.units || []).map((u) => [u.unitId, u]));
+  for (const u of next.units || []) {
+    const old = units.get(u.unitId);
+    unheldKeys(perms, old?.permissions, u.permissions || []).forEach((k) => out.add(k));
+    unheldKeys(perms, old?.leadPermissions, u.leadPermissions || []).forEach((k) => out.add(k));
+  }
+  return [...out].sort();
+}
 
 async function updateGroup(db, { perms, actor, kind, id, body }) {
   const isJob = kind === 'job';
@@ -208,7 +221,7 @@ async function updateGroup(db, { perms, actor, kind, id, body }) {
     if (!JOB_CATEGORIES.includes(category)) return fail(400, 'invalid_category', `Category is one of ${JOB_CATEGORIES.join(', ')}.`);
     Object.assign(next, { units, category, erlcTeam: body.erlcTeam === undefined ? before?.erlcTeam || 'Civilian' : text(body.erlcTeam, 30) });
   }
-  const unheld = unheldKeys(perms, allKeys(before), [...new Set(allKeys(next))]);
+  const unheld = unheldInGroup(perms, before, next);
   if (unheld.length) return refuseUnheld(unheld);
 
   await collection.updateOne({ [idKey]: id }, { $set: next, $setOnInsert: { createdAt: new Date(), source: 'dashboard' } }, { upsert: true });
@@ -276,6 +289,36 @@ function safeTarget(target) {
   return JSON.parse(json);
 }
 
+/** The permission keys a mapping gives (or needs, for entitlements). */
+function mappingGrants(config, mapping) {
+  if (!mapping) return [];
+  const t = mapping.target || {};
+  const keys = [...(t.permissions || [])];
+  const grade = Number.isInteger(t.grade) ? t.grade : 0;
+  switch (mapping.type) {
+    case 'job_grade':
+      keys.push(...jobPermissions(config, { name: t.jobId, grade }));
+      break;
+    case 'licence':
+      if (t.jobId) keys.push(...jobPermissions(config, { name: t.jobId, grade }));
+      break;
+    case 'job_unit': {
+      const jobs = (config.jobs || []).filter((j) => (t.jobId ? j.jobId === t.jobId : t.jobCategory && j.category === t.jobCategory));
+      for (const job of jobs) {
+        const unit = (job.units || []).find((u) => u.unitId === t.unitId);
+        if (unit) keys.push(...(unit.permissions || []), ...(t.lead ? unit.leadPermissions || [] : []));
+      }
+      break;
+    }
+    case 'gang_grade':
+      keys.push(...gangPermissions(config, { name: t.gangId, grade }));
+      break;
+    default:
+      break;
+  }
+  return [...new Set(keys.filter(isValidKey))].sort();
+}
+
 async function updateRoleMapping(db, { perms, actor, config, roles, discordRoleId, body }) {
   const roleId = String(discordRoleId);
   if (!/^\d{5,25}$/.test(roleId)) return fail(400, 'invalid_role', 'A Discord role id is required.');
@@ -303,7 +346,19 @@ async function updateRoleMapping(db, { perms, actor, config, roles, discordRoleI
     const old = (config.staffRanks || []).find((r) => r.rankId === before.target?.rankId);
     if (old && old.level >= perms.level) return fail(403, 'rank_too_high', 'This role gives a rank at or above yours.');
   }
-  const unheld = unheldKeys(perms, before?.target?.permissions, target.permissions || []);
+  // An item through a role is a grant of that item; a vehicle needs vehicles.grant.
+  if (body.type === 'entitlement' && !perms.owner) {
+    if (target.kind === 'item') {
+      const category = (config.itemCategories || {})[target.itemId];
+      if (!category) return fail(400, 'invalid_target', 'Unknown item.');
+      if (!hasPermission(perms, 'items.grant.any') && !hasPermission(perms, `items.grant.${category}`)) return refuseUnheld([`items.grant.${category}`]);
+    } else if (!hasPermission(perms, 'vehicles.grant')) {
+      return refuseUnheld(['vehicles.grant']);
+    }
+  }
+  // Everything the role would give must be held by the editor: its own keys,
+  // and the keys of the job grade, unit, gang grade or item it gives.
+  const unheld = unheldKeys(perms, mappingGrants(config, before), mappingGrants(config, { type: body.type, target }));
   if (unheld.length) return refuseUnheld(unheld);
 
   const next = { discordRoleId: roleId, discordRoleName: role.name, type: body.type, target, status: 'mapped', updatedBy: actor?.accountId || null, updatedAt: new Date() };
