@@ -187,9 +187,14 @@ mod store {
     }
 }
 
+/// The stored token, if it has the session-token shape.
+pub fn stored_session_token() -> Result<Option<String>, String> {
+    Ok(store::get()?.filter(|token| is_session_token(token)))
+}
+
 #[tauri::command]
 pub fn session_token_get() -> Result<Option<String>, String> {
-    Ok(store::get()?.filter(|token| is_session_token(token)))
+    stored_session_token()
 }
 
 #[tauri::command]
@@ -200,8 +205,16 @@ pub fn session_token_set(token: String) -> Result<(), String> {
     store::set(&token)
 }
 
+/// Signing out also forgets the player identity Rust reports.
 #[tauri::command]
-pub fn session_token_clear() -> Result<(), String> {
+pub fn session_token_clear(
+    state: tauri::State<'_, std::sync::Arc<crate::state::AppState>>,
+) -> Result<(), String> {
+    {
+        let mut session = state.session.write();
+        session.roblox_id.clear();
+        session.roblox_username.clear();
+    }
     store::clear()
 }
 

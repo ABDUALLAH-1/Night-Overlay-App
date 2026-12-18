@@ -1,6 +1,7 @@
 pub mod camera;
 pub mod commands;
 pub mod device;
+pub mod identity;
 pub mod input;
 pub mod overlay;
 pub mod server;
