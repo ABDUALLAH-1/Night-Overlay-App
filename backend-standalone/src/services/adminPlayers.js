@@ -8,7 +8,7 @@
 // ============================================================
 
 const crypto = require('crypto');
-const { hasPermission, effectivePermissions, jobGrade } = require('./permissions/engine');
+const { hasPermission, effectivePermissions, jobGrade, jobPermissions, gangPermissions } = require('./permissions/engine');
 const { revokeAllSessions, publicAccount } = require('./accounts');
 
 const fail = (status, error, message, extra = {}) => ({ status, body: { success: false, error, message, ...extra } });
@@ -189,6 +189,7 @@ async function assignGroup(db, ctx, { citizenId, kind, body }) {
   if (!reason) return NEED_REASON;
   const character = await db.collection('characters').findOne({ citizenId });
   if (!character) return fail(404, 'target_not_found', 'No citizen has that ID.');
+  if (ownCharacter(ctx, character)) return NOT_YOURS;
   const id = kind === 'job' ? body?.jobId : body?.gangId;
   let value;
   if (id === null || id === 'unemployed' || id === 'none') {
@@ -207,6 +208,8 @@ async function assignGroup(db, ctx, { citizenId, kind, body }) {
       value.isDuty = false;
     }
   }
+  const unheld = unheldGrant(ctx, kind, value);
+  if (unheld.length) return refuseUnheld(unheld);
   await db.collection('characters').updateOne({ citizenId }, { $set: { [kind]: value } });
   await audit(db, ctx.actor, `${kind}_assigned`, { type: 'character', id: citizenId }, { before: character[kind] ?? null, after: value }, reason);
   return ok({ character: characterSummary({ ...character, [kind]: value }) });
@@ -216,11 +219,32 @@ async function assignGroup(db, ctx, { citizenId, kind, body }) {
 function bossOver(ctx, def) {
   const { perms, character } = ctx;
   if (hasPermission(perms, 'jobs.assign.any')) return { any: true };
-  if (def.category === 'police' && hasPermission(perms, 'jobs.assign.law_enforcement')) return { any: true };
   const mine = character?.job?.name === def.jobId ? jobGrade(def, character.job.grade) : null;
   if (mine?.isBoss && hasPermission(perms, 'jobs.assign.own')) return { below: mine.grade };
+  // jobs.assign.law_enforcement only widens which jobs: the other police
+  // jobs, below their top grade (the Police Chief can't touch the Sheriff).
+  if (def.category === 'police' && hasPermission(perms, 'jobs.assign.law_enforcement') && character?.job?.name) {
+    const own = ctx.config.jobs.find((j) => j.jobId === character.job.name);
+    if (own?.category === 'police') {
+      if (own.jobId === def.jobId) return { below: jobGrade(def, character.job.grade)?.grade ?? 0 };
+      return { below: Math.max(...def.grades.map((g) => g.grade)) };
+    }
+  }
   return null;
 }
+
+/** Keys a job or gang grade (with units) gives that the actor doesn't hold. */
+function unheldGrant(ctx, kind, value) {
+  if (ctx.perms.owner || !value || value.name === 'unemployed') return [];
+  const keys = kind === 'job' ? jobPermissions(ctx.config, value) : gangPermissions(ctx.config, value);
+  return [...new Set(keys)].filter((key) => !hasPermission(ctx.perms, key)).sort();
+}
+const refuseUnheld = (keys) =>
+  fail(403, 'permission_not_held', 'You can only give a grade whose permissions you hold yourself.', { permissions: keys });
+
+/** Staff may not change their own characters' jobs or money; the Owner may. */
+const ownCharacter = (ctx, character) => !ctx.perms.owner && String(character.robloxId) === String(ctx.actor?.roblox?.id ?? '');
+const NOT_YOURS = fail(403, 'own_character', 'You cannot do this to your own characters.');
 
 async function jobRoster(db, ctx, jobId) {
   const def = ctx.config.jobs.find((j) => j.jobId === jobId);
@@ -243,6 +267,7 @@ async function setMember(db, ctx, { jobId, citizenId, body }) {
   if (citizenId === ctx.character?.citizenId && !power.any) return fail(400, 'not_yourself', 'You cannot change your own grade.');
   const character = await db.collection('characters').findOne({ citizenId });
   if (!character) return fail(404, 'target_not_found', 'No citizen has that ID.');
+  if (ownCharacter(ctx, character)) return NOT_YOURS;
   const grade = body?.grade;
   const firing = grade === null;
   if (!firing && (!Number.isInteger(grade) || !def.grades.some((g) => g.grade === grade))) return fail(400, 'invalid_grade', 'That grade does not exist.');
@@ -262,6 +287,8 @@ async function setMember(db, ctx, { jobId, citizenId, body }) {
   }
   const reason = text(body?.reason, 500) || null;
   const value = firing ? UNEMPLOYED : { ...jobRecord(def, grade, { source: character.job?.source === 'discord' && current !== null ? 'discord' : 'app' }), units: current !== null ? character.job.units || [] : [], isDuty: false };
+  const unheld = firing ? [] : unheldGrant(ctx, 'job', value);
+  if (unheld.length) return refuseUnheld(unheld);
   await db.collection('characters').updateOne({ citizenId }, { $set: { job: value } });
   await audit(db, ctx.actor, firing ? 'job_member_fired' : 'job_member_set', { type: 'character', id: citizenId }, { jobId, before: current, after: firing ? null : grade }, reason);
   return ok({ member: characterSummary({ ...character, job: value }) });
@@ -278,6 +305,9 @@ async function adjustMoney(db, ctx, { citizenId, body }) {
   if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > MAX_MONEY) return fail(400, 'invalid_amount', `amount is a whole number, not 0, up to ${MAX_MONEY}.`);
   const reason = reasonOf(body);
   if (!reason) return NEED_REASON;
+  const target = await db.collection('characters').findOne({ citizenId }, { projection: { robloxId: 1 } });
+  if (!target) return fail(404, 'target_not_found', 'No citizen has that ID.');
+  if (ownCharacter(ctx, target)) return NOT_YOURS;
   const filter = { citizenId, ...(amount < 0 ? { [field]: { $gte: -amount } } : {}) };
   const updated = await db.collection('characters').findOneAndUpdate(filter, { $inc: { [field]: amount } }, { returnDocument: 'after' });
   // The driver (v6+) answers with the document itself.
