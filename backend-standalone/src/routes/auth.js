@@ -49,6 +49,11 @@ async function accessOf(db, account, citizenId) {
     badges: synced.badges || [],
     licences: synced.licences || [],
     records: synced.records || {},
+    // Jobs and gangs Discord gives ({ jobId: grade }) and which character holds each
+    // ('job:police' -> citizenId), for the job-character picker.
+    discordJobs: synced.jobs || {},
+    discordGangs: synced.gangs || {},
+    roleCharacters: account.roleCharacters || {},
     citizenId: character ? character.citizenId : null,
   };
 }

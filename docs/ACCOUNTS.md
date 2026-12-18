@@ -58,6 +58,9 @@ At sign-in and at every whitelist re-check, the member's Discord roles are turne
   "badges": ["supporter"],
   "licences": ["weapon"],
   "records": { "pdWarn": 1 },
+  "discordJobs": { "police": 1 },
+  "discordGangs": {},
+  "roleCharacters": { "job:police": "1234" },
   "citizenId": "NT-1234"
 }
 ```
