@@ -249,6 +249,7 @@ async function test(name, fn) {
       assert.strictEqual((await call('POST', '/api/admin/role-mappings/resync', 'owner')).body.sessions, 1);
       assert.strictEqual((await call('GET', '/api/admin/players?q=zz', 'helper')).status, 403);
       assert.strictEqual((await call('GET', '/api/admin/players?q=zz', 'moderator')).body.items.length, 0);
+      assert.ok(Array.isArray((await call('GET', '/api/admin/players?staff=1', 'moderator')).body.items));
       assert.strictEqual((await call('POST', '/api/admin/players/acc_x/ban', 'admin', { reason: 'x x x' })).body.permission, 'admin.ban');
       assert.strictEqual((await call('POST', '/api/admin/players/acc_x/ban', 'supervisor', { reason: 'x x x' })).status, 404);
       assert.strictEqual((await call('POST', '/api/admin/characters/1/money', 'supervisor', {})).body.permission, 'money.adjust');

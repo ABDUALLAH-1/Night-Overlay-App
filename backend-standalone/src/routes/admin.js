@@ -15,7 +15,7 @@
 // PUT  /api/admin/role-mappings/:discordRoleId admin.mappings.edit
 // POST /api/admin/role-mappings/resync         admin.mappings.edit
 // GET  /api/admin/audit                        admin.audit.view
-// GET  /api/admin/players?q=                   admin.players.view
+// GET  /api/admin/players?q= | ?staff=1        admin.players.view
 // GET  /api/admin/players/:accountId           admin.players.view
 // POST /api/admin/players/:accountId/warn|kick|ban|unban|notes   admin.<action>
 // POST /api/admin/characters/:citizenId/job|gang                 jobs.assign.any
@@ -158,7 +158,13 @@ router.get('/api/admin/audit', adminRoute('admin.audit.view', 'Audit list', ({ d
 
 // ---------- players and moderation ----------
 
-router.get('/api/admin/players', adminRoute('admin.players.view', 'Player search', ({ db, req }) => players.searchPlayers(db, req.query?.q)));
+// ?staff=1 lists every staff member (the dashboard's Staff tab); ?q= searches.
+router.get(
+  '/api/admin/players',
+  adminRoute('admin.players.view', 'Player search', async ({ db, req, ownerDiscordIds }) =>
+    req.query?.staff === '1' ? players.listStaff(db, await config(db), ownerDiscordIds) : players.searchPlayers(db, req.query?.q)
+  )
+);
 
 router.get('/api/admin/players/:accountId', adminRoute('admin.players.view', 'Player page', ({ db, req }) => players.playerPage(db, req.params.accountId)));
 
