@@ -27,6 +27,15 @@ export function PauseMenuModule({ ctx }: ModuleRendererProps) {
           setPauseMenuOpen(false);
           setSettingsOpen(true);
         }}
+        onOpenDashboard={
+          ctx.can('admin.dashboard')
+            ? () => {
+                setPauseMenuOpen(false);
+                ctx.request('adminDashboard', 'open');
+              }
+            : undefined
+        }
+        dashboardLabel={ctx.t('admin.open')}
         onQuitGame={() => {
           setPauseMenuOpen(false);
           setAppState('SELECT_CHARACTER');

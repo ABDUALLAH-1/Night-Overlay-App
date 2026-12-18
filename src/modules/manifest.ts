@@ -165,6 +165,17 @@ export const MODULE_MANIFEST = [
     closeOnSignOut: true,
   },
   {
+    id: 'adminDashboard',
+    kind: 'page',
+    title: 'modules.adminDashboard',
+    requires: { permission: 'admin.dashboard' },
+    denied: { permission: { title: 'systems.access_denied', description: 'admin.not_allowed' } },
+    takesInput: true,
+    backdrop: true,
+    closeWithAll: true,
+    closeOnSignOut: true,
+  },
+  {
     id: 'devMenu',
     kind: 'widget',
     title: 'modules.devMenu',
