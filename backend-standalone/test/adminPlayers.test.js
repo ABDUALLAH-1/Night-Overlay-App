@@ -94,7 +94,8 @@ async function test(name, fn) {
 
   await test('Staff job and gang assignment', async () => {
     await freshDb();
-    const sup = await ctxFor('acc_sup');
+    // Assigning hands out the grade's keys, so only someone holding them may (the Owner here).
+    const sup = await ctxFor('acc_owner');
     const res = await players.assignGroup(db, sup, { citizenId: '12', kind: 'job', body: { jobId: 'ems', grade: 2, reason: 'hired by EMS' } });
     assert.strictEqual(res.status, 200, JSON.stringify(res.body));
     assert.strictEqual(db.docs('characters')[1].job.gradeName, 'Doctor');
@@ -105,6 +106,15 @@ async function test(name, fn) {
     assert.strictEqual(db.docs('characters')[1].gang.name, 'mundo');
     await players.assignGroup(db, sup, { citizenId: '12', kind: 'gang', body: { gangId: null, reason: 'left' } });
     assert.strictEqual(db.docs('characters')[1].gang, null);
+    // Not on your own characters, and not a grade whose keys you lack (QA #33).
+    const realSup = await ctxFor('acc_sup');
+    assert.strictEqual((await players.assignGroup(db, realSup, { citizenId: '21', kind: 'job', body: { jobId: 'ems', grade: 0, reason: 'self hire' } })).body.error, 'own_character');
+    assert.strictEqual((await players.assignGroup(db, realSup, { citizenId: '12', kind: 'job', body: { jobId: 'la_mesa', grade: 0, reason: 'hire' } })).status, 200, 'a grade with no keys');
+    const ia = await players.assignGroup(db, realSup, { citizenId: '12', kind: 'job', body: { jobId: 'police', grade: 1, reason: 'hire', units: [{ unitId: 'internal_affairs', lead: true }] } });
+    assert.strictEqual(ia.status, 403);
+    assert.ok(ia.body.permissions.includes('police.powers'));
+    const owner = await ctxFor('acc_owner');
+    assert.strictEqual((await players.assignGroup(db, owner, { citizenId: '12', kind: 'job', body: { jobId: 'police', grade: 10, reason: 'owner hire' } })).status, 200, 'the Owner may');
   });
 
   await test('Bosses: roster, grades below their own, never yourself, Discord floor', async () => {
@@ -133,6 +143,20 @@ async function test(name, fn) {
     assert.strictEqual((await set('11', 0)).body.error, 'discord_floor');
     assert.strictEqual((await set('11', null)).body.error, 'discord_floor');
     assert.strictEqual((await set('11', 2)).status, 200, 'down to the floor is fine');
+
+    // jobs.assign.law_enforcement widens the jobs, not the grades (QA #33).
+    await db.collection('characters').updateOne({ citizenId: '31' }, { $set: { 'job.grade': 9 } });
+    const deputyChief = await ctxFor('acc_mod', { ...db.docs('characters')[3] });
+    const le = (jobId, citizenId, grade) => players.setMember(db, deputyChief, { jobId, citizenId, body: { grade } });
+    assert.strictEqual((await le('police', '31', 10)).body.error, 'not_yourself');
+    assert.strictEqual((await le('police', '12', 9)).body.error, 'rank_too_high', 'not to own grade');
+    await db.collection('characters').updateOne({ citizenId: '21' }, { $set: { 'job.grade': 10 } });
+    assert.strictEqual((await le('police', '21', null)).body.error, 'rank_too_high', 'cannot fire the Chief');
+    assert.strictEqual((await le('sheriff', '12', 7)).body.error, 'rank_too_high', 'not the Sheriff grade');
+    assert.strictEqual((await le('sheriff', '12', 6)).status, 200, 'other police jobs below their top grade');
+    // A boss can't use an alt character either.
+    await db.collection('characters').insertOne({ citizenId: '32', robloxId: '9003', name: 'Mo Alt', job: { name: 'unemployed', grade: 0 } });
+    assert.strictEqual((await le('police', '32', 5)).body.error, 'own_character');
   });
 
   await test('Money adjust: one $inc, never below zero, audited', async () => {
@@ -147,6 +171,8 @@ async function test(name, fn) {
     assert.strictEqual((await adjust({ account: 'bank', amount: 5 })).body.error, 'reason_required');
     assert.strictEqual((await players.adjustMoney(db, hm, { citizenId: '99', body: { account: 'bank', amount: 1, reason: 'x x' } })).status, 404);
     assert.strictEqual(db.docs('admin_audit').filter((r) => r.action === 'money_adjusted').length, 2);
+    const supSelf = await players.adjustMoney(db, await ctxFor('acc_sup'), { citizenId: '21', body: { account: 'bank', amount: 1000, reason: 'self pay' } });
+    assert.strictEqual(supSelf.body.error, 'own_character');
   });
 
   await test('Job character: pick, switch, follow the roles', async () => {
