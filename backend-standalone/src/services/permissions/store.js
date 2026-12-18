@@ -130,4 +130,4 @@ function clearPermissionCache() {
   seededFor = null;
 }
 
-module.exports = { getPermissionConfig, currentConfig, clearPermissionCache, resolveNames, defaultConfig, COLLECTIONS };
+module.exports = { getPermissionConfig, currentConfig, clearPermissionCache, resolveNames, defaultConfig, serverRoles, COLLECTIONS };
