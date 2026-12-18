@@ -363,6 +363,19 @@ function requireCitizen(req, res, next) {
 }
 
 /**
+ * True when the account's Discord modifiers deny police powers (Suspended
+ * From Police). Only a deny counts, so officers whose grade predates the
+ * grade ladder keep their access. Every police route checks it.
+ */
+async function policeSuspended(req) {
+  if (!req.account) return false;
+  const { permissionsOf } = require('./permissions');
+  const { covers } = require('../services/permissions/engine');
+  const perms = await permissionsOf(req);
+  return !perms.owner && perms.deny.some((key) => covers(key, 'police.powers'));
+}
+
+/**
  * Middleware: Enforces that the authenticated citizen is a police officer.
  */
 async function requirePolice(req, res, next) {
@@ -372,19 +385,12 @@ async function requirePolice(req, res, next) {
       message: 'Only registered Law Enforcement Officers may access MDT data.',
     });
   if (!req.citizen || !isPoliceJob(req.citizen.job)) return refuse();
-  // With an account, its Discord modifiers apply too (e.g. Suspended From
-  // Police denies police.*). Only a deny refuses here, so officers whose grade
-  // predates the grade ladder keep their access.
-  if (req.account) {
-    try {
-      const { permissionsOf } = require('./permissions');
-      const { covers } = require('../services/permissions/engine');
-      const perms = await permissionsOf(req);
-      if (!perms.owner && perms.deny.some((key) => covers(key, 'police.powers'))) return refuse();
-    } catch (err) {
-      logger.error('[Auth] Police permission check failed:', { error: err.message }, req.id);
-      return res.status(500).json({ error: 'internal_error' });
-    }
+  // With an account, its Discord modifiers apply too (Suspended From Police).
+  try {
+    if (await policeSuspended(req)) return refuse();
+  } catch (err) {
+    logger.error('[Auth] Police permission check failed:', { error: err.message }, req.id);
+    return res.status(500).json({ error: 'internal_error' });
   }
   next();
 }
@@ -405,6 +411,7 @@ module.exports = {
   extractSessionToken,
   optionalAuth,
   requireAuth,
+  policeSuspended,
   requireCitizen,
   requirePolice,
 };

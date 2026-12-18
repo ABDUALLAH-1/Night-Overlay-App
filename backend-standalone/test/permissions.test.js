@@ -20,7 +20,7 @@ const defaults = require('../src/seeds/rolesData');
 const store = require('../src/services/permissions/store');
 const { syncDiscordRoles } = require('../src/services/permissions/sync');
 const { requirePermission } = require('../src/middleware/permissions');
-const { isPoliceJob, requirePolice } = require('../src/middleware/auth');
+const { isPoliceJob, requirePolice, policeSuspended } = require('../src/middleware/auth');
 const { commandPermission } = require('../src/services/serverCommands');
 
 const config = store.defaultConfig();
@@ -190,6 +190,8 @@ async function test(name, fn) {
     const cop = perms({ discordSync: suspended }, { job: { name: 'police', grade: 1 } });
     assert.ok(!has(cop, 'police.powers'), 'the powers stop');
     assert.ok(!has(cop, 'mdt.write'));
+    assert.ok(!has(cop, 'fines.issue'));
+    assert.ok(!has(cop, 'server.command.police'));
     const fired = engine.resolveDiscordRoles(resolved, [idOf('👮🏻〡Los Santos Poilce Department'), idOf('Fired From Police')]);
     assert.strictEqual(fired.jobs.police, undefined);
     assert.deepStrictEqual(fired.removeJobs, ['police', 'sheriff']);
@@ -198,6 +200,11 @@ async function test(name, fn) {
     const onVacation = perms({ discordSync: vacation });
     assert.ok(!has(onVacation, 'admin.warn'));
     assert.ok(!has(onVacation, 'server.command.basic'));
+    const supervisorAway = perms({ discordSync: engine.resolveDiscordRoles(resolved, [idOf('ᴺᵀ Supervisor'), idOf('ᴺᵀ Vacation From Management')]) });
+    for (const key of ['items.grant.any', 'characters.edit', 'jobs.assign.any', 'admin.ban']) assert.ok(!has(supervisorAway, key), `vacation stops ${key}`);
+    const headAway = perms({ discordSync: engine.resolveDiscordRoles(resolved, [idOf('ᴺᵀ Head Of Management'), idOf('ᴺᵀ Vacation From Management')]) });
+    assert.strictEqual(headAway.rankId, 'head_management', 'the rank is kept');
+    assert.ok(!has(headAway, 'money.adjust'));
     const firedStaff = engine.resolveDiscordRoles(resolved, [idOf('ᴺᵀ Supervisor'), idOf('ᴺᵀ Fired From Management')]);
     assert.strictEqual(firedStaff.staffRank, null);
     assert.strictEqual(perms({ roles: ['admin'], discordSync: firedStaff }).rankId, 'player');
@@ -230,6 +237,7 @@ async function test(name, fn) {
     const audit = await db.collection('admin_audit').find({}).toArray();
     assert.strictEqual(audit.length, 1);
     assert.deepStrictEqual(audit[0].after, { staffRank: 'admin' });
+    assert.strictEqual(audit[0].actor.accountId, 'system', 'admin_audit requires actor.accountId');
     // Same rank again: no new audit row.
     await syncDiscordRoles(db, {}, account, ['700']);
     assert.strictEqual((await db.collection('admin_audit').find({}).toArray()).length, 1);
@@ -260,6 +268,9 @@ async function test(name, fn) {
     assert.strictEqual((await run(requirePolice, { citizen: cop })).status, 200);
     assert.strictEqual((await run(requirePolice, { citizen: cop, account: { discordSync: { deny: ['police.*'] } } })).status, 403, 'suspended');
     assert.strictEqual((await run(requirePolice, { citizen: { job: { name: 'ems' } }, account: {} })).status, 403);
+    assert.strictEqual(await policeSuspended({ account: { discordSync: { deny: ['police.*'] } } }), true);
+    assert.strictEqual(await policeSuspended({ account: { discordSync: { deny: [] } } }), false);
+    assert.strictEqual(await policeSuspended({}), false, 'no account: the job check alone decides');
   });
 
   await test('Server command levels', async () => {

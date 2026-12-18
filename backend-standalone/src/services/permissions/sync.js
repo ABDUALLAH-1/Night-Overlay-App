@@ -36,7 +36,8 @@ async function syncDiscordRoles(db, ctx, account, roleIds) {
       });
       await db.collection('admin_audit').insertOne({
         action: 'staff_rank_synced',
-        actor: { type: 'discord' },
+        // No person did this; admin_audit requires actor.accountId.
+        actor: { type: 'discord_sync', accountId: 'system' },
         target: { type: 'account', id: account.accountId },
         before: { staffRank: before },
         after: { staffRank: discordSync.staffRank },
