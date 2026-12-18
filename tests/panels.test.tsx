@@ -606,7 +606,11 @@ await test('job picker: lists Discord-given jobs and moves one to the chosen cha
   try {
     await act(async () => r.render(<RoleCharacterPicker characters={characters} robloxId="42" onChanged={(id) => { synced = id; }} />));
     const select = box.querySelector('select[aria-label="LSPD"]') as HTMLSelectElement;
-    assert.ok(select, 'the job shows with the name a character holds it under');
+    assert.ok(select, 'without discordGroups the job shows with the name a character holds it under');
+    await act(async () => permissionStore.setFromAccount({ discordJobs: { police: 1 }, roleCharacters: { 'job:police': '1001' }, discordGroups: [{ kind: 'job', id: 'police', label: 'Los Santos PD', grade: 1, gradeLabel: 'Officer' }, { kind: 'x', id: 'y' }] }));
+    await act(async () => new Promise((res) => setTimeout(res, 10)));
+    assert.equal(permissionStore.get().discordGroups.length, 1, 'a bad group entry is dropped');
+    assert.ok(box.querySelector('select[aria-label="Los Santos PD · Officer"]'), 'discordGroups names the job and grade');
     assert.equal(select.value, '1001');
     await act(async () => {
       Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!.call(select, '1002');
