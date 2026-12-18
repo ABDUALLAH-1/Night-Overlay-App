@@ -97,7 +97,7 @@ export default function App() {
     hasItem,
     isPolice,
     syncFromMongo,
-    updatePin,
+    pinSaved,
     resetSession,
   } = useGameStore();
 
@@ -971,13 +971,12 @@ export default function App() {
             characterName={character?.name ?? 'Citizen'}
             citizenId={character?.citizenId ?? '000'}
             iban={character?.iban}
-            pin={character?.pin || '1234'}
             onClose={() => setAtmOpen(false)}
-            onPinChange={(newPin) => {
-              updatePin(newPin);
+            onPinSaved={({ first, revision }) => {
+              if (character?.citizenId) pinSaved(character.citizenId, revision);
               notify({
                 title: 'NightATM',
-                description: language === 'ar' ? `تم حفظ وتحديث الرقم السري للبطاقة بنجاح (${newPin})` : `Card PIN updated successfully (${newPin})`,
+                description: t(first ? 'atm_pin.first_saved' : 'atm_pin.saved'),
                 type: 'success',
               });
             }}

@@ -110,8 +110,11 @@ export interface CharacterData {
   citizenId: string;
   robloxId?: string;
   iban?: string;
+  /** Legacy plaintext PIN fields; the server no longer sends them. */
   pin?: string;
   bankPin?: string;
+  /** The server holds a PIN hash for this character (the PIN itself never leaves the server). */
+  pinSet?: boolean;
   personaType?: 'main' | 'secondary';
   dateOfBirth?: string;
   nationality?: string;
