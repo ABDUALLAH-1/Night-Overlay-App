@@ -5,7 +5,7 @@
 
 const express = require('express');
 const { getDb } = require('../db');
-const { requireAuth, requireCitizen, requirePolice } = require('../middleware/auth');
+const { requireAuth, requireCitizen, requirePolice, policeSuspended } = require('../middleware/auth');
 const { handleMdtAction } = require('../services/mdtStore');
 const { protectedLimiter } = require('../middleware/rateLimiter');
 const logger = require('../logger');
@@ -74,6 +74,9 @@ router.post('/api/mdt/action', protectedLimiter, requireAuth, async (req, res) =
 
   const { event, data } = req.body || {};
   try {
+    if (await policeSuspended(req)) {
+      return res.status(403).json({ success: false, error: 'police_required', message: 'Only registered Law Enforcement Officers may use the MDT.' });
+    }
     const { status, body } = await handleMdtAction(db, req.robloxUser.id, event, data);
     res.status(status).json(body);
   } catch (err) {
