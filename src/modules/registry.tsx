@@ -15,6 +15,7 @@ import { PauseMenuModule } from './pauseMenu';
 import { SettingsModule } from './settings';
 import { DevMenuModule } from './devMenu';
 import { MapEditorModule } from './mapEditor';
+import { AdminDashboardModule } from './adminDashboard';
 
 /**
  * Renderer per module id. A renderer always mounts and decides from
@@ -33,6 +34,7 @@ export const MODULE_RENDERERS: Record<ModuleId, ComponentType<ModuleRendererProp
   map: MapModule,
   pauseMenu: PauseMenuModule,
   settings: SettingsModule,
+  adminDashboard: AdminDashboardModule,
   devMenu: DevMenuModule,
   mapEditor: MapEditorModule,
 };

@@ -13,7 +13,8 @@ import { runOverlaySystem, type KeybindHandlers } from '../src/hooks/useOverlayK
 import { usePanels, type PanelControls, type PanelOpenState } from '../src/modules/usePanels';
 import { ModuleErrorBoundary } from '../src/modules/ModuleErrorBoundary';
 import { isRearrange, sameKind } from '../src/lib/inventoryRules';
-import { hasPermission, readPermissionFields } from '../src/lib/permissions';
+import { hasPermission, readPermissionFields, permissionStore } from '../src/lib/permissions';
+import { OwnerDashboard, visibleSections, DASHBOARD_SECTIONS } from '../src/components/admin/OwnerDashboard';
 import { gameStore, BLANK_CHARACTER_TEMPLATE } from '../src/lib/gameStore';
 import type { InventoryItem } from '../src/types';
 
@@ -350,6 +351,64 @@ await test('a module that needs a permission key is refused without it, with its
   assert.deepEqual(checkModuleAccess(staffOnly, base)?.title, 'systems.access_denied', 'no keys at all');
   assert.ok(checkModuleAccess(staffOnly, { ...base, can: (k) => hasPermission(['police.*'], k) }));
   assert.equal(checkModuleAccess(staffOnly, { ...base, can: (k) => hasPermission(['admin.*'], k) }), null);
+});
+
+// ─── Staff dashboard ─────────────────────────────────────────────────────────
+await test('dashboard: each rank sees only the sections its keys allow', () => {
+  const ids = (keys: string[], deny: string[] = []) => visibleSections((k) => hasPermission(keys, k, deny)).map((x) => x.id);
+  assert.deepEqual(ids([]), []);
+  assert.deepEqual(ids(['admin.dashboard']), ['overview'], 'trial / support');
+  assert.deepEqual(ids(['admin.dashboard', 'admin.players.view']), ['overview', 'staff', 'citizens'], 'moderator');
+  assert.deepEqual(ids(['*']), DASHBOARD_SECTIONS.map((x) => x.id), 'owner sees everything');
+  assert.deepEqual(ids(['*'], ['admin.*']), [], 'staff on vacation');
+});
+
+await test('dashboard: the module needs admin.dashboard; a player gets the staff-only toast', () => {
+  const dash = getModule('adminDashboard');
+  const player = { hasItem: () => true, isPolice: () => true, can: () => false };
+  assert.equal(checkModuleAccess(dash, player)?.description, 'admin.not_allowed');
+  assert.equal(checkModuleAccess(dash, { ...player, can: (k: string) => hasPermission(['admin.dashboard'], k) }), null);
+});
+
+await test('dashboard: overview renders the server numbers; a refusal shows a retry, not a crash', async () => {
+  permissionStore.setFromAccount({ permissions: ['admin.dashboard'], staffRank: { rankId: 'trial', label: 'Trial', level: 10 } });
+  const realFetch = globalThis.fetch;
+  let answer: { status: number; body: unknown } = {
+    status: 200,
+    body: {
+      success: true,
+      overview: {
+        staff: [{ rankId: 'admin', label: 'Admin', level: 60, count: 4 }],
+        departments: [{ jobId: 'police', label: 'LSPD', category: 'police', members: 12, grades: [] }],
+        gangs: [{ gangId: 'familia', label: 'Familia', members: 5 }],
+        citizens: 140,
+        characters: 210,
+        onlineNow: 33,
+      },
+    },
+  };
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify(answer.body), { status: answer.status })) as typeof fetch;
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const dashRoot = createRoot(box);
+  try {
+    await act(async () => dashRoot.render(<OwnerDashboard isOpen onClose={() => {}} />));
+    await act(async () => new Promise((r) => setTimeout(r, 10)));
+    const text = box.textContent ?? '';
+    for (const expected of ['140', '210', '33', 'LSPD', 'Familia']) assert.ok(text.includes(expected), `missing ${expected}`);
+    assert.ok(!text.includes('Audit'), 'a trial member saw the audit log');
+
+    answer = { status: 403, body: { success: false, error: 'forbidden' } };
+    await act(async () => dashRoot.render(<OwnerDashboard isOpen={false} onClose={() => {}} />));
+    await act(async () => dashRoot.render(<OwnerDashboard isOpen onClose={() => {}} />));
+    await act(async () => new Promise((r) => setTimeout(r, 10)));
+    assert.ok([...box.querySelectorAll('button')].some((b) => /retry|again/i.test(b.textContent ?? '')), 'no retry after a refusal');
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => dashRoot.unmount());
+    permissionStore.clear();
+  }
 });
 
 console.log(`panel behaviour: ${passed} passed`);

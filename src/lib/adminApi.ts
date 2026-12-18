@@ -50,3 +50,160 @@ export const adminApi = {
     input: { itemId: string; amount: number; reason: string }
   ) => apiRequest<InventoryAnswer>('POST', `/api/admin/characters/${enc(citizenId)}/items/${action}`, input),
 };
+
+// ─── Shapes the dashboard reads (docs/ROLES-PERMISSIONS.md sections 8 to 10) ───
+// Readers below accept a few spellings, so a field the server names a little
+// differently shows as missing instead of crashing the dashboard.
+
+export interface RankRef {
+  rankId: string;
+  label: string;
+  labelAr?: string;
+  level: number;
+  color?: string;
+}
+
+export interface Overview {
+  staff: { rankId: string; label: string; labelAr?: string; level: number; count: number }[];
+  departments: {
+    jobId: string;
+    label: string;
+    labelAr?: string;
+    category: string;
+    members: number;
+    grades: { grade: number; label: string; labelAr?: string; count: number }[];
+  }[];
+  gangs: { gangId: string; label: string; members: number }[];
+  citizens: number;
+  characters: number;
+  onlineNow: number | null;
+}
+
+export interface PlayerSummary {
+  accountId: string;
+  username: string;
+  displayName?: string;
+  robloxId?: string;
+  discordId?: string;
+  staffRank?: RankRef | null;
+  characters?: number;
+  banned?: boolean;
+  warnLevel?: number;
+  functions?: string[];
+  onVacation?: boolean;
+  staffWarn?: number;
+  lastSeenAt?: string;
+}
+
+export interface PlayerCharacter {
+  citizenId: string;
+  name: string;
+  job?: { name: string; grade: number; label?: string; gradeLabel?: string; units?: string[] } | null;
+  gang?: { name: string; grade: number; label?: string; gradeLabel?: string } | null;
+  cash?: number;
+  bank?: number;
+  inventory?: (InventoryItem | null)[];
+  vehicles?: { plate: string; model: string; state?: string }[];
+  licences?: string[];
+}
+
+export interface AuditEntry {
+  id?: string;
+  actor?: { accountId?: string; username?: string };
+  action: string;
+  target?: { type?: string; id?: string; label?: string };
+  reason?: string;
+  before?: unknown;
+  after?: unknown;
+  createdAt: string;
+}
+
+export interface PlayerDetail extends PlayerSummary {
+  discordUsername?: string;
+  createdAt?: string;
+  badges?: string[];
+  licences?: string[];
+  records?: { warn?: number; staffWarn?: number; pdWarn?: number };
+  notes?: { text: string; by?: string; createdAt?: string }[];
+  ban?: { reason?: string; until?: string | null; by?: string; createdAt?: string } | null;
+  characterList: PlayerCharacter[];
+  audit: AuditEntry[];
+}
+
+type Json = Record<string, unknown>;
+const asArray = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+const num = (v: unknown, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+
+function readOverview(body: Json): Overview {
+  const o = ((body.overview ?? body) as Json) || {};
+  return {
+    staff: asArray<Overview['staff'][number]>(o.staff),
+    departments: asArray<Json>(o.departments).map((d) => ({
+      jobId: String(d.jobId ?? ''),
+      label: String(d.label ?? d.jobId ?? ''),
+      labelAr: typeof d.labelAr === 'string' ? d.labelAr : undefined,
+      category: String(d.category ?? ''),
+      members: num(d.members ?? d.count),
+      grades: asArray<Overview['departments'][number]['grades'][number]>(d.grades),
+    })),
+    gangs: asArray<Json>(o.gangs).map((g) => ({
+      gangId: String(g.gangId ?? ''),
+      label: String(g.label ?? g.gangId ?? ''),
+      members: num(g.members ?? g.count),
+    })),
+    citizens: num(o.citizens ?? o.accounts),
+    characters: num(o.characters),
+    onlineNow: typeof o.onlineNow === 'number' ? o.onlineNow : null,
+  };
+}
+
+function readPlayerDetail(body: Json): PlayerDetail {
+  const p = ((body.player ?? body) as Json) || {};
+  const characters = p.characterList ?? p.characters;
+  return {
+    ...(p as unknown as PlayerSummary),
+    accountId: String(p.accountId ?? ''),
+    username: String(p.username ?? ''),
+    characterList: asArray<PlayerCharacter>(characters),
+    characters: Array.isArray(characters) ? characters.length : num(p.characters),
+    audit: asArray<AuditEntry>(p.audit),
+    notes: asArray(p.notes),
+  };
+}
+
+const map = <A, B>(r: ApiResult<A>, f: (a: A) => B): ApiResult<B> => (r.ok ? { ok: true, data: f(r.data) } : r);
+
+export const dashboardApi = {
+  overview: async () => map(await apiRequest<Json>('GET', '/api/admin/overview'), readOverview),
+
+  /** Search accounts. `staffOnly` lists every staff member (Staff section). */
+  players: async (query: { q?: string; staffOnly?: boolean } = {}) => {
+    const params = new URLSearchParams();
+    if (query.q) params.set('q', query.q);
+    if (query.staffOnly) params.set('staff', '1');
+    const qs = params.toString();
+    return map(await apiRequest<Json>('GET', `/api/admin/players${qs ? `?${qs}` : ''}`), (b) =>
+      asArray<PlayerSummary>(b.players ?? b.items)
+    );
+  },
+
+  player: async (accountId: string) =>
+    map(await apiRequest<Json>('GET', `/api/admin/players/${enc(accountId)}`), readPlayerDetail),
+
+  /** warn / kick / ban / unban / notes. A reason is always required. */
+  moderate: (
+    accountId: string,
+    action: 'warn' | 'kick' | 'ban' | 'unban' | 'notes',
+    input: { reason: string; durationHours?: number | null; text?: string }
+  ) => apiRequest<Json>('POST', `/api/admin/players/${enc(accountId)}/${action}`, input),
+
+  audit: async (filter: { actor?: string; target?: string; action?: string; cursor?: string } = {}) => {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(filter)) if (v) params.set(k, v);
+    const qs = params.toString();
+    return map(await apiRequest<Json>('GET', `/api/admin/audit${qs ? `?${qs}` : ''}`), (b) => ({
+      entries: asArray<AuditEntry>(b.entries ?? b.items),
+      nextCursor: typeof b.nextCursor === 'string' ? b.nextCursor : null,
+    }));
+  },
+};
