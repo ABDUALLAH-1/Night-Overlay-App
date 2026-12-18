@@ -104,31 +104,32 @@ The baseline is written once during first-time creation. Later entries verify th
 
 > ⚠️ **Enforcement boundary:** a desktop overlay cannot kick or modify a player inside an arbitrary Roblox game. Real in-game enforcement requires server-side code in an authorized Roblox experience that reads the same approved baseline. NightOS only gates its own overlay entry and records verification results.
 
-### Roblox OAuth & Avatar API setup
+### Avatar API
 
-> ⚠️ The steps below describe the Electron-era OAuth flow. After the move to Tauri, the backend's `/api/avatar/oauth/status`, `/start` and `/disconnect` routes (`backend-standalone/src/routes/avatar.js`) return fixed placeholder responses, so Roblox OAuth is not functional; manual Roblox User ID entry is the working path.
+The avatar import reads public Roblox data and the signed-in player's Roblox ID (see Sign-in below). The old per-avatar Roblox OAuth routes (`/api/avatar/oauth/*`) are placeholders and are not used.
 
-1. Create an OAuth 2.0 app at <https://create.roblox.com/dashboard/credentials>.
-2. Start NightOS and open **Settings → Avatar Profile**. The status endpoint (`GET /api/avatar/oauth/status`) returns the exact redirect URI to register, for example `http://localhost:3000/api/avatar/oauth/callback`.
-3. Register that URI in the Roblox app. Roblox accepts plain HTTP redirect URLs only on `localhost`; `127.0.0.1` is rewritten automatically.
-4. Set `ROBLOX_OAUTH_CLIENT_ID` (and `ROBLOX_OAUTH_CLIENT_SECRET` only for a confidential client) in `.env`, then restart the app.
-5. If OAuth is not configured, enter a Roblox User ID manually in the profile panel. The authenticated or manually resolved User ID is the account identifier. When OAuth is connected, imports and baseline writes must match the connected account's User ID; a different account is refused.
-
-OAuth is used to identify the Roblox account (`openid profile`). The Avatar domain is a legacy, cookie-oriented API and OAuth may not authorize every avatar property, so each request falls back to public data and every missing property is displayed as **Unable to Verify** rather than guessed.
-
-- **Docs:** [Avatar API v4](https://create.roblox.com/docs/cloud/reference/domains/avatar), [OAuth 2.0](https://create.roblox.com/docs/cloud/open-cloud/oauth2-overview)
-- **Endpoints used:** `GET https://avatar.roblox.com/v4/avatar/users/{userId}`, `GET https://avatar.roblox.com/v1/users/{userId}/currently-wearing`, `GET https://apis.roblox.com/oauth/v1/userinfo`
-- **Rate limits:** per-endpoint limits are not documented. NightOS honors `429` and `retry-after`, backs off with a bounded retry budget, and reports network failures as **Unable to Verify**.
-- **Token storage:** the Electron `safeStorage` token vault was removed with Electron. The desktop app now authenticates to the backend with an HttpOnly device-token cookie (`nightos_device`) passed through the local shell; OAuth tokens must never be sent to the UI or HTTP responses if OAuth is re-implemented.
+- **Docs:** [Avatar API v4](https://create.roblox.com/docs/cloud/reference/domains/avatar)
+- **Endpoints used:** `GET https://avatar.roblox.com/v4/avatar/users/{userId}`, `GET https://avatar.roblox.com/v1/users/{userId}/currently-wearing`
+- **Rate limits:** not documented per endpoint. NightOS honors `429` and `retry-after`, backs off with a bounded retry budget, and reports network failures as **Unable to Verify**.
 
 ---
+
+## 🔑 Sign-in (Discord + Roblox)
+
+A player signs in with **both** Discord and Roblox, on their official OAuth pages, in the normal browser. There is no fallback: if either is down, nobody signs in.
+
+- **Discord is the account.** The player must be in the Night Town Discord server, have the whitelist role, and have none of the blocked roles (banned, not whitelisted). The bot re-checks this while the session lives.
+- **Roblox is the player.** The name, ID and avatar the app shows come from Roblox. Characters stay keyed by the Roblox ID.
+- The backend holds both client secrets and uses PKCE and a one-time `state`. The app gets a session token (`nightos_st_…`, 30 days, revocable) and never sees a secret.
+
+Flow, endpoints, refusal codes and the NightUi settings: [`docs/ACCOUNTS.md`](docs/ACCOUNTS.md).
 
 ## 🌐 NightUi Remote Hosting Backend & BFF Proxy
 
 The **NightUi hosting server** (`https://nightui.awtadlabs.com`, the release builds' default backend; Node.js >= 20.19, started with `node .` on port 20025; Plan 1: 50% CPU / 200 MB RAM / 1 GB disk) operates as a high-reliability, zero-secret-leakage cloud backend for NightOS:
 
 - **BFF Architecture:** The React overlay talks solely to same-origin `http://127.0.0.1:<port>/api/*`. The Rust local shell forwards every `/api/*`, `/health` and `/ready` request to the configured backend, streams SSE without buffering, rewrites `Set-Cookie`/`Location` for the `127.0.0.1` origin, rejects cross-origin requests and adds an `x-hwid` header derived from the Windows MachineGuid.
-- **Authentication:** The backend accepts a device token (`nightos_device` HttpOnly cookie or `Authorization: Bearer nightos_dt_...`) or a Roblox OAuth access token, plus an optional `X-NightOS-Citizen` header whose ownership is checked in MongoDB. No shared API secrets or credentials are ever shipped in the desktop client bundle.
+- **Authentication:** The backend accepts an account session token (`Authorization: Bearer nightos_st_...`, or the HttpOnly `nightos_session` cookie for SSE) from the Discord + Roblox sign-in, plus an optional `X-NightOS-Citizen` header whose ownership is checked in MongoDB. Old device tokens (`nightos_dt_...`) and raw Roblox tokens work only while `LEGACY_DEVICE_TOKENS=true` during the rollout. No shared API secrets or credentials are ever shipped in the desktop client bundle.
 - **No embedded fallback:** the Electron-era embedded server and direct MongoDB connection are gone; if the backend is unreachable, `/api` calls fail with a proxy error.
 - **Production Hardening:**
   - **Structured Logging & Request IDs:** Correlates every HTTP transaction with `X-Request-Id` and sanitizes sensitive tokens from logs.
@@ -173,6 +174,24 @@ The full contract is in [`ARCHITECTURE.md`](ARCHITECTURE.md#9-rust--front-end-co
 
 ---
 
+## 👥 How work is done
+
+Changes are made by Claude agents, each in its own lane (backend, database, desktop overlay, UI and RP features, QA and release), coordinated by a Lead. Every change goes on a branch with a pull request into `main`, and QA checks it before merge. The rules every agent follows, and who owns what, are in [`CLAUDE.md`](CLAUDE.md).
+
+| Doc | What |
+|---|---|
+| [`CLAUDE.md`](CLAUDE.md) | Team rules and agent lanes |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Design, file map, Rust ↔ front-end contract |
+| [`docs/FOUNDATION-PLAN.md`](docs/FOUNDATION-PLAN.md) | Archived phase plan (cancelled; work is now assigned as tasks) |
+| [`docs/ACCOUNTS.md`](docs/ACCOUNTS.md) | Discord + Roblox sign-in |
+| [`docs/DATA-PLAN.md`](docs/DATA-PLAN.md) | MongoDB collections, indexes, access rules |
+| [`docs/RP-FOUNDATION-REVIEW.md`](docs/RP-FOUNDATION-REVIEW.md) | Foundation review (December 17) |
+| [`docs/ERLC-API-INSIGHT-IDEAS.md`](docs/ERLC-API-INSIGHT-IDEAS.md) | Feature ideas from the ER:LC API |
+| [`docs/PRODUCTION-READINESS.md`](docs/PRODUCTION-READINESS.md) | Hosting and deploy notes (Arabic, December 11) |
+| [`CHANGELOG.md`](CHANGELOG.md) | What changed; old plans are in `docs/archive/` |
+
+---
+
 ## 🛠️ Getting Started
 
 ### Prerequisites
@@ -185,7 +204,8 @@ The full contract is in [`ARCHITECTURE.md`](ARCHITECTURE.md#9-rust--front-end-co
 
 Two machine-specific facts the scripts already handle:
 - rustup defaults to the MSVC toolchain, which needs Visual Studio. The scripts set `RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu`.
-- `windres` fails on the space in this folder's path. The scripts build into `CARGO_TARGET_DIR=%SystemDrive%\nightos-target`. Set both variables yourself when you run `cargo` or `npm run tauri:*` by hand.
+- `windres` fails on the space in this folder's path. The scripts build into `CARGO_TARGET_DIR=D:\nightos-target` when a D: drive exists (C: is nearly full on the build PC), otherwise `%SystemDrive%\nightos-target`. Set both variables yourself when you run `cargo` or `npm run tauri:*` by hand.
+- The build PC has 4 GB RAM. The scripts set `CARGO_BUILD_JOBS=1`; run only one Rust build at a time.
 
 ### 1. Install
 ```bash
@@ -207,20 +227,27 @@ In the browser preview there is no Tauri runtime. The app starts awake, Tauri ev
 |---|---|
 | Lint (oxlint) | `npm run lint` |
 | Types + production bundle | `npm run build` |
-| Arabic-strings guard | `node scripts/check-i18n.cjs` |
+| Arabic-strings guard | `node scripts/check-i18n.cjs` (also fails on new inline `language === 'ar'`; after removing some, `node scripts/check-i18n-inline.cjs --update`) |
 | Avatar logic tests | `npm run test:avatar` |
 | Rust unit tests | `npm run test:rust` (writes the Common-Controls manifest the test exe needs) |
 | Rust lint | `cd src-tauri && cargo clippy --all-targets` |
 | Local shell proxy smoke test | `npm run test:proxy` (needs a debug build in `CARGO_TARGET_DIR`) |
 | Backend tests (mocked, no DB) | `cd backend-standalone && npm test` |
 
-CI (`.github/workflows/ci.yml`) runs lint, build, `cargo check`, the Rust tests and the backend tests.
+CI (`.github/workflows/ci.yml`) runs lint, build, the translation check, the avatar tests, `cargo check`, clippy, the Rust tests and the backend tests on Windows for every pull request and every push to `main`. A PR is merged only when CI is green and QA has checked it.
 
 ### 4. Build the installer
 ```bash
 start-build.bat
 ```
 It produces `release\NightOS-Setup.exe` (NSIS). The release `.exe` embeds `dist/` and serves `public/` itself.
+
+### 5. Release
+1. Everything for the release is merged into `main` and CI on `main` is green.
+2. When the release needs new backend code, the backend is deployed to NightUi first (only on the owner's go-ahead, with a database backup).
+3. Bump `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and move the `Unreleased` notes in `CHANGELOG.md` under the new version.
+4. Build with `start-build.bat` and smoke-test the installer on a clean Windows account: install, sign in, open each panel, F8 in and out.
+5. Tag `vX.Y.Z` on `main` and attach `NightOS-Setup.exe` to a GitHub release.
 
 ### Naming
 The product is **NightOS Overlay** everywhere. Two old names stay on purpose: the bundle identifier `com.nightrp.nightui` (changing it would move players' saved data and break in-place upgrades) and the backend host `nightui.awtadlabs.com` (the Awtad server is named NightUi).

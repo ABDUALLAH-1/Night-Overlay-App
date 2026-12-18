@@ -1,6 +1,6 @@
 # NightOS accounts: Discord + Roblox sign-in
 
-Backend part of Phase 1 in [FOUNDATION-PLAN.md](FOUNDATION-PLAN.md). Code: `backend-standalone/src/services/{loginFlow,accounts,oauthProviders,discordGate,nightbotLink,loginPage}.js`, routes in `src/routes/auth.js`, tests in `test/accounts.test.js`.
+Code: `backend-standalone/src/services/{loginFlow,accounts,oauthProviders,discordGate,nightbotLink,loginPage}.js`, routes in `src/routes/auth.js`, tests in `test/accounts.test.js`.
 
 ## The rule
 

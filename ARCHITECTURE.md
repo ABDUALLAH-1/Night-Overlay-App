@@ -290,14 +290,14 @@ F9, F11 and F12 cannot be bound: Roblox uses them.
 
 ## 6. Verification & Build Status
 
-Checks (also run by `.github/workflows/ci.yml`):
+Checks (also run by `.github/workflows/ci.yml` on Windows for every PR and every push to `main`; QA checks every PR before merge):
 
 - **Lint:** `npm run lint` (oxlint).
 - **Front-end build:** `npm run build` (`tsc -b` + `vite build` into `dist/`).
 - **Rust:** `cargo check` in `src-tauri`.
 - **Avatar Self-Tests (`npm run test:avatar`):** 33/33 passing.
 - **Backend tests:** `npm test` in `backend-standalone` (mocked, no database).
-- **Installer Build:** `npm run tauri:build` (NSIS setup `.exe`). If `windres` fails because of the space in the project path, build from a junction without spaces (see `docs/PRODUCTION-READINESS.md`).
+- **Installer Build:** `start-build.bat` (NSIS setup `.exe` in `release\`). It builds outside the project folder because `windres` fails on the space in its path, and with `CARGO_BUILD_JOBS=1` because the build PC has 4 GB RAM. Release steps are in the README.
 
 ---
 
@@ -346,6 +346,8 @@ Changeable cosmetics: `HatAccessory`, `FaceAccessory`, `NeckAccessory`, `Shoulde
 
 ### 7.5 Configuration & security
 
+> These avatar OAuth settings predate the Discord + Roblox account sign-in ([`docs/ACCOUNTS.md`](docs/ACCOUNTS.md)), whose Roblox settings are `ROBLOX_CLIENT_ID`, `ROBLOX_CLIENT_SECRET` and `ROBLOX_REDIRECT_URI`. The `/api/avatar/oauth/*` routes are placeholders.
+
 Environment variables (see `.env.example`):
 
 | Variable | Purpose |
@@ -384,8 +386,8 @@ The desktop application employs a secure BFF pattern:
 - **Zero Client Secrets:** No MongoDB credentials, LiveKit API secrets, or private server tokens are shipped inside the distributed app binary.
 
 ### 8.3 Authentication & Authorization
-- **Device Token Auth:** The desktop app holds an HttpOnly `nightos_device` cookie (device token `nightos_dt_...`, SHA-256 stored server-side) that the local shell passes through; `Authorization: Bearer <device or Roblox OAuth token>` is also accepted, with an optional `X-NightOS-Citizen: <citizenId>`.
-- **Roblox OAuth Verification:** NightUi verifies the token against `https://apis.roblox.com/oauth/v1/userinfo` (using an in-memory SHA-256 token cache with a 5-minute TTL to respect upstream rate limits).
+- **Account sessions:** players sign in with Discord and Roblox (both required, see [`docs/ACCOUNTS.md`](docs/ACCOUNTS.md)). The app then sends `Authorization: Bearer nightos_st_...` (SHA-256 stored server-side, 30 days, revocable; an HttpOnly `nightos_session` cookie covers SSE), with an optional `X-NightOS-Citizen: <citizenId>`. The Discord whitelist is re-checked by the bot at most every 6 hours per session.
+- **Legacy tokens:** old device tokens (`nightos_dt_...`) and raw Roblox OAuth tokens are accepted only while `LEGACY_DEVICE_TOKENS=true` during the rollout.
 - **Citizen Ownership & Role Enforcement:** NightUi checks the MongoDB `characters` collection to ensure that `citizenId` belongs to the authenticated `robloxId`.
 - **Police MDT Role Guard:** Access to `/api/mdt/*` requires `isPoliceJob(citizen.job) === true`. Non-police callers receive `403 Forbidden`.
 

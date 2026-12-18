@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Build & CI
+- CI also runs the translation check, the avatar tests and clippy (`-D warnings`). The translation check fails on untranslated Arabic and on any net increase in inline `language === 'ar'` checks (baseline in `scripts/i18n-inline-baseline.json`).
+- CI sets `RC` to the Windows SDK `rc.exe` so `cargo check` no longer fails in the `tauri-winres` build script (`src-tauri/.cargo/config.toml` points `RC` at the build PC's copy).
+- `start-dev.bat` and `start-build.bat` build with `CARGO_BUILD_JOBS=1` and put build output and temp on D: when it exists.
+
 ### Overlay input (click fix)
 - The overlay is **passive by default**: the window is `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TOPMOST`, so every click and key goes to Roblox and the overlay never takes focus.
 - **F8 (Use Overlay)** makes it interactive; F8 again, Escape or closing the last menu hands the mouse and keyboard back, and focus returns to Roblox. Opening a menu (map, inventory, MDT, ATM, settings, …) makes it interactive while that menu is open.
@@ -19,6 +24,8 @@
 - One product name, **NightOS Overlay** (npm package `nightos-overlay`). The bundle identifier stays `com.nightrp.nightui` so installed copies keep their data and upgrade in place, and the backend host stays `nightui.awtadlabs.com`.
 
 ### Docs
+- `docs/FOUNDATION-PLAN.md` is archived: the phase plan was cancelled, and work now comes as tasks from the Lead.
+- `CLAUDE.md`: team rules and agent lanes every agent reads first. README: Discord + Roblox sign-in, how work is done, doc index, release steps. ARCHITECTURE: account sessions replace device tokens.
 - `PROJECT_DOCS.md` became `ARCHITECTURE.md`, with the Rust ↔ front-end contract folded in. Revival plans, the revival report and the migration plans moved to `docs/archive/`.
 
 ## 2026-12-16 — Revival (plans 1–3)
