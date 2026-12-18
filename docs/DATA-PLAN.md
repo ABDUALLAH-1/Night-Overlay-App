@@ -136,8 +136,9 @@ All nine are done on branch `data-model`.
 | **M1** | Salary was credited to `bank_accounts.balance`, which nothing shows. Change the shift engine to `$inc characters.bank`, then add the sum of each account's `CITY_PAYROLL` deposits to the matching character's `bank` once, marking the account `migratedAt`/`migratedTo`/`migratedAmount`. Left alone and reported: unmatched accounts, accounts whose history hit the old 50-entry cap (their sum is short), and citizen IDs that another Roblox account's shift used. | **Approved** by the owner, 16 Dec 13:18 |
 | **M2** | Delete the Electron-era login records from `devices`: documents with `tokenHash` + `hwid` + `user.robloxId` and **none** of the phone fields (`imei`, `phoneNumber`, `originalOwnerCitizenId`, `deviceId`). Any document with both kinds of fields stops the script. | **Approved** by the owner, 16 Dec 13:18 |
 | M3 | Remove the stale `inventory[]` and `vehicles[]` copies embedded in `characters` (never updated after creation; the app reads `inventories`/`vehicles`) | proposed, not approved |
-| **M4** | Hash bank PINs: `characters.pin`/`bankPin` become `characters.pinHash` (`src/services/pinHash.js`, `scrypt$salt$hash`); the bank card's `metadata.cardPin` (in `inventories` and the embedded `characters.inventory`) and `bank_accounts.pin` are removed. A PIN that is not 4 digits is not hashed and the player sets a new one. Runs after the server-side PIN check is deployed. | **Approved** by the owner, 17 Dec; not run yet |
-| M5 | Backfill missing `cash`/`bank`/`iban` on old characters (today done lazily on first transaction) | proposed, not approved |
+| **M4** | Hash bank PINs: `characters.pin`/`bankPin` become `characters.pinHash` (`src/services/pinHash.js`, `scrypt$salt$hash`); the bank card's `metadata.cardPin` (in `inventories` and the embedded `characters.inventory`) and `bank_accounts.pin` are removed. A PIN that is not 4 digits is not hashed and the player sets a new one. Runs after the server-side PIN check is deployed. | **Approved** by the owner, 17 Dec; **applied on production 18 Dec** (1 PIN hashed, 1 card PIN removed) |
+| **M5** | Roles and permissions: accounts without `staffRank` get one from `roles` (`admin` → `admin`, `staff` → `moderator`, else `player`); `roles` is kept for now. Reports only: characters whose job or grade is not in `jobs`, and inventory items not in `items`. Runs after the backend that reads `staffRank` is deployed. | **Approved** by the owner, 18 Dec; not run yet |
+| M6 | Backfill missing `cash`/`bank`/`iban` on old characters (today done lazily on first transaction) | proposed, not approved |
 
 Each migration script (`backend-standalone/scripts/migrations/`):
 1. exports every document it will touch to `backups-db/<id>-<timestamp>.json`
@@ -149,6 +150,24 @@ Each migration script (`backend-standalone/scripts/migrations/`):
 `--apply` to write) puts every document of a backup back by `_id`.
 
 They run only after the code they depend on is deployed.
+
+## 6b. Roles and permissions data
+
+Design: `docs/ROLES-PERMISSIONS.md` (section 8). Collections `staff_ranks`,
+`jobs`, `gangs`, `items`, `role_mappings`, `entitlement_grants` and
+`admin_audit`, with indexes and warn-only validators in `src/schema.js`.
+
+- **Seed** (`src/seeds/rolesData.js`): staff ranks, jobs with grade ladders and
+  units, gangs, the first item catalogue and the 148 Discord role mappings of
+  section 5. At every start `ensureSeeds` inserts only what is missing, so the
+  owner's dashboard edits are never overwritten.
+- **Role mappings** are seeded by name against the server's live roles with
+  `seedRoleMappings(db, guildRoles)` (exact name first, then ignoring case,
+  spaces and skin tones; a name that matches two roles or none is stored as
+  `unmatched` for the owner to fix). A mapping that already exists is never
+  touched; an unmatched one gets its id once the role exists.
+- Each grade lists all of its own keys; staff ranks list only their extra
+  keys and the engine adds the ranks below.
 
 ## 7. Backups
 

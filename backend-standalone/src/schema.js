@@ -7,6 +7,8 @@
 // ============================================================
 
 const logger = require('./logger');
+const { MAPPING_TYPES } = require('./seeds/rolesData');
+const { ensureSeeds } = require('./seeds');
 
 const date = { bsonType: 'date' };
 const str = (maxLength) => ({ bsonType: 'string', ...(maxLength ? { maxLength } : {}) });
@@ -22,6 +24,8 @@ const INDEXES = {
     [{ citizenId: 1 }, { unique: true }],
     [{ robloxId: 1, personaType: 1 }],
     [{ robloxId: 1 }],
+    [{ 'job.name': 1, 'job.grade': -1 }],
+    [{ 'gang.name': 1 }, { sparse: true }],
     // Transfers find their recipient by IBAN, so one IBAN must name one
     // citizen. Duplicate IBANs make this one fail alone; the rest still run.
     [{ iban: 1 }, { unique: true, sparse: true }],
@@ -82,6 +86,7 @@ const INDEXES = {
     [{ 'discord.id': 1 }, { unique: true }],
     [{ 'roblox.id': 1 }, { unique: true }],
     [{ status: 1 }],
+    [{ staffRank: 1 }],
   ],
   sessions: [
     [{ tokenHash: 1 }, { unique: true }],
@@ -96,6 +101,20 @@ const INDEXES = {
     [{ expiresAt: 1 }, { expireAfterSeconds: 0 }],
   ],
   account_audit: [[{ accountId: 1, createdAt: -1 }], [{ type: 1, createdAt: -1 }], [{ discordId: 1, createdAt: -1 }]],
+  // Roles and permissions (docs/ROLES-PERMISSIONS.md section 8).
+  staff_ranks: [[{ rankId: 1 }, { unique: true }], [{ level: -1 }]],
+  jobs: [[{ jobId: 1 }, { unique: true }]],
+  gangs: [[{ gangId: 1 }, { unique: true }]],
+  // A seed row the server has no role for yet has no id; only real ids are unique.
+  role_mappings: [
+    [{ discordRoleId: 1 }, { unique: true, partialFilterExpression: { discordRoleId: { $type: 'string' } } }],
+    [{ type: 1 }],
+    [{ seedName: 1 }, { sparse: true }],
+    [{ status: 1 }],
+  ],
+  entitlement_grants: [[{ accountId: 1, discordRoleId: 1 }, { unique: true }], [{ citizenId: 1 }]],
+  items: [[{ itemId: 1 }, { unique: true }], [{ category: 1 }]],
+  admin_audit: [[{ createdAt: -1 }], [{ 'target.id': 1, createdAt: -1 }], [{ 'actor.accountId': 1, createdAt: -1 }], [{ action: 1, createdAt: -1 }]],
 };
 
 // Only collections NightOS alone writes, and only the fields it relies on.
@@ -148,8 +167,64 @@ const VALIDATORS = {
       roblox: { bsonType: 'object', required: ['id'], properties: { id: str(25) } },
       roles: { bsonType: 'array', items: { enum: ['player', 'staff', 'admin'] } },
       status: { enum: ['active', 'banned'] },
+      staffRank: str(40),
+      discordRoles: { bsonType: 'array', items: str(25) },
+      permissionOverrides: {
+        bsonType: 'object',
+        properties: { grant: { bsonType: 'array', items: str(80) }, deny: { bsonType: 'array', items: str(80) } },
+      },
       createdAt: date,
     },
+  },
+  staff_ranks: {
+    required: ['rankId', 'label', 'level', 'permissions'],
+    properties: { rankId: str(40), label: str(60), level: int(0, 100), permissions: { bsonType: 'array', items: str(80) } },
+  },
+  jobs: {
+    required: ['jobId', 'label', 'category', 'grades'],
+    properties: {
+      jobId: str(40),
+      label: str(80),
+      category: { enum: ['police', 'doj', 'ems', 'news', 'government', 'business', 'civilian'] },
+      grades: {
+        bsonType: 'array',
+        minItems: 1,
+        items: {
+          bsonType: 'object',
+          required: ['grade', 'id', 'label', 'permissions'],
+          properties: { grade: int(0, 100), id: str(40), label: str(60), salary: int(0, 1e9), isBoss: { bsonType: 'bool' }, permissions: { bsonType: 'array', items: str(80) } },
+        },
+      },
+    },
+  },
+  gangs: {
+    required: ['gangId', 'label', 'grades'],
+    properties: { gangId: str(40), label: str(80), grades: { bsonType: 'array', minItems: 1 } },
+  },
+  role_mappings: {
+    required: ['discordRoleName', 'type', 'target', 'status'],
+    properties: {
+      discordRoleId: { bsonType: ['string', 'null'], maxLength: 25 },
+      discordRoleName: str(100),
+      type: { enum: MAPPING_TYPES },
+      target: { bsonType: 'object' },
+      status: { enum: ['mapped', 'unmatched'] },
+    },
+  },
+  entitlement_grants: {
+    required: ['discordRoleId', 'accountId', 'kind', 'ref', 'grantedAt'],
+    properties: { discordRoleId: str(25), accountId: str(40), citizenId: str(12), kind: { enum: ['item', 'vehicle'] }, grantedAt: date, revokedAt: date },
+  },
+  items: {
+    required: ['itemId', 'label', 'category', 'active'],
+    properties: {
+      itemId: str(40), label: str(80), category: str(40), stackable: { bsonType: 'bool' }, maxStack: int(1, 1000),
+      unique: { bsonType: 'bool' }, usable: { bsonType: 'bool' }, starter: { bsonType: 'bool' }, active: { bsonType: 'bool' },
+    },
+  },
+  admin_audit: {
+    required: ['actor', 'action', 'target', 'createdAt'],
+    properties: { actor: { bsonType: 'object', required: ['accountId'] }, action: str(80), target: { bsonType: 'object' }, reason: str(500), createdAt: date },
   },
   sessions: {
     required: ['sessionId', 'tokenHash', 'accountId', 'expiresAt', 'createdAt'],
@@ -199,7 +274,11 @@ async function ensureSchema(db) {
     logger.warn('[DB] Validators skipped:', { error: err.message });
     return Object.keys(VALIDATORS).length;
   });
-  logger.info('[DB] Schema checked.', { indexFailures, validatorFailures });
+  const seeded = await ensureSeeds(db).catch((err) => {
+    logger.warn('[DB] Seeding skipped:', { error: err.message });
+    return null;
+  });
+  logger.info('[DB] Schema checked.', { indexFailures, validatorFailures, seeded });
 }
 
 module.exports = { INDEXES, VALIDATORS, ensureSchema, ensureIndexes, ensureValidators };

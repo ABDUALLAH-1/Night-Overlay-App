@@ -2,8 +2,8 @@
 // ============================================================
 // Runs one data migration against the database in MONGO_URI / MONGODB_URI.
 //
-//   node scripts/migrations/run.js <m1|m2|m4>            dry run: prints the plan
-//   node scripts/migrations/run.js <m1|m2|m4> --apply    backs up, then applies
+//   node scripts/migrations/run.js <m1|m2|m4|m5>            dry run: prints the plan
+//   node scripts/migrations/run.js <m1|m2|m4|m5> --apply    backs up, then applies
 //   node scripts/migrations/run.js restore <backup.json> [--apply]
 //       puts every document of a migration backup back as it was (by _id)
 //
@@ -22,6 +22,7 @@ const MIGRATIONS = {
   m1: require('./m1-salary-to-character-bank'),
   m2: require('./m2-remove-electron-logins'),
   m4: require('./m4-hash-bank-pins'),
+  m5: require('./m5-staff-ranks-and-checks'),
 };
 
 // The working directory, so it lands inside the server's own folder on NightUi
