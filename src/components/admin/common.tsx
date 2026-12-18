@@ -48,6 +48,7 @@ export function failureText(t: (k: TranslationKey, p?: Record<string, string | n
     discord_floor: 'admin.error_discord_floor',
     insufficient_funds: 'admin.error_insufficient_funds',
     has_other_job: 'admin.error_has_other_job',
+    boss_required: 'admin.error_boss_required',
     account_not_found: 'admin.error_not_found',
     target_not_found: 'admin.error_not_found',
   };
