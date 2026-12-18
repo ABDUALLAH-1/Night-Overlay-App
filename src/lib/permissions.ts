@@ -15,6 +15,16 @@ export interface StaffRank {
   level: number;
 }
 
+export interface DiscordGroup {
+  kind: 'job' | 'gang';
+  id: string;
+  label: string;
+  labelAr?: string;
+  grade: number;
+  gradeLabel?: string;
+  gradeLabelAr?: string;
+}
+
 export interface PermissionState {
   /** Keys as the server sent them, e.g. `admin.dashboard`, `police.*`, `*`. */
   permissions: readonly string[];
@@ -24,11 +34,30 @@ export interface PermissionState {
   badges: readonly string[];
   licences: readonly string[];
   records: Readonly<Record<string, number>>;
+  /** Grades the Discord roles give, `{ police: 1 }`, and the same for gangs. */
+  discordJobs: Readonly<Record<string, number>>;
+  discordGangs: Readonly<Record<string, number>>;
+  /** Which of the player's characters holds each one: `{ 'job:police': '1234' }`. */
+  roleCharacters: Readonly<Record<string, string>>;
+  /** The same jobs and gangs with their names and grade names (Backend #31 `discordGroups`). */
+  discordGroups: readonly DiscordGroup[];
   /** The character the keys were computed for, if any. */
   citizenId: string | null;
 }
 
-const EMPTY: PermissionState = { permissions: [], deny: [], staffRank: null, badges: [], licences: [], records: {}, citizenId: null };
+const EMPTY: PermissionState = {
+  permissions: [],
+  deny: [],
+  staffRank: null,
+  badges: [],
+  licences: [],
+  records: {},
+  discordJobs: {},
+  discordGangs: {},
+  roleCharacters: {},
+  discordGroups: [],
+  citizenId: null,
+};
 
 /**
  * True when `keys` holds `key` itself, `*`, or a wildcard over one of its
@@ -49,6 +78,24 @@ export function hasPermission(granted: readonly string[], key: string, deny: rea
 }
 
 /** Reads the permission fields of an account answer, ignoring anything malformed. */
+function readGroups(value: unknown): DiscordGroup[] {
+  if (!Array.isArray(value)) return [];
+  const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+  return value.flatMap((g): DiscordGroup[] => {
+    const o = (g ?? {}) as Record<string, unknown>;
+    if ((o.kind !== 'job' && o.kind !== 'gang') || typeof o.id !== 'string') return [];
+    return [{
+      kind: o.kind,
+      id: o.id,
+      label: str(o.label) ?? o.id,
+      labelAr: str(o.labelAr),
+      grade: typeof o.grade === 'number' ? o.grade : 0,
+      gradeLabel: str(o.gradeLabel),
+      gradeLabelAr: str(o.gradeLabelAr),
+    }];
+  });
+}
+
 export function readPermissionFields(source: unknown): Omit<PermissionState, 'citizenId'> {
   const src = (source ?? {}) as Record<string, unknown>;
   const strings = (v: unknown) =>
@@ -57,11 +104,17 @@ export function readPermissionFields(source: unknown): Omit<PermissionState, 'ci
   const deny = strings(src.deny);
   const badges = strings(src.badges);
   const licences = strings(src.licences);
-  const records: Record<string, number> = {};
-  if (src.records && typeof src.records === 'object') {
-    for (const [k, v] of Object.entries(src.records as Record<string, unknown>)) {
-      if (typeof v === 'number' && Number.isFinite(v)) records[k] = v;
+  const numbers = (v: unknown) => {
+    const out: Record<string, number> = {};
+    if (v && typeof v === 'object') {
+      for (const [k, n] of Object.entries(v as Record<string, unknown>)) if (typeof n === 'number' && Number.isFinite(n)) out[k] = n;
     }
+    return out;
+  };
+  const records = numbers(src.records);
+  const roleCharacters: Record<string, string> = {};
+  if (src.roleCharacters && typeof src.roleCharacters === 'object') {
+    for (const [k, v] of Object.entries(src.roleCharacters as Record<string, unknown>)) if (typeof v === 'string') roleCharacters[k] = v;
   }
   const rank = src.staffRank as Record<string, unknown> | string | null | undefined;
   let staffRank: StaffRank | null = null;
@@ -74,7 +127,18 @@ export function readPermissionFields(source: unknown): Omit<PermissionState, 'ci
       level: typeof rank.level === 'number' ? rank.level : 0,
     };
   }
-  return { permissions, deny, staffRank, badges, licences, records };
+  return {
+    permissions,
+    deny,
+    staffRank,
+    badges,
+    licences,
+    records,
+    discordJobs: numbers(src.discordJobs),
+    discordGangs: numbers(src.discordGangs),
+    roleCharacters,
+    discordGroups: readGroups(src.discordGroups),
+  };
 }
 
 let state: PermissionState = EMPTY;

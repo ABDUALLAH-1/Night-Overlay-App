@@ -357,6 +357,17 @@ export const dashboardApi = {
       reason: input.reason,
     }),
 
+  /** A job's members (boss of the job, jobs.assign.any, or jobs.assign.law_enforcement for police). */
+  jobMembers: async (jobId: string) =>
+    map(await apiRequest<Json>('GET', `/api/jobs/${enc(jobId)}/members`), (b) => ({
+      grades: asArray<Json>(((b.job ?? {}) as Json).grades).map(readGrade).sort((a, z) => a.grade - z.grade),
+      members: asArray<Json>(b.items).map((c) => readCharacter(c)),
+    })),
+
+  /** Hire, promote or demote (grade), or fire (grade null). */
+  setJobMember: (jobId: string, citizenId: string, input: { grade: number | null; reason: string }) =>
+    apiRequest<Json>('POST', `/api/jobs/${enc(jobId)}/members/${enc(citizenId)}`, input),
+
   /** money.adjust: whole amount, negative takes money (never below zero). */
   adjustMoney: (citizenId: string, input: { account: 'cash' | 'bank'; amount: number; reason: string }) =>
     apiRequest<{ cash: number; bank: number }>('POST', `/api/admin/characters/${enc(citizenId)}/money`, input),
@@ -495,4 +506,98 @@ export const rolesApi = {
 
   saveGang: (gang: GangDef, reason: string) =>
     apiRequest<Json>('PUT', `/api/admin/gangs/${enc(gang.gangId)}`, { grades: gang.grades, reason }),
+};
+
+// ─── Discord role mappings and the item catalogue (sections 10.7, 10.8) ─────
+
+export const MAPPING_TYPES = [
+  'staff_rank',
+  'staff_function',
+  'job_grade',
+  'job_unit',
+  'gang_grade',
+  'modifier',
+  'record',
+  'gate',
+  'licence',
+  'entitlement',
+  'character_slots',
+  'badge',
+  'ignore',
+] as const;
+export type MappingType = (typeof MAPPING_TYPES)[number];
+
+export interface RoleMappingRow {
+  discordRoleId: string | null;
+  discordRoleName: string;
+  mapped: boolean;
+  type: MappingType | null;
+  target: Record<string, unknown> | null;
+}
+
+export interface RoleMappingView {
+  roles: RoleMappingRow[];
+  /** Mappings whose Discord role no longer exists (or has no id yet). */
+  missing: RoleMappingRow[];
+  /** False when the bot can't read the server's roles. */
+  rolesAvailable: boolean;
+}
+
+const readMappingRow = (r: Json, mapped?: boolean): RoleMappingRow => ({
+  discordRoleId: r.discordRoleId == null ? null : String(r.discordRoleId),
+  discordRoleName: String(r.discordRoleName ?? ''),
+  mapped: mapped ?? Boolean(r.mapped),
+  type: (MAPPING_TYPES as readonly string[]).includes(String(r.type)) ? (r.type as MappingType) : null,
+  target: r.target && typeof r.target === 'object' ? (r.target as Record<string, unknown>) : null,
+});
+
+export interface CatalogueItem {
+  itemId: string;
+  label: string;
+  labelAr: string;
+  category: string;
+  stackable: boolean;
+  maxStack: number;
+  unique: boolean;
+  usable: boolean;
+  starter: boolean;
+  active: boolean;
+}
+
+const readItem = (i: Json): CatalogueItem => ({
+  itemId: String(i.itemId ?? ''),
+  label: String(i.label ?? ''),
+  labelAr: String(i.labelAr ?? ''),
+  category: String(i.category ?? ''),
+  stackable: Boolean(i.stackable),
+  maxStack: num(i.maxStack, 1),
+  unique: Boolean(i.unique),
+  usable: Boolean(i.usable),
+  starter: Boolean(i.starter),
+  active: i.active !== false,
+});
+
+export const configApi = {
+  mappings: async () =>
+    map(await apiRequest<Json>('GET', '/api/admin/role-mappings'), (b): RoleMappingView => ({
+      roles: asArray<Json>(b.roles).map((r) => readMappingRow(r)),
+      missing: asArray<Json>(b.missing).map((r) => readMappingRow(r, true)),
+      rolesAvailable: b.rolesAvailable !== false,
+    })),
+
+  saveMapping: (discordRoleId: string, input: { type: MappingType; target: Record<string, unknown>; reason: string }) =>
+    apiRequest<Json>('PUT', `/api/admin/role-mappings/${enc(discordRoleId)}`, input),
+
+  /** Every signed-in member re-reads their Discord roles on their next request. */
+  resync: () => apiRequest<{ sessions?: number }>('POST', '/api/admin/role-mappings/resync', {}),
+
+  items: async () =>
+    map(await apiRequest<Json>('GET', '/api/admin/items'), (b) =>
+      asArray<Json>(b.items).map(readItem).sort((a, z) => a.category.localeCompare(z.category) || a.itemId.localeCompare(z.itemId))
+    ),
+
+  saveItem: (item: CatalogueItem, reason: string) => {
+    const { itemId, ...fields } = item;
+    return apiRequest<Json>('PUT', `/api/admin/items/${enc(itemId)}`, { ...fields, reason });
+  },
 };
