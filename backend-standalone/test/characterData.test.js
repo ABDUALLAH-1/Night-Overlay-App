@@ -41,17 +41,43 @@ const inventoryOf = (db, citizenId) => db.docs('inventories').find((d) => d.citi
 async function runTests() {
   console.log('--- Running Character Data Tests ---');
 
-  // Inventory: valid save, unknown fields dropped
+  // Inventory: a rearrange saves, unknown fields dropped, labels kept from the server
   {
     const db = freshDb();
     const res = await saveInventory(db, {
       citizenId: '101',
       robloxId: 'r1',
-      items: slots({ ...water(2), extra: 'x', $where: 'y' }),
+      items: slots(phone, { ...card, metadata: {} }, { ...water(2), id: 'w1', label: 'Gold Bar', extra: 'x', $where: 'y' }, { ...water(1), id: 'w2' }),
     });
-    assert.strictEqual(res.status, 200);
-    assert.deepStrictEqual(Object.keys(inventoryOf(db, '101')[0]).sort(), ['count', 'icon', 'id', 'label', 'name', 'weight']);
-    console.log('✓ Inventory saves cleaned items');
+    assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+    const saved = inventoryOf(db, '101');
+    assert.deepStrictEqual(Object.keys(saved[2]).sort(), ['count', 'icon', 'id', 'label', 'name', 'weight']);
+    assert.strictEqual(saved[2].label, 'Water', 'the stored label, not the client one');
+    assert.deepStrictEqual(saved.map((s) => s && s.count).slice(0, 4), [1, 1, 2, 1], 'a stack can be split');
+    assert.deepStrictEqual(saved[1].metadata, {}, 'the card PIN never comes back');
+    console.log('✓ Inventory saves a rearrange of the stored items');
+  }
+
+  // Inventory: adding, removing or changing an item is refused (UI finding A1)
+  {
+    const db = freshDb();
+    const badge = { id: 'b', name: 'police_badge', label: 'Badge', count: 1, icon: '', weight: 0 };
+    const forged = [
+      slots(water(3), phone, { ...card, metadata: {} }, badge),
+      slots(water(4), phone, { ...card, metadata: {} }),
+      slots(water(2), phone, { ...card, metadata: {} }),
+      slots(water(3), { ...phone, metadata: { imei: '99' } }, { ...card, metadata: {} }),
+      slots(water(3), phone),
+      slots(),
+    ];
+    for (const items of forged) {
+      const res = await saveInventory(db, { citizenId: '101', robloxId: 'r1', items });
+      assert.strictEqual(res.status, 403, JSON.stringify(items.filter(Boolean)));
+      assert.strictEqual(res.body.error, 'inventory_items_changed');
+      assert.strictEqual(res.body.items[0].count, 3, 'the refusal carries the stored items');
+    }
+    assert.strictEqual(inventoryOf(db, '101')[0].count, 3, 'nothing was written');
+    console.log('✓ Client-made item changes are refused');
   }
 
   // Inventory: invalid shapes and wrong owner
@@ -139,16 +165,16 @@ async function runTests() {
   {
     const db = freshDb();
     const stale = new Date(1).toISOString();
-    const ok = await saveInventory(db, { citizenId: '101', robloxId: 'r1', items: slots(water(2)), revision: stale });
+    const ok = await saveInventory(db, { citizenId: '101', robloxId: 'r1', items: slots(phone, water(3), { ...card, metadata: {} }), revision: stale });
     assert.strictEqual(ok.status, 200);
     const given = await giveItem(db, { citizenId: '202', robloxId: 'r2', slot: 0, targetCitizenId: '101' });
     assert.strictEqual(given.status, 200);
-    const late = await saveInventory(db, { citizenId: '101', robloxId: 'r1', items: slots(water(1)), revision: ok.body.revision });
+    const late = await saveInventory(db, { citizenId: '101', robloxId: 'r1', items: slots(water(3), phone, { ...card, metadata: {} }), revision: ok.body.revision });
     assert.strictEqual(late.status, 409, 'a client that missed the give cannot overwrite it');
-    assert.strictEqual(late.body.items[0].count, 3, 'the 409 carries the stored items');
+    assert.strictEqual(late.body.items[1].count, 4, 'the 409 carries the stored items');
     const retried = await saveInventory(db, { citizenId: '101', robloxId: 'r1', items: late.body.items, revision: late.body.revision });
     assert.strictEqual(retried.status, 200);
-    assert.strictEqual((await saveInventory(db, { citizenId: '101', robloxId: 'r1', items: slots() })).status, 200, 'old clients still save');
+    assert.strictEqual((await saveInventory(db, { citizenId: '101', robloxId: 'r1', items: slots() })).status, 403, 'old clients may only rearrange too');
     console.log('✓ Stale inventory saves are refused');
   }
 

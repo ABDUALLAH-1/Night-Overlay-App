@@ -24,6 +24,7 @@ const {
   setVehicleState,
 } = require('../services/characterData');
 const { hashPin, isValidPin } = require('../services/pinHash');
+const { useItem } = require('../services/items');
 const { createRateLimiter } = require('../middleware/rateLimiter');
 
 // PIN guesses are also capped per IP, on top of the per-character lock.
@@ -590,6 +591,23 @@ router.post(
   characterDataRoute('Item give', (db, req) => {
     const { slot, amount, targetCitizenId } = req.body || {};
     return giveItem(db, { citizenId: citizenOf(req), robloxId: req.robloxUser.id, slot, amount, targetCitizenId });
+  })
+);
+
+/**
+ * POST /api/player/character/:citizenId/inventory/use
+ * Body: { slot, itemId, revision? } — itemId is the item's name. Uses one of
+ * a consumable (water, burger, medkit) and applies its effect.
+ * -> { success, items, revision, metadata: { thirst | hunger | health } };
+ * 409 inventory_changed with items when the slot no longer holds that item.
+ */
+router.post(
+  '/api/player/character/:citizenId/inventory/use',
+  protectedLimiter,
+  requireAuth,
+  characterDataRoute('Item use', (db, req) => {
+    const { slot, itemId, revision } = req.body || {};
+    return useItem(db, { citizenId: citizenOf(req), robloxId: req.robloxUser.id, slot, itemId, revision });
   })
 );
 

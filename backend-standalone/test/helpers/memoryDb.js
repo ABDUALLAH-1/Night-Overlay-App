@@ -215,6 +215,14 @@ class MemoryCollection {
     return { matchedCount: 0, modifiedCount: 0, upsertedCount: 0 };
   }
 
+  async updateMany(filter, update) {
+    await tick();
+    if (this.failWrites) throw new Error(`${this.name} write failed`);
+    const hits = this.docs.filter((d) => matches(d, filter));
+    for (const doc of hits) applyUpdate(doc, update, false);
+    return { matchedCount: hits.length, modifiedCount: hits.length };
+  }
+
   async findOneAndUpdate(filter, update, options = {}) {
     await tick();
     if (this.failWrites) throw new Error(`${this.name} write failed`);
