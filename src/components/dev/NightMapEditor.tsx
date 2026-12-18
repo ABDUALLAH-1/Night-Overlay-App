@@ -81,7 +81,7 @@ const POINT_TYPES: PointTypeOption[] = [
 ];
 
 export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
-  const { language } = useTranslation();
+  const { language, t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapViewportRef = useRef<HTMLDivElement>(null);
   useRegisterWidgetRect('mapEditor', isOpen, containerRef);
@@ -285,11 +285,9 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
   const handleSave = async () => {
     if (editorMode === 'polygon') {
       if (vertices.length < 3) {
-        toast.warning(language === 'ar' ? 'المنطقة غير مكتملة' : 'Incomplete Region', {
+        toast.warning(t('ui.map_editor.incomplete_region'), {
           description:
-            language === 'ar'
-              ? 'يجب رسم 3 نقاط على الأقل لتكوين شكل مضلع مكتمل.'
-              : 'At least 3 points are required to define a valid polygon.',
+            t('ui.map_editor.at_least_3_points_are'),
         });
         return;
       }
@@ -318,27 +316,23 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
       const success = await coordinateEngine.saveRegion(newZone);
       if (success) {
         sound.success();
-        toast.success(language === 'ar' ? 'Map Editor (تم الحفظ)' : 'Map Editor (Saved)', {
+        toast.success(t('ui.map_editor.map_editor_saved'), {
           description:
-            language === 'ar'
-              ? `تم حفظ وتفعيل المنطقة [${newZone.name}] بمساحة ${areaStuds.toLocaleString()} studs² بنجاح!`
-              : `Region [${newZone.name}] saved successfully with area ${areaStuds.toLocaleString()} studs²!`,
+            t('ui.map_editor.region_name_saved_successfully_with', { name: newZone.name, area_studs: areaStuds.toLocaleString() }),
         });
         refreshRegistry();
       } else {
-        toast.error(language === 'ar' ? 'خطأ أثناء الحفظ' : 'Save Error', {
+        toast.error(t('ui.map_editor.save_error'), {
           description:
-            language === 'ar' ? 'تعذر حفظ المنطقة في قاعدة البيانات.' : 'Failed to save region to database.',
+            t('ui.map_editor.failed_to_save_region_to'),
         });
       }
     } else {
       // Single Point Save
       if (!singlePoint) {
-        toast.warning(language === 'ar' ? 'نقطة غير محددة' : 'Unset Point', {
+        toast.warning(t('ui.map_editor.unset_point'), {
           description:
-            language === 'ar'
-              ? 'انقر على الخريطة أولاً لوضع نقطة الصراف أو المعرض.'
-              : 'Click on the map first to place the point.',
+            t('ui.map_editor.click_on_the_map_first'),
         });
         return;
       }
@@ -365,17 +359,15 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
       const success = await coordinateEngine.saveInteractive(newPoint);
       if (success) {
         sound.success();
-        toast.success(language === 'ar' ? 'Map Editor (تم الحفظ)' : 'Map Editor (Saved)', {
+        toast.success(t('ui.map_editor.map_editor_saved'), {
           description:
-            language === 'ar'
-              ? `تم حفظ نقطة التفاعل [${newPoint.name}] في الرمز البريدي #${postalCode} بنجاح!`
-              : `Interactive point [${newPoint.name}] in postal #${postalCode} saved successfully!`,
+            t('ui.map_editor.interactive_point_name_in_postal', { name: newPoint.name, postal_code: postalCode }),
         });
         refreshRegistry();
       } else {
-        toast.error(language === 'ar' ? 'خطأ أثناء الحفظ' : 'Save Error', {
+        toast.error(t('ui.map_editor.save_error'), {
           description:
-            language === 'ar' ? 'تعذر حفظ النقطة في قاعدة البيانات.' : 'Failed to save point to database.',
+            t('ui.map_editor.failed_to_save_point_to'),
         });
       }
     }
@@ -401,11 +393,9 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
       });
     }
     setShowRegistryDrawer(false);
-    toast.info(language === 'ar' ? 'تحميل المنطقة للتحرير' : 'Region Loaded', {
+    toast.info(t('ui.map_editor.region_loaded'), {
       description:
-        language === 'ar'
-          ? `تم تحميل [${zone.name}] في المحرر. يمكنك سحب النقاط أو تعديلها الآن.`
-          : `Loaded [${zone.name}] in editor. You can modify vertices now.`,
+        t('ui.map_editor.loaded_name_in_editor_you', { name: zone.name }),
     });
   };
 
@@ -438,13 +428,13 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
     if (type === 'zone') {
       await coordinateEngine.deleteRegion(id);
       toast.info('Map Editor', {
-        description: language === 'ar' ? 'تم حذف المنطقة بنجاح.' : 'Region deleted successfully.',
+        description: t('ui.map_editor.region_deleted_successfully'),
       });
     } else {
       await coordinateEngine.deleteInteractive(id);
       toast.info('Map Editor', {
         description:
-          language === 'ar' ? 'تم حذف نقطة التفاعل بنجاح.' : 'Interactive point deleted successfully.',
+          t('ui.map_editor.interactive_point_deleted_successfully'),
       });
     }
     refreshRegistry();
@@ -458,7 +448,7 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
     coordinateEngine.updatePosition(lx, lz, postalCode, label);
     sound.popup();
     toast.success('GPS Fast-Travel', {
-      description: language === 'ar' ? `تم نقلك إلى إحداثيات [${label}]!` : `Teleported to [${label}]!`,
+      description: t('ui.map_editor.teleported_to_label', { label }),
     });
   };
 
@@ -521,7 +511,7 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
               }`}
             >
               <PenTool size={13} />
-              <span>{language === 'ar' ? 'مضلع منطقة' : 'Polygon Region'}</span>
+              <span>{t('ui.map_editor.polygon_region')}</span>
             </button>
             <button
               onClick={() => {
@@ -535,7 +525,7 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
               }`}
             >
               <MapPin size={13} />
-              <span>{language === 'ar' ? 'نقطة تفاعل' : 'Interactive Point'}</span>
+              <span>{t('ui.map_editor.interactive_point')}</span>
             </button>
           </div>
 
@@ -554,8 +544,8 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
               <Move size={13} />
               <span>
                 {isPanMode
-                  ? (language === 'ar' ? 'سحب الخريطة' : 'Pan Mode')
-                  : (language === 'ar' ? 'وضع الرسم' : 'Draw Mode')}
+                  ? t('ui.map_editor.pan_mode')
+                  : t('ui.map_editor.draw_mode')}
               </span>
             </Button>
 
@@ -600,8 +590,8 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
               <Layers size={13} />
               <span>
                 {showExistingOverlays
-                  ? (language === 'ar' ? 'المعالم: مفعّلة' : 'Overlays: On')
-                  : (language === 'ar' ? 'المعالم: مخفية' : 'Overlays: Off')}
+                  ? t('ui.map_editor.overlays_on')
+                  : t('ui.map_editor.overlays_off')}
               </span>
             </Button>
 
@@ -613,7 +603,7 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
               className="h-8 gap-1.5 text-xs bg-card border-border text-foreground hover:bg-muted"
             >
               <List size={14} />
-              <span>{language === 'ar' ? 'المناطق المسجلة' : 'Registry'}</span>
+              <span>{t('ui.map_editor.registry')}</span>
               <span className="size-4 rounded-full bg-muted text-[10px] flex items-center justify-center font-mono">
                 {savedRegions.length + savedInteractives.length}
               </span>
@@ -886,13 +876,13 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
           <div className="absolute top-4 left-4 p-2.5 rounded-xl bg-black/80 backdrop-blur-md border border-white/10 text-xs text-zinc-300 shadow-xl pointer-events-none max-w-xs">
             <div className="flex items-center gap-1.5 font-bold text-white mb-1">
               <PenTool size={13} className="text-emerald-400" />
-              <span>{language === 'ar' ? 'إرشادات الرسم والتحكم:' : 'Drawing Instructions:'}</span>
+              <span>{t('ui.map_editor.drawing_instructions')}</span>
             </div>
             <ul className="space-y-0.5 text-[11px] text-zinc-400">
-              <li>{language === 'ar' ? '• انقر على الخريطة لإضافة نقطة في المضلع.' : '• Click map to add a polygon point.'}</li>
-              <li>{language === 'ar' ? '• اسحب أي نقطة لتحريك وتعديل موقعها بدقة.' : '• Drag any point to reposition.'}</li>
-              <li>{language === 'ar' ? '• كليك يمين على أي نقطة لحذفها.' : '• Right-click any point to delete.'}</li>
-              <li>{language === 'ar' ? '• عجلة الماوس للزووم، أو تفعيل زر السحب (P).' : '• Mouse wheel to zoom, or press (P) to pan.'}</li>
+              <li>{t('ui.map_editor.click_map_to_add_a')}</li>
+              <li>{t('ui.map_editor.drag_any_point_to_reposition')}</li>
+              <li>{t('ui.map_editor.right_click_any_point_to')}</li>
+              <li>{t('ui.map_editor.mouse_wheel_to_zoom_or')}</li>
             </ul>
           </div>
         </div>
@@ -919,8 +909,8 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
                 onChange={(e) => setName(e.target.value)}
                 placeholder={
                   editorMode === 'polygon'
-                    ? (language === 'ar' ? 'اسم المنطقة (مثال: The Farms)' : 'Region Name (e.g. The Farms)')
-                    : (language === 'ar' ? 'اسم النقطة (مثال: ATM #1)' : 'Point Name (e.g. ATM #1)')
+                    ? t('ui.map_editor.region_name_e_g_the')
+                    : t('ui.map_editor.point_name_e_g_atm')
                 }
                 className="h-10 bg-card border-border text-foreground placeholder:text-muted-foreground/60 rounded-xl focus-visible:ring-primary"
               />
@@ -960,7 +950,7 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
                 onChange={(e) => setPostalCode(e.target.value)}
                 placeholder="Postal"
                 className="h-10 bg-card border-border text-foreground text-center font-mono text-xs rounded-xl"
-                title={language === 'ar' ? 'الرمز البريدي للشارع' : 'Street Postal Code'}
+                title={t('ui.map_editor.street_postal_code')}
               />
             </div>
 
@@ -1016,7 +1006,7 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
                 <div className="flex items-center gap-2">
                   <Layers size={18} className="text-primary" />
                   <h3 className="font-bold text-foreground text-sm">
-                    {language === 'ar' ? 'المناطق والنقاط المسجلة' : 'Registered Points & Zones'}
+                    {t('ui.map_editor.registered_points_zones')}
                   </h3>
                 </div>
                 <button
@@ -1033,13 +1023,13 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
                 <div>
                   <div className="flex items-center justify-between text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2">
                     <span>
-                      {language === 'ar' ? `المناطق المحفوظة (${savedRegions.length})` : `Saved Zones (${savedRegions.length})`}
+                      {t('ui.map_editor.saved_zones_length', { length: savedRegions.length })}
                     </span>
                   </div>
 
                   {savedRegions.length === 0 ? (
                     <div className="p-3 text-center text-xs text-zinc-500 border border-dashed border-white/10 rounded-xl">
-                      {language === 'ar' ? 'لا توجد مناطق محفوظة بعد.' : 'No saved zones yet.'}
+                      {t('ui.map_editor.no_saved_zones_yet')}
                     </div>
                   ) : (
                     <div className="space-y-2">
@@ -1070,7 +1060,7 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
 
                           <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
                             <span>
-                              {language === 'ar' ? `المساحة: ${zone.areaStuds?.toLocaleString() || 0} studs²` : `Area: ${zone.areaStuds?.toLocaleString() || 0} studs²`}
+                              {t('ui.map_editor.area_area_studsto_locale_string', { area_studsto_locale_string: zone.areaStuds?.toLocaleString() || 0 })}
                             </span>
                             {zone.postalCode && <span>#{zone.postalCode}</span>}
                           </div>
@@ -1083,26 +1073,26 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
                                 handleTeleportTo(centerLx, centerLz, zone.name);
                               }}
                               className="px-2 py-1 rounded bg-blue-500/15 hover:bg-blue-500/25 text-blue-300 text-[10px] flex items-center gap-1 transition"
-                              title={language === 'ar' ? 'انتقال للموقع' : 'Teleport to Location'}
+                              title={t('ui.map_editor.teleport_to_location')}
                             >
                               <Navigation size={10} />
-                              <span>{language === 'ar' ? 'انتقال' : 'TP'}</span>
+                              <span>{t('ui.map_editor.tp')}</span>
                             </button>
                             <button
                               onClick={() => handleSelectExistingZone(zone)}
                               className="px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[10px] flex items-center gap-1 transition"
-                              title={language === 'ar' ? 'تعديل في المحرر' : 'Edit Zone'}
+                              title={t('ui.map_editor.edit_zone')}
                             >
                               <PenTool size={10} />
-                              <span>{language === 'ar' ? 'تعديل' : 'Edit'}</span>
+                              <span>{t('ui.map_editor.edit')}</span>
                             </button>
                             <button
                               onClick={() => handleDeleteItem(zone.id, 'zone')}
                               className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-[10px] flex items-center gap-1 transition"
-                              title={language === 'ar' ? 'حذف' : 'Delete'}
+                              title={t('ui.map_editor.delete')}
                             >
                               <Trash2 size={10} />
-                              <span>{language === 'ar' ? 'حذف' : 'Del'}</span>
+                              <span>{t('ui.map_editor.del')}</span>
                             </button>
                           </div>
                         </div>
@@ -1115,13 +1105,13 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
                 <div>
                   <div className="flex items-center justify-between text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2">
                     <span>
-                      {language === 'ar' ? `نقاط التفاعل (${savedInteractives.length})` : `Interactives (${savedInteractives.length})`}
+                      {t('ui.map_editor.interactives_length', { length: savedInteractives.length })}
                     </span>
                   </div>
 
                   {savedInteractives.length === 0 ? (
                     <div className="p-3 text-center text-xs text-zinc-500 border border-dashed border-white/10 rounded-xl">
-                      {language === 'ar' ? 'لا توجد نقاط تفاعل مخصصة بعد.' : 'No custom interactive points yet.'}
+                      {t('ui.map_editor.no_custom_interactive_points_yet')}
                     </div>
                   ) : (
                     <div className="space-y-2">
@@ -1145,7 +1135,7 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
 
                           <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
                             <span>
-                              {language === 'ar' ? `النطاق: ${pt.radius} studs` : `Radius: ${pt.radius} studs`}
+                              {t('ui.map_editor.radius_radius_studs', { radius: pt.radius })}
                             </span>
                             {pt.postalCode && <span>#{pt.postalCode}</span>}
                           </div>
@@ -1156,21 +1146,21 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
                               className="px-2 py-1 rounded bg-blue-500/15 hover:bg-blue-500/25 text-blue-300 text-[10px] flex items-center gap-1 transition"
                             >
                               <Navigation size={10} />
-                              <span>{language === 'ar' ? 'انتقال' : 'TP'}</span>
+                              <span>{t('ui.map_editor.tp')}</span>
                             </button>
                             <button
                               onClick={() => handleSelectExistingInteractive(pt)}
                               className="px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-[10px] flex items-center gap-1 transition"
                             >
                               <PenTool size={10} />
-                              <span>{language === 'ar' ? 'تعديل' : 'Edit'}</span>
+                              <span>{t('ui.map_editor.edit')}</span>
                             </button>
                             <button
                               onClick={() => handleDeleteItem(pt.id, 'point')}
                               className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-[10px] flex items-center gap-1 transition"
                             >
                               <Trash2 size={10} />
-                              <span>{language === 'ar' ? 'حذف' : 'Del'}</span>
+                              <span>{t('ui.map_editor.del')}</span>
                             </button>
                           </div>
                         </div>

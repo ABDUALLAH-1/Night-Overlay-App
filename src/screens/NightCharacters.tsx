@@ -47,7 +47,7 @@ export function NightCharacters({
   onPlay,
   robloxSession,
 }: NightCharactersProps) {
-  const { t, language } = useTranslation();
+  const { t } = useTranslation();
   const [viewMode, setViewMode] = useState<'select' | 'create'>(
     characters.length === 0 ? 'create' : 'select'
   );
@@ -150,25 +150,19 @@ export function NightCharacters({
 
     if (!fName || fName.length < 2) {
       setValidationError(
-        language === 'ar'
-          ? 'الاسم الأول يجب أن يكون حرفين على الأقل.'
-          : 'First name must be at least 2 characters.'
+        t('ui.characters.first_name_must_be_at')
       );
       return;
     }
     if (!lName || lName.length < 2) {
       setValidationError(
-        language === 'ar'
-          ? 'اسم العائلة يجب أن يكون حرفين على الأقل.'
-          : 'Last name must be at least 2 characters.'
+        t('ui.characters.last_name_must_be_at')
       );
       return;
     }
     if (age < 16 || age > 90) {
       setValidationError(
-        language === 'ar'
-          ? 'العمر يجب أن يكون بين 16 و 90 عاماً.'
-          : 'Age must be between 16 and 90 years.'
+        t('ui.characters.age_must_be_between_16')
       );
       return;
     }
@@ -681,7 +675,7 @@ export function NightCharacters({
                             setFirstName(e.target.value);
                             if (validationError) setValidationError(null);
                           }}
-                          placeholder={language === 'ar' ? 'مثال: John' : 'e.g. John'}
+                          placeholder={t('ui.characters.e_g_john')}
                           className="h-10 text-xs bg-card border-border text-foreground placeholder:text-muted-foreground/60 focus-visible:border-primary"
                         />
                       </div>
@@ -694,7 +688,7 @@ export function NightCharacters({
                             setLastName(e.target.value);
                             if (validationError) setValidationError(null);
                           }}
-                          placeholder={language === 'ar' ? 'مثال: Doe' : 'e.g. Doe'}
+                          placeholder={t('ui.characters.e_g_doe')}
                           className="h-10 text-xs bg-card border-border text-foreground placeholder:text-muted-foreground/60 focus-visible:border-primary"
                         />
                       </div>
@@ -703,7 +697,7 @@ export function NightCharacters({
                     <div className="grid grid-cols-2 gap-3">
                       <div className="flex flex-col gap-1.5">
                         <label className="text-[11px] font-medium text-foreground">
-                          {language === 'ar' ? 'العمر (سنوات) *' : 'Age (Years) *'}
+                          {t('ui.characters.age_years')}
                         </label>
                         <Input
                           type="number"
@@ -749,12 +743,10 @@ export function NightCharacters({
                     <div className="rounded-xl border border-border bg-muted/20 p-3 flex flex-col gap-1 text-[11px] text-muted-foreground">
                       <div className="flex items-center gap-2 font-semibold text-foreground">
                         <Sparkles className="size-3 text-primary" />
-                        <span>{language === 'ar' ? 'معلومات الهوية المدنية' : 'Civilian Identity Verification'}</span>
+                        <span>{t('ui.characters.civilian_identity_verification')}</span>
                       </div>
                       <p>
-                        {language === 'ar'
-                          ? 'يتم إصدار رقم هوية وبطاقة صراف آلي وحساب بنكي فوري عند تأكيد الشخصية.'
-                          : 'A citizen ID, bank account, and debit card are issued automatically upon confirmation.'}
+                        {t('ui.characters.a_citizen_id_bank_account')}
                       </p>
                     </div>
 
@@ -764,7 +756,7 @@ export function NightCharacters({
                         size="default"
                         className="w-full h-11 text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground shadow-md transition-all cursor-pointer active:scale-[0.98]"
                       >
-                        <span>{language === 'ar' ? 'التالي: اختيار السكن والمظهر' : 'Next: Select Appearance & Outfit'}</span>
+                        <span>{t('ui.characters.next_select_appearance_outfit')}</span>
                         <ArrowLeft className="size-3.5 rotate-180" />
                       </Button>
                     </div>
@@ -782,10 +774,10 @@ export function NightCharacters({
                         className="text-[11px] text-muted-foreground hover:text-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <ArrowLeft className="size-3" />
-                        <span>{language === 'ar' ? 'تعديل الاسم والمعلومات' : 'Edit Identity Info'}</span>
+                        <span>{t('ui.characters.edit_identity_info')}</span>
                       </button>
                       <span className="text-[11px] font-mono text-muted-foreground">
-                        {firstName} {lastName} ({age} {language === 'ar' ? 'سنة' : 'yrs'})
+                        {firstName} {lastName} ({age} {t('ui.characters.yrs')})
                       </span>
                     </div>
 
@@ -795,11 +787,11 @@ export function NightCharacters({
                         <div className="flex items-center gap-2">
                           <Sparkles className="size-4 text-primary" />
                           <span className="text-sm font-bold text-foreground tracking-wide">
-                            {language === 'ar' ? 'استخدام سكن روبلوكس الحالي' : 'Use My Existing Roblox Skin'}
+                            {t('ui.characters.use_my_existing_roblox_skin')}
                           </span>
                         </div>
                         <Badge className="bg-primary text-primary-foreground font-bold text-[9px] hover:bg-primary">
-                          🌟 {language === 'ar' ? 'موصى به' : 'RECOMMENDED'}
+                          🌟 {t('ui.characters.recommended')}
                         </Badge>
                       </div>
 
@@ -816,15 +808,13 @@ export function NightCharacters({
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-bold text-foreground">
-                            {language === 'ar' ? 'سكن حسابك في روبلوكس' : 'Current Roblox Avatar Skin'}
+                            {t('ui.characters.current_roblox_avatar_skin')}
                           </div>
                           <div className="text-[11px] font-mono text-primary mt-0.5 truncate">
                             @{robloxSession?.robloxUsername || 'AlexGamer11233su'}
                           </div>
                           <div className="text-[10px] text-muted-foreground mt-0.5">
-                            {language === 'ar'
-                              ? 'سحب فوري للملابس والإكسسوارات المعتمدة بحسابك'
-                              : 'Instantly imports approved outfit assets from your Roblox account'}
+                            {t('ui.characters.instantly_imports_approved_outfit_assets')}
                           </div>
                         </div>
 
@@ -836,8 +826,8 @@ export function NightCharacters({
                           className="h-7 text-[10px] text-muted-foreground hover:text-foreground border border-border shrink-0"
                         >
                           {editExistingSkin
-                            ? (language === 'ar' ? 'إخفاء التعديل' : 'Hide IDs')
-                            : (language === 'ar' ? 'تعديل IDs' : 'Edit IDs')}
+                            ? t('ui.characters.hide_ids')
+                            : t('ui.characters.edit_ids')}
                         </Button>
                       </div>
 
@@ -876,9 +866,7 @@ export function NightCharacters({
                       >
                         <Sparkles className="size-4" />
                         <span>
-                          {language === 'ar'
-                            ? 'تأكيد وبدء اللعب بسكن روبلوكس'
-                            : 'Confirm & Spawn With My Roblox Skin'}
+                          {t('ui.characters.confirm_spawn_with_my_roblox')}
                         </span>
                       </Button>
                     </div>
@@ -887,12 +875,10 @@ export function NightCharacters({
                     <div className="rounded-xl border border-border bg-card p-3.5 flex flex-col gap-2.5">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-semibold text-foreground">
-                          {language === 'ar'
-                            ? 'تخصيص يدوي للملابس (Custom IDs)'
-                            : 'Manually Configure Outfit (Custom IDs)'}
+                          {t('ui.characters.manually_configure_outfit_custom_ids')}
                         </span>
                         <span className="text-[10px] text-muted-foreground font-mono">
-                          {language === 'ar' ? 'خيار بديل' : 'Alternative'}
+                          {t('ui.characters.alternative')}
                         </span>
                       </div>
 
@@ -927,9 +913,7 @@ export function NightCharacters({
                         onClick={() => handleSpawn('manual')}
                         className="w-full h-8 text-[11px] font-semibold border-border text-foreground hover:bg-muted active:scale-[0.98]"
                       >
-                        {language === 'ar'
-                          ? 'تأكيد وبدء اللعب بالملابس المخصصة'
-                          : 'Confirm & Spawn With Custom Outfit'}
+                        {t('ui.characters.confirm_spawn_with_custom_outfit')}
                       </Button>
                     </div>
                   </div>
@@ -958,7 +942,7 @@ export function NightCharacters({
                   <div className="min-w-0">
                     <div className="font-bold text-sm text-foreground truncate">{liveDraftName}</div>
                     <div className="text-[11px] font-mono text-muted-foreground mt-0.5">
-                      {gender === 'male' ? t('characters.male') : t('characters.female')} • {age} {language === 'ar' ? 'سنة' : 'yrs'}
+                      {gender === 'male' ? t('characters.male') : t('characters.female')} • {age} {t('ui.characters.yrs')}
                     </div>
                   </div>
                 </div>

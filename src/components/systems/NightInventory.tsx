@@ -39,7 +39,7 @@ export function NightInventory({
   onOpenRadio,
   onOpenBadge,
 }: NightInventoryProps) {
-  const { language } = useTranslation();
+  const { t } = useTranslation();
   const { activeCharacter, updateInventorySlots, isPolice, transferInventoryItem } = useGameStore();
   const slots = activeCharacter.inventory || INITIAL_ITEMS;
 
@@ -178,8 +178,8 @@ export function NightInventory({
 
     const trimmedId = giveRecipient.trim();
     if (!trimmedId) {
-      toast.error(language === 'ar' ? 'خطأ في التحقق' : 'Validation Error', {
-        description: language === 'ar' ? 'يرجى إدخال رقم هوية المواطن المستلم' : 'Please enter the recipient Citizen ID',
+      toast.error(t('ui.inventory.validation_error'), {
+        description: t('ui.inventory.please_enter_the_recipient_citizen'),
       });
       return;
     }
@@ -188,17 +188,15 @@ export function NightInventory({
 
     const res = await transferInventoryItem(trimmedId, giveSlot, safeAmount);
     if (res.success) {
-      toast.success(language === 'ar' ? 'تم نقل الغرض بنجاح' : 'Item Transferred', {
+      toast.success(t('ui.inventory.item_transferred'), {
         description:
-          language === 'ar'
-            ? `تم تسليم x${safeAmount} ${item.label} إلى المواطن #${trimmedId}`
-            : `Transferred x${safeAmount} ${item.label} to citizen #${trimmedId}`,
+          t('ui.inventory.transferred_x_safe_amount_label', { safe_amount: safeAmount, label: item.label, trimmed_id: trimmedId }),
       });
       setGiveSlot(null);
       setGiveRecipient('');
     } else {
-      toast.error(language === 'ar' ? 'فشل نقل الغرض' : 'Transfer Failed', {
-        description: res.error || (language === 'ar' ? 'تعذر تسليم الغرض للمواطن المطلوب' : 'Could not transfer item to citizen'),
+      toast.error(t('ui.inventory.transfer_failed'), {
+        description: res.error || t('ui.inventory.could_not_transfer_item_to'),
       });
     }
   };
@@ -234,8 +232,8 @@ export function NightInventory({
     // 3. Police Badge / ID Card: opens badge or civilian ID UI, does not consume item
     if (nameLower.includes('badge') || nameLower.includes('id_card') || nameLower.includes('id card')) {
       if (nameLower.includes('badge') && !nameLower.includes('id') && !isPolice()) {
-        toast.error(language === 'ar' ? 'تصريح أمني' : 'Security Clearance', {
-          description: language === 'ar' ? 'شارة الشرطة مخصصة لقوات الشرطة فقط!' : 'Police badge is reserved for law enforcement officers only!',
+        toast.error(t('ui.inventory.security_clearance'), {
+          description: t('ui.inventory.police_badge_is_reserved_for'),
         });
         return;
       }
@@ -244,7 +242,7 @@ export function NightInventory({
           item.useTime,
           isPolice()
             ? 'Displaying Police Badge...'
-            : (language === 'ar' ? 'إبراز بطاقة الهوية الوطنية...' : 'Displaying National ID Card...')
+            : t('ui.inventory.displaying_national_id_card')
         );
       }
       onOpenBadge?.();

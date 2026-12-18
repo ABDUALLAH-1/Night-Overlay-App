@@ -157,8 +157,8 @@ export default function App() {
 
     if (!citizenId || characters.length === 0) {
       notify({
-        title: language === 'ar' ? 'لم يتم اختيار شخصية' : 'No Character Selected',
-        description: language === 'ar' ? 'أنشئ شخصية أو اخترها قبل دخول المدينة.' : 'Create or select a character before entering town.',
+        title: t('ui.app.no_character_selected'),
+        description: t('ui.app.create_or_select_a_character'),
         type: 'error',
       });
       return;
@@ -187,8 +187,8 @@ export default function App() {
       });
       if (!stored) {
         notify({
-          title: language === 'ar' ? 'تعذر إنشاء الشخصية' : 'Failed to Create Character',
-          description: language === 'ar' ? 'تأكد من صحة هوية Roblox أو من عدم بلوغ الحد الأقصى للشخصيات (2).' : 'Verify your Roblox identity or ensure you have not reached the character limit.',
+          title: t('ui.app.failed_to_create_character'),
+          description: t('ui.app.verify_your_roblox_identity_or'),
           type: 'error',
         });
         throw new Error('The character could not be created.');
@@ -371,18 +371,18 @@ export default function App() {
 
     if (activeZone === 'safe') {
       notify({
-        title: language === 'ar' ? 'منطقة آمنة' : 'Safe Zone',
-        description: activeZoneDetails?.label || (language === 'ar' ? 'أنت الآن في منطقة آمنة ومحمية' : 'You are now inside a protected safe zone'),
+        title: t('ui.app.safe_zone'),
+        description: activeZoneDetails?.label || t('ui.app.you_are_now_inside_a'),
         type: 'success',
       });
     } else if (activeZone === 'red') {
       notify({
-        title: language === 'ar' ? 'تحذير: منطقة اشتباك' : 'Warning: Combat Zone',
-        description: activeZoneDetails?.label || (language === 'ar' ? 'أنت الآن في منطقة اشتباك خطرة!' : 'You have entered a dangerous combat zone!'),
+        title: t('ui.app.warning_combat_zone'),
+        description: activeZoneDetails?.label || t('ui.app.you_have_entered_a_dangerous'),
         type: 'error',
       });
     }
-  }, [activeZone, activeZoneDetails, appState, language]);
+  }, [activeZone, activeZoneDetails, appState, t]);
 
   // ─── Coordinate Engine: Interactive Prompt ([E] at ATM / Dealer) ───
   const [nearbyPrompt, setNearbyPrompt] = useState<string | null>(null);
@@ -451,10 +451,8 @@ export default function App() {
         setIsDead(true);
         const killer = kill.Killer ? kill.Killer.split(':')[0] : 'Unknown';
         notify({
-          title: language === 'ar' ? 'إصابة قاتلة' : 'Fatal Injury',
-          description: language === 'ar'
-            ? `تمت تصفيتك بواسطة ${killer} وفقاً لسجلات ER:LC KillLogs`
-            : `You were downed by ${killer} according to ER:LC KillLogs`,
+          title: t('ui.app.fatal_injury'),
+          description: t('ui.app.you_were_downed_by_killer', { killer }),
           type: 'error',
         });
       }
@@ -462,7 +460,7 @@ export default function App() {
     return () => {
       unsubscribe();
     };
-  }, [appState, language, setIsDead]);
+  }, [appState, t, setIsDead]);
 
   // ─── ER:LC Central Live Polling Engine ───
   // The renderer reads the local server proxy, which owns the API key, the
@@ -776,7 +774,7 @@ export default function App() {
                   }}
                   className="rounded-md border border-primary/40 bg-primary/20 px-2.5 py-1 text-[10px] font-bold text-primary hover:bg-primary/30 transition-colors"
                 >
-                  {language === 'ar' ? 'الدخول المؤقت (تخطي الآن)' : 'Temporary Bypass (Skip)'}
+                  {t('ui.app.temporary_bypass_skip')}
                 </button>
                 <button
                   type="button"

@@ -5,7 +5,7 @@ import type { ModuleRendererProps } from './context';
 
 /** Mobile data terminal (vendored iframe app; unchanged). */
 export function MdtModule({ ctx }: ModuleRendererProps) {
-  const { appState, language, notify, game } = ctx;
+  const { appState, t, notify, game } = ctx;
   const { activeCharacter: character, refreshFines } = game;
   const mdtOpen = ctx.isOpen('mdt');
   const setMdtOpen = ctx.set('mdt');
@@ -29,7 +29,7 @@ export function MdtModule({ ctx }: ModuleRendererProps) {
               if (character.citizenId === fine.citizenId) {
                 dispatchPhoneNotification({
                   app: 'banking',
-                  title: language === 'ar' ? 'مخالفة مرورية جديدة' : 'New Citation Issued',
+                  title: t('ui.mdt_module.new_citation_issued'),
                   subtitle: `${fine.reason} - $${fine.amount.toLocaleString()}`,
                 });
               }

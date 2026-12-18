@@ -97,11 +97,11 @@ export function NightSettings({
     try {
       const updated = await api.setDisplay(id);
       setDisplayConfig(updated);
-      toast.success(language === 'ar' ? 'تم تحديث الشاشة' : 'Display Updated', {
+      toast.success(t('ui.settings.display_updated'), {
         description:
           id === 'auto'
-            ? (language === 'ar' ? 'تم ضبط الاكتشاف التلقائي وفقاً لنافذة اللعبة' : 'Set to auto-detect game window')
-            : (language === 'ar' ? `تم ربط الواجهة بالشاشة #${id}` : `Overlay locked to Display #${id}`),
+            ? t('ui.settings.set_to_auto_detect_game')
+            : (t('ui.settings.overlay_locked_to_display_id', { id })),
       });
     } catch (err) {
       console.error('Failed to set display:', err);
@@ -327,9 +327,7 @@ export function NightSettings({
                         setLanguage('ar');
                       }}
                       className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                        language === 'ar'
-                          ? 'bg-primary text-primary-foreground shadow-sm'
-                          : 'text-muted-foreground hover:text-foreground'
+                        t('ui.settings.text_muted_foreground_hover_text')
                       }`}
                     >
                       {t('settings.lang_ar')}

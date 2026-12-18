@@ -5,7 +5,7 @@ import type { ModuleRendererProps } from './context';
 
 /** Banking ATM, opened only near an ATM. */
 export function AtmModule({ ctx }: ModuleRendererProps) {
-  const { language, notify, game } = ctx;
+  const { t, notify, game } = ctx;
   const { activeCharacter: character, updatePin, withdrawMoney, depositMoney, transferMoney } = game;
   const atmOpen = ctx.isOpen('atm');
   const setAtmOpen = ctx.set('atm');
@@ -26,7 +26,7 @@ export function AtmModule({ ctx }: ModuleRendererProps) {
               updatePin(newPin);
               notify({
                 title: 'NightATM',
-                description: language === 'ar' ? `تم حفظ وتحديث الرقم السري للبطاقة بنجاح (${newPin})` : `Card PIN updated successfully (${newPin})`,
+                description: t('ui.atm_module.card_pin_updated_successfully_new', { new_pin: newPin }),
                 type: 'success',
               });
             }}
@@ -36,18 +36,18 @@ export function AtmModule({ ctx }: ModuleRendererProps) {
                 if (res.success) {
                   notify({
                     title: 'NightATM',
-                    description: language === 'ar' ? `تم سحب $${amount.toLocaleString()} بنجاح` : `Withdrew $${amount.toLocaleString()} successfully`,
+                    description: t('ui.atm_module.withdrew_amount_successfully', { amount: amount.toLocaleString() }),
                     type: 'success',
                   });
                   dispatchPhoneNotification({
                     app: 'banking',
-                    title: language === 'ar' ? 'سحب نقدي من الصراف' : 'ATM Cash Withdrawal',
-                    subtitle: language === 'ar' ? `تم سحب $${amount.toLocaleString()} من بطاقة الصراف الآلي` : `Withdrew $${amount.toLocaleString()} from ATM card`,
+                    title: t('ui.atm_module.atm_cash_withdrawal'),
+                    subtitle: t('ui.atm_module.withdrew_amount_from_atm_card', { amount: amount.toLocaleString() }),
                   });
                 } else {
                   notify({
                     title: 'NightATM',
-                    description: res.error || (language === 'ar' ? 'فشلت عملية السحب' : 'Withdrawal failed'),
+                    description: res.error || t('ui.atm_module.withdrawal_failed'),
                     type: 'error',
                   });
                 }
@@ -56,18 +56,18 @@ export function AtmModule({ ctx }: ModuleRendererProps) {
                 if (res.success) {
                   notify({
                     title: 'NightATM',
-                    description: language === 'ar' ? `تم إيداع $${amount.toLocaleString()} بنجاح` : `Deposited $${amount.toLocaleString()} successfully`,
+                    description: t('ui.atm_module.deposited_amount_successfully', { amount: amount.toLocaleString() }),
                     type: 'success',
                   });
                   dispatchPhoneNotification({
                     app: 'banking',
-                    title: language === 'ar' ? 'إيداع صراف آلي' : 'ATM Bank Deposit',
-                    subtitle: language === 'ar' ? `تم إيداع $${amount.toLocaleString()} في حسابك البنكي` : `Deposited $${amount.toLocaleString()} to your bank account`,
+                    title: t('ui.atm_module.atm_bank_deposit'),
+                    subtitle: t('ui.atm_module.deposited_amount_to_your_bank', { amount: amount.toLocaleString() }),
                   });
                 } else {
                   notify({
                     title: 'NightATM',
-                    description: res.error || (language === 'ar' ? 'فشلت عملية الإيداع' : 'Deposit failed'),
+                    description: res.error || t('ui.atm_module.deposit_failed'),
                     type: 'error',
                   });
                 }
@@ -75,7 +75,7 @@ export function AtmModule({ ctx }: ModuleRendererProps) {
                 if (!targetId) {
                   notify({
                     title: 'NightATM',
-                    description: language === 'ar' ? 'يرجى إدخال رقم آيبان أو هوية صحيحة للمستلم' : 'Please enter a valid recipient IBAN or Citizen ID',
+                    description: t('ui.atm_module.please_enter_a_valid_recipient'),
                     type: 'error',
                   });
                   return;
@@ -84,18 +84,18 @@ export function AtmModule({ ctx }: ModuleRendererProps) {
                 if (res.success) {
                   notify({
                     title: 'NightATM',
-                    description: language === 'ar' ? `تم تحويل $${amount.toLocaleString()} إلى المواطن #${targetId} بنجاح` : `Transferred $${amount.toLocaleString()} to citizen #${targetId} successfully`,
+                    description: t('ui.atm_module.transferred_amount_to_citizen_target', { amount: amount.toLocaleString(), target_id: targetId }),
                     type: 'success',
                   });
                   dispatchPhoneNotification({
                     app: 'banking',
-                    title: language === 'ar' ? 'حوالة مصرفية صادرة' : 'Outgoing ATM Wire',
-                    subtitle: language === 'ar' ? `تم تحويل $${amount.toLocaleString()} إلى الحساب #${targetId}` : `Transferred $${amount.toLocaleString()} to account #${targetId}`,
+                    title: t('ui.atm_module.outgoing_atm_wire'),
+                    subtitle: t('ui.atm_module.transferred_amount_to_account_target', { amount: amount.toLocaleString(), target_id: targetId }),
                   });
                 } else {
                   notify({
                     title: 'NightATM',
-                    description: res.error || (language === 'ar' ? 'فشلت عملية التحويل البنكي' : 'Wire transfer failed'),
+                    description: res.error || t('ui.atm_module.wire_transfer_failed'),
                     type: 'error',
                   });
                 }
