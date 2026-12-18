@@ -15,6 +15,16 @@ export interface StaffRank {
   level: number;
 }
 
+export interface DiscordGroup {
+  kind: 'job' | 'gang';
+  id: string;
+  label: string;
+  labelAr?: string;
+  grade: number;
+  gradeLabel?: string;
+  gradeLabelAr?: string;
+}
+
 export interface PermissionState {
   /** Keys as the server sent them, e.g. `admin.dashboard`, `police.*`, `*`. */
   permissions: readonly string[];
@@ -29,6 +39,8 @@ export interface PermissionState {
   discordGangs: Readonly<Record<string, number>>;
   /** Which of the player's characters holds each one: `{ 'job:police': '1234' }`. */
   roleCharacters: Readonly<Record<string, string>>;
+  /** The same jobs and gangs with their names and grade names (Backend #31 `discordGroups`). */
+  discordGroups: readonly DiscordGroup[];
   /** The character the keys were computed for, if any. */
   citizenId: string | null;
 }
@@ -43,6 +55,7 @@ const EMPTY: PermissionState = {
   discordJobs: {},
   discordGangs: {},
   roleCharacters: {},
+  discordGroups: [],
   citizenId: null,
 };
 
@@ -65,6 +78,24 @@ export function hasPermission(granted: readonly string[], key: string, deny: rea
 }
 
 /** Reads the permission fields of an account answer, ignoring anything malformed. */
+function readGroups(value: unknown): DiscordGroup[] {
+  if (!Array.isArray(value)) return [];
+  const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+  return value.flatMap((g): DiscordGroup[] => {
+    const o = (g ?? {}) as Record<string, unknown>;
+    if ((o.kind !== 'job' && o.kind !== 'gang') || typeof o.id !== 'string') return [];
+    return [{
+      kind: o.kind,
+      id: o.id,
+      label: str(o.label) ?? o.id,
+      labelAr: str(o.labelAr),
+      grade: typeof o.grade === 'number' ? o.grade : 0,
+      gradeLabel: str(o.gradeLabel),
+      gradeLabelAr: str(o.gradeLabelAr),
+    }];
+  });
+}
+
 export function readPermissionFields(source: unknown): Omit<PermissionState, 'citizenId'> {
   const src = (source ?? {}) as Record<string, unknown>;
   const strings = (v: unknown) =>
@@ -106,6 +137,7 @@ export function readPermissionFields(source: unknown): Omit<PermissionState, 'ci
     discordJobs: numbers(src.discordJobs),
     discordGangs: numbers(src.discordGangs),
     roleCharacters,
+    discordGroups: readGroups(src.discordGroups),
   };
 }
 

@@ -34,8 +34,8 @@ export function RoleCharacterPicker({
   robloxId?: string;
   onChanged?: (robloxId: string) => void | Promise<unknown>;
 }) {
-  const { t } = useTranslation();
-  const { discordJobs, discordGangs, roleCharacters, citizenId } = usePermissions();
+  const { t, language } = useTranslation();
+  const { discordJobs, discordGangs, discordGroups, roleCharacters, citizenId } = usePermissions();
   const [busy, setBusy] = useState<string | null>(null);
   const rows = [
     ...Object.keys(discordJobs).map((id) => ({ kind: 'job' as Kind, id })),
@@ -66,7 +66,11 @@ export function RoleCharacterPicker({
       <p className="text-[11px] leading-tight text-muted-foreground">{t('ui.role_picker.hint')}</p>
       {rows.map(({ kind, id }) => {
         const key = `${kind}:${id}`;
-        const label = labelOf(kind, id, characters);
+        const group = discordGroups.find((g) => g.kind === kind && g.id === id);
+        const ar = language !== 'en';
+        const name = group ? (ar && group.labelAr) || group.label : labelOf(kind, id, characters);
+        const gradeName = group ? (ar && group.gradeLabelAr) || group.gradeLabel : undefined;
+        const label = gradeName ? `${name} · ${gradeName}` : name;
         return (
           <label key={key} className="flex items-center justify-between gap-2 text-xs">
             <span className="text-foreground truncate">{label}</span>
