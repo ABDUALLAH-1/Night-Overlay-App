@@ -133,7 +133,7 @@ router.post(
 router.put(
   '/api/admin/role-mappings/:discordRoleId',
   adminRoute('admin.mappings.edit', 'Mapping edit', async ({ db, perms, actor, req, body }) =>
-    admin.updateRoleMapping(db, { perms, actor, config: await config(db), roles: await liveRoles(), discordRoleId: req.params.discordRoleId, body })
+    admin.updateRoleMapping(db, { perms, actor, config: { ...(await config(db)), itemCategories: Object.fromEntries([...(await getCatalogue(db)).values()].map((i) => [i.itemId, i.category])) }, roles: await liveRoles(), discordRoleId: req.params.discordRoleId, body })
   )
 );
 
