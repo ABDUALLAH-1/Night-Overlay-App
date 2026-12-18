@@ -49,19 +49,23 @@ pub fn get_game_session(state: State<'_, Arc<AppState>>) -> GameSessionInfo {
     state.session.read().clone()
 }
 
+/// Sets the player identity from the signed-in account, checked with the
+/// backend (`identity`). The arguments are what the UI believes; a different
+/// Roblox id is refused and the identity stays as it was.
 #[tauri::command]
-pub fn set_player_identity(
+pub async fn set_player_identity(
     roblox_username: Option<String>,
     roblox_id: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
+    let _ = roblox_username;
+    let verified =
+        crate::identity::fetch_signed_in(&crate::server::resolve_backend_url()).await?;
+    crate::identity::check_claim(roblox_id.as_deref(), &verified)?;
+
     let mut session = state.session.write();
-    if let Some(u) = roblox_username {
-        session.roblox_username = u;
-    }
-    if let Some(id) = roblox_id {
-        session.roblox_id = id;
-    }
+    session.roblox_id = verified.roblox_id;
+    session.roblox_username = verified.roblox_username;
     Ok(())
 }
 
@@ -134,5 +138,22 @@ pub fn wake_overlay(app_handle: &AppHandle, state: &AppState) {
     let _ = app_handle.emit("night:force-overlay", ());
     if let Some(window) = app_handle.get_webview_window("main") {
         let _ = window.show();
+    }
+}
+
+/// A second launch of the app lands here: bring the existing overlay back on
+/// screen. Focus is only taken if the player was already using the overlay,
+/// so a passive overlay never steals the keyboard from the game.
+pub fn show_running_overlay(app_handle: &AppHandle) {
+    let Some(window) = app_handle.get_webview_window("main") else {
+        return;
+    };
+    let _ = window.unminimize();
+    let _ = window.show();
+    let interactive = app_handle
+        .try_state::<Arc<AppState>>()
+        .is_some_and(|state| state.interactive.load(Ordering::SeqCst));
+    if interactive {
+        let _ = window.set_focus();
     }
 }

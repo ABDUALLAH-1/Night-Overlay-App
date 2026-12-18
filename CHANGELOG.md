@@ -3,8 +3,9 @@
 ## Unreleased
 
 ### Build & CI
+- Release workflow: pushing a `vX.Y.Z` tag builds the Windows installer on GitHub and publishes it as a release. A PR that changes the workflow runs it as a dry run.
+- CI also runs the translation check, the avatar tests and clippy (`-D warnings`). The translation check fails on untranslated Arabic and on any net increase in inline `language === 'ar'` checks (baseline in `scripts/i18n-inline-baseline.json`).
 - CI sets `RC` to the Windows SDK `rc.exe` so `cargo check` no longer fails in the `tauri-winres` build script (`src-tauri/.cargo/config.toml` points `RC` at the build PC's copy).
-- `start-dev.bat` and `start-build.bat` build with `CARGO_BUILD_JOBS=1` and put build output and temp on D: when it exists.
 
 ### Overlay input (click fix)
 - The overlay is **passive by default**: the window is `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TOPMOST`, so every click and key goes to Roblox and the overlay never takes focus.
@@ -17,18 +18,27 @@
 
 ### Cleanup
 - Removed unused vendored code: `public/police_hub/` (the overlay uses the native Police Hub), the `public/police_badge/` page (its images stay), the original ATM page with its jQuery/Materialize copies and 36 unused files (the images and sounds `NightATM` uses stay), and `public/vehicleshop/util.js` (an unreferenced jQuery copy).
-- Removed `useMouseClickThrough` and the Electron-era `scripts/build-patch.cjs`. `livekit-server-sdk` (used only by that script) is gone from the app's dependencies, and `mongodb` moved to dev dependencies (only `npm run db:reset` uses it).
+- Removed `useMouseClickThrough` and the Electron-era `scripts/build-patch.cjs`. `livekit-server-sdk` (used only by that script) is gone from the app's dependencies, and `mongodb` moved to dev dependencies (removed entirely later, with `db:reset`).
 
 ### Naming
 - One product name, **NightOS Overlay** (npm package `nightos-overlay`). The bundle identifier stays `com.nightrp.nightui` so installed copies keep their data and upgrade in place, and the backend host stays `nightui.awtadlabs.com`.
 
+### Repository clean-up (GitHub is the single source of truth)
+- Removed files that only made sense on one PC: `start-dev.bat`, `start-build.bat`, `backend-standalone/start-backend.bat`, `Generate-BrandKit.bat` (hard-coded PC paths; builds now run on GitHub).
+- Removed the unused local Docker stack: `docker-compose.yml`, `livekit.yaml` (dev key `devkey/secret`), `backend-standalone/Dockerfile`. The backend runs on NightUi.
+- Removed `scripts/full-reset-db.cjs`, `scripts/reset-db.mjs` and `npm run db:reset` (a whole-database wipe tool), and with them the app's `mongodb` dev dependency. Removed the duplicate `scripts/apply-brand-kit.cjs` (`npm run brand` stays).
+- Moved the 18.7 MB Thmanyah font guideline PDF out of `public/` (it shipped inside the app) to `docs/brand/thmanyah-font-guide.pdf`. The fonts and both license PDFs stay in `public/`.
+- `src-tauri/gen/schemas/` is no longer tracked: Tauri regenerates it on every build.
+- Removed finished or cancelled plans: `docs/archive/` (revival plans and report, migration plans, data audit), `docs/FOUNDATION-PLAN.md` (phases cancelled) and `docs/PRODUCTION-READINESS.md` (December 11, superseded by README, ARCHITECTURE and ACCOUNTS). All are in the git history.
+- New `docs/DECISIONS.md`: the owner's decisions and the reasons.
+
 ### Docs
 - `CLAUDE.md`: team rules and agent lanes every agent reads first. README: Discord + Roblox sign-in, how work is done, doc index, release steps. ARCHITECTURE: account sessions replace device tokens.
-- `PROJECT_DOCS.md` became `ARCHITECTURE.md`, with the Rust ↔ front-end contract folded in. Revival plans, the revival report and the migration plans moved to `docs/archive/`.
+- `PROJECT_DOCS.md` became `ARCHITECTURE.md`, with the Rust ↔ front-end contract folded in. 
 
 ## 2026-12-16 — Revival (plans 1–3)
 
-Full report: [`docs/archive/REVIVAL-REPORT.md`](docs/archive/REVIVAL-REPORT.md).
+Full report: `docs/REVIVAL-REPORT.md` in the git history (removed from the tree on December 17).
 
 - **Plan 1, revival:** command/event contract; rect hit-test click-through; global hotkeys limited to F-keys while Roblox is in front; configurable PTT key; `frameBridge` origin checks; server-side vehicle prices; CI workflow.
 - **Plan 2, stabilisation:** lint, clippy and `npm audit` at zero; all iframe pages and panels open with no console errors; main bundle 1,443 kB → 873 kB; backend authorisation fixes (job changes, MDT search, avatar baseline, voice rooms).
@@ -36,4 +46,4 @@ Full report: [`docs/archive/REVIVAL-REPORT.md`](docs/archive/REVIVAL-REPORT.md).
 
 ## Earlier
 
-- Migrated from Overwolf to Electron, then from Electron to Tauri v2 (plans in `docs/archive/`).
+- Migrated from Overwolf to Electron, then from Electron to Tauri v2 (plans in the git history).

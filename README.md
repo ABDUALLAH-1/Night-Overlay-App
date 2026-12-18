@@ -178,34 +178,33 @@ The full contract is in [`ARCHITECTURE.md`](ARCHITECTURE.md#9-rust--front-end-co
 
 Changes are made by Claude agents, each in its own lane (backend, database, desktop overlay, UI and RP features, QA and release), coordinated by a Lead. Every change goes on a branch with a pull request into `main`, and QA checks it before merge. The rules every agent follows, and who owns what, are in [`CLAUDE.md`](CLAUDE.md).
 
+Everything about the project lives in two places: this repository (source code, docs, decisions, reviews on pull requests) and the NightUi server on Awtad (the running backend, its secrets and the database backups). Nothing depends on anyone's PC; the owner's PC is only used to test released builds in Roblox.
+
 | Doc | What |
 |---|---|
-| [`CLAUDE.md`](CLAUDE.md) | Team rules and agent lanes |
+| [`CLAUDE.md`](CLAUDE.md) | Team rules and agent lanes (read first) |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | The owner's decisions so far, and why |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Design, file map, Rust ↔ front-end contract |
-| [`docs/FOUNDATION-PLAN.md`](docs/FOUNDATION-PLAN.md) | The roadmap (phases 0–7) |
 | [`docs/ACCOUNTS.md`](docs/ACCOUNTS.md) | Discord + Roblox sign-in |
 | [`docs/DATA-PLAN.md`](docs/DATA-PLAN.md) | MongoDB collections, indexes, access rules |
-| [`docs/RP-FOUNDATION-REVIEW.md`](docs/RP-FOUNDATION-REVIEW.md) | Review the plan is based on |
+| [`docs/RP-FOUNDATION-REVIEW.md`](docs/RP-FOUNDATION-REVIEW.md) | Code review of the foundation (December 17): what is solid, what is missing |
 | [`docs/ERLC-API-INSIGHT-IDEAS.md`](docs/ERLC-API-INSIGHT-IDEAS.md) | Feature ideas from the ER:LC API |
-| [`docs/PRODUCTION-READINESS.md`](docs/PRODUCTION-READINESS.md) | Hosting and deploy notes (Arabic, December 11) |
-| [`CHANGELOG.md`](CHANGELOG.md) | What changed; old plans are in `docs/archive/` |
+| [`DESIGN.md`](DESIGN.md) | UI design system (shadcn/ui, dark blue theme) |
+| [`CHANGELOG.md`](CHANGELOG.md) | What changed, newest first |
+
+Pull requests carry the details of each change, and QA posts its review on each one. Older plans and reports were removed from the tree on December 17; they are still in the git history.
 
 ---
 
 ## 🛠️ Getting Started
 
 ### Prerequisites
+Only needed to build or run the app yourself; CI and releases build on GitHub.
 - **Windows 10 / 11** (64-bit) with the WebView2 runtime (preinstalled on Windows 11).
 - **Node.js 22**.
-- **Rust via rustup** with the GNU toolchain: `rustup toolchain install stable-x86_64-pc-windows-gnu`.
-- **w64devkit** (MinGW `gcc`, `windres`, and NSIS for the installer). The `.bat` scripts expect it at `C:\Users\EL10_gazy\w64devkit`; change the `PATH`/`NSISDIR` lines if yours lives elsewhere.
-
-> ⚠️ PowerShell often blocks `.ps1` shims: use `npm.cmd` or `cmd /c "npm …"`.
-
-Two machine-specific facts the scripts already handle:
-- rustup defaults to the MSVC toolchain, which needs Visual Studio. The scripts set `RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu`.
-- `windres` fails on the space in this folder's path. The scripts build into `CARGO_TARGET_DIR=D:\nightos-target` when a D: drive exists (C: is nearly full on the build PC), otherwise `%SystemDrive%\nightos-target`. Set both variables yourself when you run `cargo` or `npm run tauri:*` by hand.
-- The build PC has 4 GB RAM. The scripts set `CARGO_BUILD_JOBS=1`; run only one Rust build at a time.
+- **Rust** (stable, via rustup) with the MSVC toolchain and the Windows SDK (Visual Studio Build Tools, "Desktop development with C++"). This is what CI uses.
+- A PC without Visual Studio can build with MinGW or xwin instead; put those paths in your user-level `%USERPROFILE%\.cargo\config.toml`, never in the repo.
+- On a low-memory PC set `CARGO_BUILD_JOBS=1`.
 
 ### 1. Install
 ```bash
@@ -217,7 +216,7 @@ The backend reads `backend-standalone/.env` (see `.env.example`): `MONGO_URI`, L
 ### 2. Run
 | Goal | Command |
 |---|---|
-| Full desktop app (backend on `20025` + Tauri dev window) | `start-dev.bat` |
+| Full desktop app (Tauri dev window) | `npm run tauri:dev` (start the backend first: `cd backend-standalone && node index.js`, port `20025`) |
 | UI only, in any browser | `npm run dev:web`, then open `http://localhost:5173` |
 
 In the browser preview there is no Tauri runtime. The app starts awake, Tauri events are no-ops, and `/api` is proxied to `http://127.0.0.1:20025` (override with `VITE_BACKEND_URL`). Use **Fast Login** on the sign-in screen, then press **Ctrl+Shift+D** in game for the dev bar, which opens every panel, switches team, and toggles items. **Ctrl+Shift+M** opens the map editor.
@@ -227,27 +226,27 @@ In the browser preview there is no Tauri runtime. The app starts awake, Tauri ev
 |---|---|
 | Lint (oxlint) | `npm run lint` |
 | Types + production bundle | `npm run build` |
-| Arabic-strings guard | `node scripts/check-i18n.cjs` |
+| Arabic-strings guard | `node scripts/check-i18n.cjs` (also fails on new inline `language === 'ar'`; after removing some, `node scripts/check-i18n-inline.cjs --update`) |
 | Avatar logic tests | `npm run test:avatar` |
 | Rust unit tests | `npm run test:rust` (writes the Common-Controls manifest the test exe needs) |
 | Rust lint | `cd src-tauri && cargo clippy --all-targets` |
 | Local shell proxy smoke test | `npm run test:proxy` (needs a debug build in `CARGO_TARGET_DIR`) |
 | Backend tests (mocked, no DB) | `cd backend-standalone && npm test` |
 
-CI (`.github/workflows/ci.yml`) runs lint, build, `cargo check`, the Rust tests and the backend tests on Windows for every pull request and every push to `main`. A PR is merged only when CI is green and QA has checked it.
+CI (`.github/workflows/ci.yml`) runs lint, build, the translation check, the avatar tests, `cargo check`, clippy, the Rust tests and the backend tests on Windows for every pull request and every push to `main`. A PR is merged only when CI is green and QA has checked it.
 
 ### 4. Build the installer
-```bash
-start-build.bat
-```
-It produces `release\NightOS-Setup.exe` (NSIS). The release `.exe` embeds `dist/` and serves `public/` itself.
+The installer is built on GitHub by the **Release** workflow (next section). To build one yourself: `npm run tauri:build`. The NSIS installer lands in `src-tauri/target/release/bundle/nsis/`. The release `.exe` embeds `dist/` and serves `public/` itself.
 
 ### 5. Release
+Releases are built on GitHub, not on a PC.
 1. Everything for the release is merged into `main` and CI on `main` is green.
 2. When the release needs new backend code, the backend is deployed to NightUi first (only on the owner's go-ahead, with a database backup).
-3. Bump `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and move the `Unreleased` notes in `CHANGELOG.md` under the new version.
-4. Build with `start-build.bat` and smoke-test the installer on a clean Windows account: install, sign in, open each panel, F8 in and out.
-5. Tag `vX.Y.Z` on `main` and attach `NightOS-Setup.exe` to a GitHub release.
+3. In a PR, bump `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` (all three must match), and move the `Unreleased` notes in `CHANGELOG.md` under the new version. Merge it.
+4. Tag `main` with `vX.Y.Z` and push the tag. The **Release** workflow (`.github/workflows/release.yml`) checks the tag matches the versions, builds the installer on Windows and publishes `NightOS-Overlay-Setup-X.Y.Z.exe` with its SHA-256 as a GitHub release.
+5. The owner downloads it from the release page and tests it in Roblox: install, sign in, open each panel, F8 in and out.
+
+The installer is not code-signed, so Windows SmartScreen may warn on first run ("More info" → "Run anyway").
 
 ### Naming
 The product is **NightOS Overlay** everywhere. Two old names stay on purpose: the bundle identifier `com.nightrp.nightui` (changing it would move players' saved data and break in-place upgrades) and the backend host `nightui.awtadlabs.com` (the Awtad server is named NightUi).
@@ -264,7 +263,8 @@ The product is **NightOS Overlay** everywhere. Two old names stay on purpose: th
 | `src-tauri/src/` | Window, tray, keyboard hook, click-through loop, local server/proxy |
 | `backend-standalone/` | Express API (routes in `src/routes/`) |
 | `ARCHITECTURE.md` | Design, file map and every Rust command and event the UI uses |
-| `CHANGELOG.md` | What changed, newest first; older plans and reports are in `docs/archive/` |
+| `CHANGELOG.md` | What changed, newest first |
+| `docs/DECISIONS.md` | Owner decisions |
 
 ### Adding a panel
 1. Create `src/components/systems/NightThing.tsx` and render it from `App.tsx` with an `isOpen` state and an `onClose`.
