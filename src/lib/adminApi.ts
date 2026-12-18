@@ -238,6 +238,7 @@ function readSummary(p: Json, labels?: Labels): PlayerSummary {
     discordUsername: discordName(p),
     staffRank: rankRef(p.staffRank, labels),
     banned: p.banned === true || p.status === 'banned',
+    staffWarn: num(p.staffWarnings ?? p.staffWarn),
   };
 }
 
