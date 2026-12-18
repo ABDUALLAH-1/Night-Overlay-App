@@ -47,7 +47,7 @@ export function NightATM({
   onTransaction,
   onPinSaved,
 }: NightATMProps) {
-  const { language, t } = useTranslation();
+  const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
 
   // States
@@ -431,7 +431,7 @@ export function NightATM({
                 <div className="atm-insert-header">
                   <img src="./atm/logo.png" className="atm-insert-logo" alt="Bank Logo" />
                   <div className="atm-insert-status-pill">
-                    <span className="atm-pulse-dot" /> {language === 'ar' ? 'متصل ONLINE' : 'ONLINE'}
+                    <span className="atm-pulse-dot" /> {t('ui.a_t_m.online')}
                   </div>
                 </div>
 
@@ -439,11 +439,11 @@ export function NightATM({
                   <div className="atm-card-chip-box">
                     <CreditCard className="size-6 animate-pulse" />
                   </div>
-                  <h2 className="atm-insert-main-title">{language === 'ar' ? 'أدخل بطاقتك البنكية' : 'INSERT YOUR DEBIT CARD'}</h2>
-                  <p className="atm-insert-en-title">{language === 'ar' ? 'PLEASE INSERT YOUR DEBIT CARD' : 'NIGHT TOWN NATIONAL BANK'}</p>
+                  <h2 className="atm-insert-main-title">{t('ui.a_t_m.insert_your_debit_card')}</h2>
+                  <p className="atm-insert-en-title">{t('ui.a_t_m.night_town_national_bank')}</p>
                   <div className="atm-insert-instruction-box">
-                    <span className="atm-ar-hint">{language === 'ar' ? 'اضغط على الشاشة أو البطاقة بالأسفل للبدء' : 'Click screen or debit card below to insert'}</span>
-                    <span className="atm-en-hint">{language === 'ar' ? 'Click screen or debit card below to insert' : 'ATM Terminal Ready'}</span>
+                    <span className="atm-ar-hint">{t('ui.a_t_m.click_screen_or_debit_card')}</span>
+                    <span className="atm-en-hint">{t('ui.a_t_m.atm_terminal_ready')}</span>
                   </div>
                   <div className="mt-2 text-blue-400">
                     <ArrowDown className="size-4 animate-bounce mx-auto" />
@@ -453,7 +453,7 @@ export function NightATM({
                 <div className="atm-insert-footer">
                   <img src="./atm/visa_white.svg" className="atm-visa-badge" alt="Visa" />
                   <span className="atm-secure-badge">
-                    <Shield className="size-3" /> {language === 'ar' ? 'تشفير آمن 256-BIT' : '256-BIT ENCRYPTED'}
+                    <Shield className="size-3" /> {t('ui.a_t_m.n_256_bit_encrypted')}
                   </span>
                 </div>
               </div>
@@ -482,14 +482,14 @@ export function NightATM({
                           ? t('atm_pin.locked_title')
                           : phase === 'CHECKING'
                             ? t('atm_pin.checking')
-                            : language === 'ar' ? 'أدخل الرقم السري للبطاقة' : 'ENTER CARD PIN'}
+                            : t('ui.a_t_m.enter_card_pin')}
                   </h3>
                   <p className="atm-pin-screen-sub">
                     {phase === 'SET_PIN'
                       ? t('atm_pin.set_sub')
                       : phase === 'CONFIRM_PIN'
                         ? t('atm_pin.confirm_sub')
-                        : language === 'ar' ? 'ENTER YOUR 4-DIGIT PIN CODE' : '4-DIGIT SECURITY CODE REQUIRED'}
+                        : t('ui.a_t_m.n_4_digit_security_code_required')}
                   </p>
 
                   <div className="atm-screen-dots">
@@ -503,7 +503,7 @@ export function NightATM({
                     ))}
                   </div>
 
-                  <p className="atm-pin-keypad-hint">{language === 'ar' ? 'استخدم لوحة المفاتيح أو الأزرار بالأسفل' : 'Use your keyboard or keypad below'}</p>
+                  <p className="atm-pin-keypad-hint">{t('ui.a_t_m.use_your_keyboard_or_keypad')}</p>
                   <p
                     className="atm-pin-feedback"
                     style={{
@@ -556,7 +556,7 @@ export function NightATM({
                         }}
                       >
                         <Download className="size-4 text-sky-400" />
-                        <span>{language === 'ar' ? 'سحب نقدي (Withdraw)' : 'Withdraw Cash'}</span>
+                        <span>{t('ui.a_t_m.withdraw_cash')}</span>
                       </button>
 
                       <button
@@ -567,7 +567,7 @@ export function NightATM({
                         }}
                       >
                         <Upload className="size-4 text-emerald-400" />
-                        <span>{language === 'ar' ? 'إيداع كاش (Deposit)' : 'Deposit Cash'}</span>
+                        <span>{t('ui.a_t_m.deposit_cash')}</span>
                       </button>
 
                       <button
@@ -578,7 +578,7 @@ export function NightATM({
                         }}
                       >
                         <ArrowRightLeft className="size-4 text-violet-400" />
-                        <span>{language === 'ar' ? 'تحويل بنكي (Transfer)' : 'Wire Transfer'}</span>
+                        <span>{t('ui.a_t_m.wire_transfer')}</span>
                       </button>
 
                       <button
@@ -589,7 +589,7 @@ export function NightATM({
                         }}
                       >
                         <Key className="size-4 text-amber-400" />
-                        <span>{language === 'ar' ? 'تغيير الرمز (Change PIN)' : 'Change PIN'}</span>
+                        <span>{t('ui.a_t_m.change_pin')}</span>
                       </button>
                     </div>
 
@@ -599,7 +599,7 @@ export function NightATM({
                         onClick={() => handleKeypadAction('cancel')}
                       >
                         <LogOut className="size-3.5" />
-                        <span>{language === 'ar' ? 'خروج واسترجاع البطاقة (Eject)' : 'Eject Card & Exit'}</span>
+                        <span>{t('ui.a_t_m.eject_card_exit')}</span>
                       </button>
                     </div>
                   </div>
@@ -610,10 +610,10 @@ export function NightATM({
                   <div className="atm-banking-modal-box">
                     <div className="atm-modal-title">
                       <span>
-                        {activeTab === 'withdraw' && (language === 'ar' ? 'سحب نقدي من الحساب' : 'Withdraw from Account')}
-                        {activeTab === 'deposit' && (language === 'ar' ? 'إيداع أموال نقدية' : 'Deposit Cash')}
-                        {activeTab === 'transfer' && (language === 'ar' ? 'تحويل إلى حساب آخر' : 'Transfer to Another Account')}
-                        {activeTab === 'pin' && (language === 'ar' ? 'تغيير الرقم السري' : 'Change Security PIN')}
+                        {activeTab === 'withdraw' && t('ui.a_t_m.withdraw_from_account')}
+                        {activeTab === 'deposit' && t('ui.a_t_m.deposit_cash_2')}
+                        {activeTab === 'transfer' && t('ui.a_t_m.transfer_to_another_account')}
+                        {activeTab === 'pin' && t('ui.a_t_m.change_security_pin')}
                       </span>
                       <button
                         className="text-xs text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800"
@@ -622,7 +622,7 @@ export function NightATM({
                           setActiveTab('overview');
                         }}
                       >
-                        {language === 'ar' ? 'رجوع ↩' : 'Back ↩'}
+                        {t('ui.a_t_m.back')}
                       </button>
                     </div>
 
@@ -640,7 +640,7 @@ export function NightATM({
                           type="password"
                           maxLength={4}
                           className="atm-amount-input"
-                          placeholder={language === 'ar' ? 'الرقم السري الجديد (4 أرقام)' : 'New PIN (4 digits)'}
+                          placeholder={t('ui.a_t_m.new_pin_4_digits')}
                           value={newPinInput}
                           onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, ''))}
                         />
@@ -649,7 +649,7 @@ export function NightATM({
                           disabled={pinBusy || newPinInput.length !== 4 || currentPinInput.length !== 4}
                           onClick={() => void handleExecutePinChange()}
                         >
-                          {language === 'ar' ? 'تأكيد وتحديث الرمز' : 'Confirm & Update PIN'}
+                          {t('ui.a_t_m.confirm_update_pin')}
                         </button>
                         {pinChangeFeedback && (
                           <p className="text-[11px] text-red-400">{pinChangeFeedback}</p>
@@ -661,7 +661,7 @@ export function NightATM({
                           <input
                             type="text"
                             className="atm-amount-input"
-                            placeholder={language === 'ar' ? 'رقم المواطن المستلم (Citizen ID / IBAN)' : 'Recipient Citizen ID / IBAN'}
+                            placeholder={t('ui.a_t_m.recipient_citizen_id_iban')}
                             value={transferTarget}
                             onChange={(e) => setTransferTarget(e.target.value)}
                           />
@@ -669,7 +669,7 @@ export function NightATM({
                         <input
                           type="number"
                           className="atm-amount-input"
-                          placeholder={language === 'ar' ? 'المبلغ بالدولار ($)' : 'Amount in USD ($)'}
+                          placeholder={t('ui.a_t_m.amount_in_usd')}
                           value={amountInput}
                           onChange={(e) => setAmountInput(e.target.value)}
                         />
@@ -690,7 +690,7 @@ export function NightATM({
                           disabled={!amountInput || Number(amountInput) <= 0}
                           onClick={handleExecuteTransaction}
                         >
-                          {language === 'ar' ? 'تنفيذ المعاملة' : 'Submit Transaction'}
+                          {t('ui.a_t_m.submit_transaction')}
                         </button>
                       </div>
                     )}

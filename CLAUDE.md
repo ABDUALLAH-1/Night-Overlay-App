@@ -43,7 +43,7 @@ Start with [README.md](README.md), then [docs/DECISIONS.md](docs/DECISIONS.md) a
 - **New owner decisions** go into `docs/DECISIONS.md` in the PR that acts on them.
 - **Hotkeys:** F-keys only. Never F9, F11 or F12 (Roblox uses them). F8 toggles overlay interaction.
 - **Sign-in:** Discord OAuth (guild member, whitelist role, no banned or not-whitelisted role) and Roblox OAuth (name, ID, avatar). Both are required. Details: [docs/ACCOUNTS.md](docs/ACCOUNTS.md).
-- **New features plug in** through the screens router and the systems registry (`src/screens/PreGameRouter.tsx`, `src/lib/overlaySystems.ts`). Never break existing panels.
+- **New features plug in** as modules (`src/modules/manifest.ts` + a renderer in `src/modules/registry.tsx`; see README "Adding a panel"), and pre-game screens through `src/screens/PreGameRouter.tsx`. Never break existing panels.
 - Money, prices, jobs and permissions are decided on the server, never trusted from the client.
 - Reply in Egyptian Arabic when the owner writes Arabic. Agents work in English.
 
@@ -55,6 +55,8 @@ Run what your change touches (CI runs all of it on Windows for every PR):
 npm run lint && npm run build           # front end
 node scripts/check-i18n.cjs             # Arabic/English strings; blocks new inline language === 'ar'
 npm run test:avatar
+npm run test:modules                    # module contract
+npm run test:panels                     # panel gating, close-all, error isolation
 cd backend-standalone && npm test       # backend, mocked, no DB
 cd src-tauri && cargo clippy --all-targets -- -D warnings   # Rust
 npm run test:rust

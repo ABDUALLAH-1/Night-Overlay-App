@@ -68,7 +68,7 @@ export function AvatarVerificationDialog({
   onContinue,
   onOpenProfile,
 }: AvatarVerificationDialogProps) {
-  const { language } = useTranslation();
+  const { t } = useTranslation();
   if (!result) return null;
 
   const meta = statusMeta(result.status);
@@ -259,7 +259,7 @@ export function AvatarVerificationDialog({
                 disabled={busy}
                 className="h-8 bg-amber-500/20 border border-amber-500/30 text-[10px] font-bold text-amber-200 hover:bg-amber-500/30"
               >
-                {language === 'ar' ? 'الدخول المؤقت (تخطي التحذير)' : 'Temporary Bypass (Proceed)'}
+                {t('ui.avatar_verification_dialog.temporary_bypass_proceed')}
               </Button>
             )}
           </div>

@@ -103,6 +103,13 @@ NightOS Overlay/
 │   │   ├── PreGameRouter.tsx   # Loading → sign-in → characters, shown while the overlay is interactive
 │   │   └── InGameScreen.tsx    # In-game control & HUD container
 │   │
+│   ├── modules/                # Feature module system: every panel plugs in here
+│   │   ├── manifest.ts         # Module contract + MODULE_MANIFEST (rules, flags, keybinds)
+│   │   ├── registry.tsx        # Renderer per module id
+│   │   ├── PanelHost.tsx       # Renders every module inside its own error boundary
+│   │   ├── usePanels.ts        # One open/closed flag per module
+│   │   └── <id>.tsx            # One renderer per panel (phone, mdt, atm, …)
+│   │
 │   ├── components/
 │   │   ├── hud/                # Always-on / HUD-layer gameplay overlays (100% Native)
 │   │   │   ├── NightHUD.tsx    # Top-right money, badge, citizen profile
@@ -146,7 +153,7 @@ NightOS Overlay/
 │       ├── coordinateEngine.ts # 2D GPS & Zone tracking engine
 │       ├── soundManager.ts     # Audio playback manager
 │       ├── settingsStore.ts    # Persistent settings storage
-│       ├── overlaySystems.ts   # Registry of keybind-toggled panels and their roleplay rules
+│       ├── overlaySystems.ts   # Module access rules (item / police) and keybind lookup
 │       └── utils.ts            # clsx / twMerge utility
 │
 ├── public/                     # Static assets and prebuilt iframe apps (see public/VENDOR.md)

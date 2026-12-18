@@ -1,7 +1,14 @@
-import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Loader2, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
+import { notify } from '@/lib/notify';
+import { usePanels } from '@/modules/usePanels';
+import { PanelHost } from '@/modules/PanelHost';
+import type { ModuleContext } from '@/modules/context';
+import type { ModuleId } from '@/modules/manifest';
+import { getModule } from '@/modules/manifest';
+import { checkModuleAccess } from '@/lib/overlaySystems';
 
 // Types
 import type { AppState, CharacterData, ZoneType } from '@/types';
@@ -18,67 +25,28 @@ import { isTauriEnvironment } from '@/lib/tauriApi';
 // HUD & Overlay Components
 import { NightHUD } from '@/components/hud/NightHUD';
 import { ZoneOverlay } from '@/components/hud/ZoneOverlay';
-import { NightDeath } from '@/components/hud/NightDeath';
 
 // In-Game Feature Systems
-import { NightATM } from '@/components/systems/NightATM';
-import { NightInventory } from '@/components/systems/NightInventory';
-import { NightPhone } from '@/components/systems/NightPhone';
-import { DynamicIslandNotification, dispatchPhoneNotification } from '@/components/systems/DynamicIslandNotification';
-import { NightRadio } from '@/components/systems/NightRadio';
-import { NightPoliceHub } from '@/components/systems/NightPoliceHub';
-import { NightMDT } from '@/components/systems/NightMDT';
-import { NightBadge } from '@/components/systems/NightBadge';
-import { NightDealership } from '@/components/systems/NightDealership';
-import { NightMap } from '@/components/systems/NightMap';
-import { NightSettings } from '@/components/systems/NightSettings';
-import { NightPauseMenu } from '@/components/systems/NightPauseMenu';
+import { DynamicIslandNotification } from '@/components/systems/DynamicIslandNotification';
 import { AvatarSetupPanel } from '@/components/avatar/AvatarSetupPanel';
 import { AvatarVerificationDialog } from '@/components/avatar/AvatarVerificationDialog';
 import { Toaster } from '@/components/ui/sonner';
 
-// Developer-only tools sit behind hotkeys, so players never download them.
-const DevMenuBar = lazy(() => import('@/components/dev/DevMenuBar').then((m) => ({ default: m.DevMenuBar })));
-const NightMapEditor = lazy(() =>
-  import('@/components/dev/NightMapEditor').then((m) => ({ default: m.NightMapEditor }))
-);
 
 // Hooks & Libraries
 import { useOverlayKeybinds, runOverlaySystem, type KeybindHandlers } from '@/hooks/useOverlayKeybinds';
 import { useOverlayMode } from '@/hooks/useOverlayMode';
 import { useVoiceEngine } from '@/hooks/useVoiceEngine';
 import { useGameStore } from '@/lib/gameStore';
-import { soundManager } from '@/lib/soundManager';
 import { settingsStore, formatKeyDisplay } from '@/lib/settingsStore';
 import { avatarApi, AvatarApiError } from '@/lib/avatarApi';
 import { coordinateEngine, useCoordinates, type ErlcKillLog } from '@/lib/coordinateEngine';
 import { useTranslation } from '@/i18n';
 
-const notify = (props: {
-  title: string;
-  description?: string;
-  type?: 'success' | 'error' | 'inform' | 'warning';
-}) => {
-  switch (props.type) {
-    case 'success':
-      toast.success(props.title, { description: props.description });
-      break;
-    case 'error':
-      toast.error(props.title, { description: props.description });
-      break;
-    case 'warning':
-      toast.warning(props.title, { description: props.description });
-      break;
-    case 'inform':
-    default:
-      toast.info(props.title, { description: props.description });
-      break;
-  }
-};
-
 export default function App() {
   const { language, t } = useTranslation();
   const [appState, setAppState] = useState<AppState>('LOADING');
+  const game = useGameStore();
   const {
     characters,
     selectedCharIndex,
@@ -86,20 +54,35 @@ export default function App() {
     selectCharacter,
     createCharacter,
     deleteCharacter,
-    withdrawMoney,
-    depositMoney,
-    transferMoney,
-    payFine,
-    payValetFee,
     refreshFines,
-    purchaseVehicle,
-    setVehicleState,
     hasItem,
     isPolice,
     syncFromMongo,
-    pinSaved,
     resetSession,
-  } = useGameStore();
+  } = game;
+
+  // One open/closed flag per module (src/modules/manifest.ts).
+  const panels = usePanels();
+  const {
+    inventory: inventoryOpen,
+    phone: phoneOpen,
+    radio: radioOpen,
+    policeHub: policeHubOpen,
+    mdt: mdtOpen,
+    death: isDead,
+    badge: badgeOpen,
+    atm: atmOpen,
+    vehicleShop: vehicleShopOpen,
+  } = panels.open;
+  const setInventoryOpen = panels.setter('inventory');
+  const setPhoneOpen = panels.setter('phone');
+  const setIsDead = panels.setter('death');
+  const setAtmOpen = panels.setter('atm');
+  const setVehicleShopOpen = panels.setter('vehicleShop');
+  const setMapOpen = panels.setter('map');
+  const setSettingsOpen = panels.setter('settings');
+  const setDevMenuOpen = panels.setter('devMenu');
+  const setMapEditorOpen = panels.setter('mapEditor');
 
   // The signed-in account is the only source of the player's identity.
   const [account, setAccount] = useState<Account | null>(null);
@@ -174,8 +157,8 @@ export default function App() {
 
     if (!citizenId || characters.length === 0) {
       notify({
-        title: language === 'ar' ? 'لم يتم اختيار شخصية' : 'No Character Selected',
-        description: language === 'ar' ? 'أنشئ شخصية أو اخترها قبل دخول المدينة.' : 'Create or select a character before entering town.',
+        title: t('ui.app.no_character_selected'),
+        description: t('ui.app.create_or_select_a_character'),
         type: 'error',
       });
       return;
@@ -204,8 +187,8 @@ export default function App() {
       });
       if (!stored) {
         notify({
-          title: language === 'ar' ? 'تعذر إنشاء الشخصية' : 'Failed to Create Character',
-          description: language === 'ar' ? 'تأكد من صحة هوية Roblox أو من عدم بلوغ الحد الأقصى للشخصيات (2).' : 'Verify your Roblox identity or ensure you have not reached the character limit.',
+          title: t('ui.app.failed_to_create_character'),
+          description: t('ui.app.verify_your_roblox_identity_or'),
           type: 'error',
         });
         throw new Error('The character could not be created.');
@@ -261,19 +244,7 @@ export default function App() {
     resetSession();
     setAccount(null);
     setRobloxSession({});
-    setSettingsOpen(false);
-    setPauseMenuOpen(false);
-    setMapOpen(false);
-    setMapEditorOpen(false);
-    setMdtOpen(false);
-    setPoliceHubOpen(false);
-    setPhoneOpen(false);
-    setInventoryOpen(false);
-    setAtmOpen(false);
-    setRadioOpen(false);
-    setBadgeOpen(false);
-    setVehicleShopOpen(false);
-    setDevMenuOpen(false);
+    panels.closeWhere((m) => Boolean(m.closeOnSignOut));
     setAuthReason(reason);
     setAppState('SIGN_IN');
   };
@@ -323,29 +294,12 @@ export default function App() {
   });
 
   const currentZone: ZoneType = appState === 'IN_GAME' ? activeZone : null;
-  const [atmOpen, setAtmOpen] = useState(false);
-  const [phoneOpen, setPhoneOpen] = useState(false);
-  const [inventoryOpen, setInventoryOpen] = useState(false);
-  const [badgeOpen, setBadgeOpen] = useState(false);
-  const [isDead, setIsDead] = useState(false);
-  const [policeHubOpen, setPoliceHubOpen] = useState(false);
-  const [radioOpen, setRadioOpen] = useState(false);
-  const [mdtOpen, setMdtOpen] = useState(false);
-  const [vehicleShopOpen, setVehicleShopOpen] = useState(false);
-  const [mapOpen, setMapOpen] = useState(false);
-  const [mapEditorOpen, setMapEditorOpen] = useState(false);
 
   // Officers fine players from other computers; opening the phone or the ATM
   // picks up fines issued since the characters were loaded.
   useEffect(() => {
     if ((phoneOpen || atmOpen) && character.citizenId) void refreshFines(character.citizenId);
   }, [phoneOpen, atmOpen, character.citizenId, refreshFines]);
-  // Stays mounted after the first open so an unsaved drawing survives closing it.
-  const [mapEditorLoaded, setMapEditorLoaded] = useState(false);
-  if (mapEditorOpen && !mapEditorLoaded) setMapEditorLoaded(true);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [pauseMenuOpen, setPauseMenuOpen] = useState(false);
-  const [devMenuOpen, setDevMenuOpen] = useState(false);
 
   // Any API call can learn the session ended (whitelist lost, revoked
   // elsewhere) or that this build is too old; apiClient announces both.
@@ -367,23 +321,13 @@ export default function App() {
     };
   }, [language]);
   const [_inGamePanelHovered, setInGamePanelHovered] = useState(false);
-  const playerId = character?.citizenId || '000';
 
   // Menus the player opened: while any is open the overlay is interactive.
   // Phone, radio, badge and the death screen are not menus: they stay
   // display-only and take clicks only while the player holds Alt, so the
   // keyboard never leaves the game.
   const isMenuOpen =
-    settingsOpen ||
-    mapOpen ||
-    mapEditorOpen ||
-    pauseMenuOpen ||
-    inventoryOpen ||
-    policeHubOpen ||
-    mdtOpen ||
-    vehicleShopOpen ||
-    devMenuOpen ||
-    atmOpen ||
+    panels.anyOpen((m) => Boolean(m.takesInput)) ||
     avatarGateBusy ||
     baselineSetupOpen ||
     avatarGateResult !== null ||
@@ -419,7 +363,7 @@ export default function App() {
     };
   }, [overlayRequest]);
 
-  const isFullScreenModal = showPreGame || isDead || settingsOpen || mapOpen || mapEditorOpen;
+  const isFullScreenModal = showPreGame || panels.anyOpen((m) => Boolean(m.backdrop));
 
   // ─── Coordinate Engine: Automatic Safe / Red Zone Detection ───
   useEffect(() => {
@@ -427,18 +371,18 @@ export default function App() {
 
     if (activeZone === 'safe') {
       notify({
-        title: language === 'ar' ? 'منطقة آمنة' : 'Safe Zone',
-        description: activeZoneDetails?.label || (language === 'ar' ? 'أنت الآن في منطقة آمنة ومحمية' : 'You are now inside a protected safe zone'),
+        title: t('ui.app.safe_zone'),
+        description: activeZoneDetails?.label || t('ui.app.you_are_now_inside_a'),
         type: 'success',
       });
     } else if (activeZone === 'red') {
       notify({
-        title: language === 'ar' ? 'تحذير: منطقة اشتباك' : 'Warning: Combat Zone',
-        description: activeZoneDetails?.label || (language === 'ar' ? 'أنت الآن في منطقة اشتباك خطرة!' : 'You have entered a dangerous combat zone!'),
+        title: t('ui.app.warning_combat_zone'),
+        description: activeZoneDetails?.label || t('ui.app.you_have_entered_a_dangerous'),
         type: 'error',
       });
     }
-  }, [activeZone, activeZoneDetails, appState, language]);
+  }, [activeZone, activeZoneDetails, appState, t]);
 
   // ─── Coordinate Engine: Interactive Prompt ([E] at ATM / Dealer) ───
   const [nearbyPrompt, setNearbyPrompt] = useState<string | null>(null);
@@ -470,7 +414,7 @@ export default function App() {
         unsubscribe();
       };
     }
-  }, []);
+  }, [setDevMenuOpen]);
 
   // Secret Developer Hotkey Listener: Ctrl + Shift + D (DevMenuBar) and Ctrl + Shift + M (Map Editor)
   useEffect(() => {
@@ -487,7 +431,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleSecretKey);
     return () => window.removeEventListener('keydown', handleSecretKey);
-  }, []);
+  }, [setDevMenuOpen, setMapEditorOpen]);
 
   // Auto-close ATM or Dealership when walking away from interaction coordinates
   useEffect(() => {
@@ -497,7 +441,7 @@ export default function App() {
     if (nearbyInteractive?.type !== 'vehicleshop') {
       setVehicleShopOpen((open) => (open ? false : open));
     }
-  }, [nearbyInteractive?.type]);
+  }, [nearbyInteractive?.type, setAtmOpen, setVehicleShopOpen]);
 
   // ─── ER:LC Server API KillLog Listener ───
   // Automated detection of player deaths via official ER:LC Server API KillLogs
@@ -507,10 +451,8 @@ export default function App() {
         setIsDead(true);
         const killer = kill.Killer ? kill.Killer.split(':')[0] : 'Unknown';
         notify({
-          title: language === 'ar' ? 'إصابة قاتلة' : 'Fatal Injury',
-          description: language === 'ar'
-            ? `تمت تصفيتك بواسطة ${killer} وفقاً لسجلات ER:LC KillLogs`
-            : `You were downed by ${killer} according to ER:LC KillLogs`,
+          title: t('ui.app.fatal_injury'),
+          description: t('ui.app.you_were_downed_by_killer', { killer }),
           type: 'error',
         });
       }
@@ -518,7 +460,7 @@ export default function App() {
     return () => {
       unsubscribe();
     };
-  }, [appState, language]);
+  }, [appState, t, setIsDead]);
 
   // ─── ER:LC Central Live Polling Engine ───
   // The renderer reads the local server proxy, which owns the API key, the
@@ -550,23 +492,13 @@ export default function App() {
       hasItem,
       isPolice,
       nearbyInteractive,
-      setAtmOpen,
-      setPhoneOpen,
-      setInventoryOpen,
-      setRadioOpen,
-      setPoliceHubOpen,
-      setMdtOpen,
-      setBadgeOpen,
-      setVehicleShopOpen,
-      setMapOpen,
-      setSettingsOpen,
-      setPauseMenuOpen,
+      panels,
       interactive: overlayMode.interactive,
       interactionIdle: overlayMode.requested && !isMenuOpen,
       requestInteraction: overlayMode.request,
       releaseInteraction: overlayMode.release,
     }),
-    [appState, hasItem, isPolice, nearbyInteractive, overlayMode, isMenuOpen]
+    [appState, hasItem, isPolice, nearbyInteractive, panels, overlayMode, isMenuOpen]
   );
 
   // Global hotkeys from the Rust keyboard hook (fired only while the game, not
@@ -627,6 +559,40 @@ export default function App() {
     return null;
   }
 
+  // Opens or toggles a module through its roleplay rules (src/modules/manifest.ts).
+  const requestModule = (id: ModuleId, how: 'open' | 'toggle', options?: { silent?: boolean }) => {
+    const denied = checkModuleAccess(getModule(id), { hasItem, isPolice });
+    if (denied) {
+      if (!options?.silent && denied.title && denied.description) {
+        notify({ title: t(denied.title), description: t(denied.description), type: 'error' });
+      }
+      return;
+    }
+    panels.setter(id)(how === 'open' ? true : (prev) => !prev);
+  };
+
+  const moduleCtx: ModuleContext = {
+    appState,
+    setAppState,
+    game,
+    voice,
+    account,
+    robloxSession,
+    language,
+    t,
+    notify,
+    panels,
+    isOpen: (id) => panels.open[id],
+    set: panels.setter,
+    request: requestModule,
+    onLogout: () => {
+      void handleLogout();
+    },
+    onLogoutEverywhere: () => {
+      void handleLogoutEverywhere();
+    },
+  };
+
   return (
     <div
       className={`w-screen h-screen overflow-hidden text-white font-sans relative ${
@@ -662,25 +628,7 @@ export default function App() {
           isRadioActive={voice.isRadioActive}
           voiceRange={voice.voiceRange}
           onCycleVoiceRange={voice.cycleVoiceRange}
-          onOpenBadge={() => {
-            if (!isPolice()) {
-              notify({
-                title: language === 'ar' ? 'تصريح أمني' : 'Access Denied',
-                description: language === 'ar' ? 'شارة الشرطة مخصصة لأفراد جهاز الشرطة فقط!' : 'Police badge is reserved for police officers only!',
-                type: 'error',
-              });
-              return;
-            }
-            if (!hasItem('police_badge') && !hasItem('id_card')) {
-              notify({
-                title: 'NightInventory',
-                description: language === 'ar' ? 'لا تمتلك شارة الشرطة في حقيبتك!' : 'You do not have a police badge in your inventory!',
-                type: 'error',
-              });
-              return;
-            }
-            setBadgeOpen((prev) => !prev);
-          }}
+          onOpenBadge={() => requestModule('badge', 'toggle')}
           onOpenMap={() => setMapOpen((prev) => !prev)}
         />
       )}
@@ -713,418 +661,8 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* 24-Slot Drag-and-Drop Item Inventory */}
-      {appState === 'IN_GAME' && (
-        <NightInventory
-          isOpen={inventoryOpen}
-          onClose={() => setInventoryOpen(false)}
-          onOpenPhone={() => {
-            if (!hasItem('phone')) {
-              notify({
-                title: 'NightInventory',
-                description: language === 'ar' ? 'لا تمتلك هاتف في حقيبتك!' : 'You do not have a phone in your inventory!',
-                type: 'error',
-              });
-              return;
-            }
-            setPhoneOpen(true);
-          }}
-          onOpenRadio={() => {
-            if (!hasItem('radio')) {
-              notify({
-                title: 'NightInventory',
-                description: language === 'ar' ? 'لا تمتلك جهاز راديو في حقيبتك!' : 'You do not have a radio in your inventory!',
-                type: 'error',
-              });
-              return;
-            }
-            setRadioOpen(true);
-          }}
-          onOpenBadge={() => {
-            if (!isPolice()) {
-              notify({
-                title: language === 'ar' ? 'تصريح أمني' : 'Access Denied',
-                description: language === 'ar' ? 'شارة الشرطة مخصصة لأفراد جهاز الشرطة فقط!' : 'Police badge is reserved for police officers only!',
-                type: 'error',
-              });
-              return;
-            }
-            if (!hasItem('police_badge') && !hasItem('id_card')) {
-              notify({
-                title: 'NightInventory',
-                description: language === 'ar' ? 'لا تمتلك شارة الشرطة في حقيبتك!' : 'You do not have a police badge in your inventory!',
-                type: 'error',
-              });
-              return;
-            }
-            setBadgeOpen(true);
-          }}
-        />
-      )}
-
-      {/* Official Night Phone OS Embed */}
-      {appState === 'IN_GAME' && (
-        <NightPhone
-          isOpen={phoneOpen}
-          onClose={() => setPhoneOpen(false)}
-          character={character}
-          onStartCall={voice.startPhoneCall}
-          onEndCall={voice.endPhoneCall}
-          onValetRequest={async (plate) => {
-            const res = await payValetFee();
-            if (!res.success) {
-              notify({ title: 'Valet Service', description: res.error || 'Could not pay the $250 valet fee', type: 'error' });
-              return { success: false, error: res.error };
-            }
-            setVehicleState(plate, 'out');
-            notify({ title: 'Valet Service', description: `Vehicle [${plate}] dispatched to your location ($250 fee paid).`, type: 'success' });
-            return { success: true };
-          }}
-          onTransaction={async (type, amount, target) => {
-            if (type === 'withdraw') {
-              const res = await withdrawMoney(amount);
-              if (res.success) {
-                notify({
-                  title: 'Night Phone Pay',
-                  description: language === 'ar' ? `تم سحب $${amount.toLocaleString()} من البنك` : `Withdrew $${amount.toLocaleString()} from Bank`,
-                  type: 'success',
-                });
-                dispatchPhoneNotification({
-                  app: 'banking',
-                  title: language === 'ar' ? 'سحب نقدي' : 'Cash Withdrawal',
-                  subtitle: language === 'ar' ? `تم سحب $${amount.toLocaleString()} من حسابك بنجاح` : `Withdrew $${amount.toLocaleString()} from account`,
-                });
-                return { success: true };
-              } else {
-                notify({
-                  title: 'Night Phone Pay',
-                  description: res.error || (language === 'ar' ? 'فشلت عملية السحب' : 'Withdrawal failed'),
-                  type: 'error',
-                });
-                return { success: false, error: res.error };
-              }
-            } else if (type === 'deposit') {
-              const res = await depositMoney(amount);
-              if (res.success) {
-                notify({
-                  title: 'Night Phone Pay',
-                  description: language === 'ar' ? `تم إيداع $${amount.toLocaleString()} في البنك` : `Deposited $${amount.toLocaleString()} to Bank`,
-                  type: 'success',
-                });
-                dispatchPhoneNotification({
-                  app: 'banking',
-                  title: language === 'ar' ? 'إيداع بنكي' : 'Bank Deposit',
-                  subtitle: language === 'ar' ? `تم إيداع $${amount.toLocaleString()} في حسابك البنكي` : `Deposited $${amount.toLocaleString()} to bank account`,
-                });
-                return { success: true };
-              } else {
-                notify({
-                  title: 'Night Phone Pay',
-                  description: res.error || (language === 'ar' ? 'فشلت عملية الإيداع' : 'Deposit failed'),
-                  type: 'error',
-                });
-                return { success: false, error: res.error };
-              }
-            } else if (type === 'transfer' && target) {
-              const res = await transferMoney(amount, target);
-              if (res.success) {
-                notify({
-                  title: 'Night Phone Pay',
-                  description: language === 'ar' ? `تم تحويل $${amount.toLocaleString()} إلى المواطن #${target}` : `Transferred $${amount.toLocaleString()} to Citizen #${target}`,
-                  type: 'success',
-                });
-                dispatchPhoneNotification({
-                  app: 'banking',
-                  title: language === 'ar' ? 'حوالة بنكية صادرة' : 'Outgoing Wire Transfer',
-                  subtitle: language === 'ar' ? `تم تحويل $${amount.toLocaleString()} إلى المواطن #${target}` : `Transferred $${amount.toLocaleString()} to Citizen #${target}`,
-                });
-                return { success: true };
-              } else {
-                notify({
-                  title: 'Night Phone Pay',
-                  description: res.error || (language === 'ar' ? 'فشلت عملية التحويل' : 'Transfer failed'),
-                  type: 'error',
-                });
-                return { success: false, error: res.error };
-              }
-            }
-            return { success: false, error: 'unknown_type' };
-          }}
-          onPayFine={async (fineId) => {
-            const res = await payFine(fineId);
-            if (res.success && res.fine) {
-              soundManager.cash();
-              notify({
-                title: language === 'ar' ? 'سداد مخالفة' : 'Citation Paid',
-                description: language === 'ar'
-                  ? `تم سداد المخالفة بنجاح: "${res.fine.reason}" بقيمة $${res.fine.amount.toLocaleString()}`
-                  : `Successfully paid citation: "${res.fine.reason}" for $${res.fine.amount.toLocaleString()}`,
-                type: 'success',
-              });
-              dispatchPhoneNotification({
-                app: 'banking',
-                title: language === 'ar' ? 'سداد فاتورة' : 'Invoice Paid',
-                subtitle: language === 'ar'
-                  ? `تم خصم $${res.fine.amount.toLocaleString()} لسداد المخالفة`
-                  : `Deducted $${res.fine.amount.toLocaleString()} for citation payment`,
-              });
-              return { success: true };
-            } else {
-              notify({
-                title: language === 'ar' ? 'خطأ في السداد' : 'Payment Failed',
-                description: res.error || (language === 'ar' ? 'فشل سداد المخالفة' : 'Could not pay citation'),
-                type: 'error',
-              });
-              return { success: false, error: res.error };
-            }
-          }}
-        />
-      )}
-
-      {/* Tactical LiveKit Radio */}
-      {appState === 'IN_GAME' && (
-        <NightRadio
-          isOpen={radioOpen}
-          onClose={() => setRadioOpen(false)}
-          pttActive={voice.isRadioPttActive}
-        />
-      )}
-
-      {/* Police Department Hub & Roster */}
-      {appState === 'IN_GAME' && (
-        <NightPoliceHub
-          isOpen={policeHubOpen}
-          onClose={() => setPoliceHubOpen(false)}
-        />
-      )}
-
-      {/* Mobile Data Terminal */}
-      {appState === 'IN_GAME' && (
-        <NightMDT
-          isOpen={mdtOpen}
-          onClose={() => setMdtOpen(false)}
-          onFineIssued={(fine) => {
-            // The server already saved the fine; tell the officer, and refresh
-            // the list when the fined citizen is one of this account's characters.
-            soundManager.dispatchChime();
-            notify({
-              title: 'MDT • Citation Issued',
-              description: `Citation #${fine.id.slice(-4)} issued${fine.citizenId ? ` to Citizen #${fine.citizenId}` : ''} for $${fine.amount.toLocaleString()}`,
-              type: 'success',
-            });
-            if (fine.citizenId) {
-              void refreshFines(fine.citizenId);
-              if (character.citizenId === fine.citizenId) {
-                dispatchPhoneNotification({
-                  app: 'banking',
-                  title: language === 'ar' ? 'مخالفة مرورية جديدة' : 'New Citation Issued',
-                  subtitle: `${fine.reason} - $${fine.amount.toLocaleString()}`,
-                });
-              }
-            }
-          }}
-        />
-      )}
-
-      {/* Incapacitation / Medical Emergency Overlay (Mandatory 5:00 Min) */}
-      {isDead && (
-        <NightDeath
-          isOpen={isDead}
-          playerId={playerId}
-          onEvent={(event) => {
-            if (event === 'callEmergency') {
-              notify({
-                title: language === 'ar' ? 'خدمات الطوارئ' : 'Emergency Services (911)',
-                description: language === 'ar' ? 'تم إرسال نداء استغاثة 911 إلى فرق الإسعاف مع إحداثيات موقعك!' : 'Emergency 911 beacon dispatched with your coordinates!',
-                type: 'inform',
-              });
-            } else if (event === 'faceDeath' || event === 'timeExpired') {
-              coordinateEngine.resetKillWatermark();
-              setIsDead(false);
-              notify({
-                title: language === 'ar' ? 'المستشفى المركزي' : 'Central Medical Center',
-                description: language === 'ar' ? 'تم إنعاشك ونقلك إلى المركز الطبي.' : 'You have been revived and transferred to the Medical Center.',
-                type: 'success',
-              });
-            }
-          }}
-        />
-      )}
-
-      {/* Official Identity / Police Badge Overlay */}
-      {character && (
-        <NightBadge
-          isOpen={badgeOpen}
-          character={character}
-          isPolice={isPolice()}
-          onClose={() => setBadgeOpen(false)}
-        />
-      )}
-
-      {/* Banking ATM Modal (vrp_Jsfour-atm-master) - Coordinate Restricted */}
-      <AnimatePresence>
-        {atmOpen && (
-          <NightATM
-            key="atm-modal"
-            balance={character?.bank ?? 0}
-            cash={character?.cash ?? 0}
-            characterName={character?.name ?? 'Citizen'}
-            citizenId={character?.citizenId ?? '000'}
-            iban={character?.iban}
-            onClose={() => setAtmOpen(false)}
-            onPinSaved={({ first, revision }) => {
-              if (character?.citizenId) pinSaved(character.citizenId, revision);
-              notify({
-                title: 'NightATM',
-                description: t(first ? 'atm_pin.first_saved' : 'atm_pin.saved'),
-                type: 'success',
-              });
-            }}
-            onTransaction={async (type, amount, targetId) => {
-              if (type === 'withdraw') {
-                const res = await withdrawMoney(amount);
-                if (res.success) {
-                  notify({
-                    title: 'NightATM',
-                    description: language === 'ar' ? `تم سحب $${amount.toLocaleString()} بنجاح` : `Withdrew $${amount.toLocaleString()} successfully`,
-                    type: 'success',
-                  });
-                  dispatchPhoneNotification({
-                    app: 'banking',
-                    title: language === 'ar' ? 'سحب نقدي من الصراف' : 'ATM Cash Withdrawal',
-                    subtitle: language === 'ar' ? `تم سحب $${amount.toLocaleString()} من بطاقة الصراف الآلي` : `Withdrew $${amount.toLocaleString()} from ATM card`,
-                  });
-                } else {
-                  notify({
-                    title: 'NightATM',
-                    description: res.error || (language === 'ar' ? 'فشلت عملية السحب' : 'Withdrawal failed'),
-                    type: 'error',
-                  });
-                }
-              } else if (type === 'deposit') {
-                const res = await depositMoney(amount);
-                if (res.success) {
-                  notify({
-                    title: 'NightATM',
-                    description: language === 'ar' ? `تم إيداع $${amount.toLocaleString()} بنجاح` : `Deposited $${amount.toLocaleString()} successfully`,
-                    type: 'success',
-                  });
-                  dispatchPhoneNotification({
-                    app: 'banking',
-                    title: language === 'ar' ? 'إيداع صراف آلي' : 'ATM Bank Deposit',
-                    subtitle: language === 'ar' ? `تم إيداع $${amount.toLocaleString()} في حسابك البنكي` : `Deposited $${amount.toLocaleString()} to your bank account`,
-                  });
-                } else {
-                  notify({
-                    title: 'NightATM',
-                    description: res.error || (language === 'ar' ? 'فشلت عملية الإيداع' : 'Deposit failed'),
-                    type: 'error',
-                  });
-                }
-              } else if (type === 'transfer') {
-                if (!targetId) {
-                  notify({
-                    title: 'NightATM',
-                    description: language === 'ar' ? 'يرجى إدخال رقم آيبان أو هوية صحيحة للمستلم' : 'Please enter a valid recipient IBAN or Citizen ID',
-                    type: 'error',
-                  });
-                  return;
-                }
-                const res = await transferMoney(amount, targetId);
-                if (res.success) {
-                  notify({
-                    title: 'NightATM',
-                    description: language === 'ar' ? `تم تحويل $${amount.toLocaleString()} إلى المواطن #${targetId} بنجاح` : `Transferred $${amount.toLocaleString()} to citizen #${targetId} successfully`,
-                    type: 'success',
-                  });
-                  dispatchPhoneNotification({
-                    app: 'banking',
-                    title: language === 'ar' ? 'حوالة مصرفية صادرة' : 'Outgoing ATM Wire',
-                    subtitle: language === 'ar' ? `تم تحويل $${amount.toLocaleString()} إلى الحساب #${targetId}` : `Transferred $${amount.toLocaleString()} to account #${targetId}`,
-                  });
-                } else {
-                  notify({
-                    title: 'NightATM',
-                    description: res.error || (language === 'ar' ? 'فشلت عملية التحويل البنكي' : 'Wire transfer failed'),
-                    type: 'error',
-                  });
-                }
-              }
-            }}
-          />
-        )}
-      </AnimatePresence>
-
-      {/* Vehicle Dealership (stg_vehicleshop) - Coordinate Restricted */}
-      <NightDealership
-        isOpen={vehicleShopOpen}
-        onClose={() => setVehicleShopOpen(false)}
-        onBuy={async (data) => {
-          const res = await purchaseVehicle({ model: data.vehicle, paymentType: data.type });
-
-          if (res.success && res.vehicle) {
-            soundManager.cash();
-            notify({
-              title: 'NightDealership',
-              description: language === 'ar'
-                ? `تم شراء ${res.vehicle.label} بنجاح! رقم اللوحة: ${res.vehicle.plate}`
-                : `Purchased ${res.vehicle.label}! Plate: ${res.vehicle.plate}`,
-              type: 'success',
-            });
-          } else {
-            notify({
-              title: 'NightDealership',
-              description: res.error || (language === 'ar' ? 'تم رفض العملية' : 'Transaction rejected'),
-              type: 'error',
-            });
-          }
-        }}
-      />
-
-      {/* Liberty County Map (ER:LC Tools) */}
-      <NightMap
-        isOpen={mapOpen}
-        onClose={() => setMapOpen(false)}
-        character={character}
-      />
-
-      {/* 3D Diegetic Pause Menu (FiveM Style Bento Overlay) */}
-      <NightPauseMenu
-        isOpen={pauseMenuOpen}
-        onClose={() => setPauseMenuOpen(false)}
-        character={character}
-        onOpenSettings={() => {
-          setPauseMenuOpen(false);
-          setSettingsOpen(true);
-        }}
-        onOpenMap={() => {
-          setPauseMenuOpen(false);
-          setMapOpen(true);
-        }}
-        onOpenHUD={() => {
-          setPauseMenuOpen(false);
-          setSettingsOpen(true);
-        }}
-        onQuitGame={() => {
-          setPauseMenuOpen(false);
-          setAppState('SELECT_CHARACTER');
-        }}
-      />
-
-      {/* Settings & Keybinds Modal (Escape Triggered) */}
-      <NightSettings
-        isOpen={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        robloxSession={robloxSession}
-        character={character}
-        account={account}
-        onLogout={() => {
-          void handleLogout();
-        }}
-        onLogoutEverywhere={() => {
-          void handleLogoutEverywhere();
-        }}
-      />
+      {/* Feature modules (src/modules), in manifest order */}
+      <PanelHost ctx={moduleCtx} />
 
       {updateRequired && <NightUpdateRequired />}
 
@@ -1161,27 +699,25 @@ export default function App() {
             }}
             phoneOpen={phoneOpen}
             onTogglePhone={() => {
-              if (hasItem('phone')) setPhoneOpen((prev) => !prev);
+              requestModule('phone', 'toggle', { silent: true });
             }}
             inventoryOpen={inventoryOpen}
             onToggleInventory={() => setInventoryOpen((prev) => !prev)}
             radioOpen={radioOpen}
             onToggleRadio={() => {
-              if (hasItem('radio')) setRadioOpen((prev) => !prev);
+              requestModule('radio', 'toggle', { silent: true });
             }}
             policeHubOpen={policeHubOpen}
             onTogglePoliceHub={() => {
-              if (isPolice()) setPoliceHubOpen((prev) => !prev);
+              requestModule('policeHub', 'toggle', { silent: true });
             }}
             mdtOpen={mdtOpen}
             onToggleMDT={() => {
-              if (isPolice()) setMdtOpen((prev) => !prev);
+              requestModule('mdt', 'toggle', { silent: true });
             }}
             badgeOpen={badgeOpen}
             onToggleBadge={() => {
-              if (hasItem('police_badge') || hasItem('id_card')) {
-                setBadgeOpen((prev) => !prev);
-              }
+              requestModule('badge', 'toggle', { silent: true });
             }}
             onToggleDead={() => {
               if (isDead) {
@@ -1196,103 +732,7 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Dev & Quick Action Bar (GPS Teleporter, Team Switcher & Bag Sandbox) - Gated by secret key Ctrl+Shift+D */}
-      {appState === 'IN_GAME' && devMenuOpen && (
-        <Suspense fallback={null}>
-          <DevMenuBar
-            onClose={() => setDevMenuOpen(false)}
-            onToggleATM={() => {
-              setAtmOpen((prev) => !prev);
-            }}
-            onToggleDealership={() => {
-              setVehicleShopOpen((prev) => !prev);
-            }}
-            onTogglePhone={() => {
-              if (!hasItem('phone')) {
-                notify({
-                  title: 'NightInventory',
-                  description: language === 'ar' ? 'لا تمتلك هاتف NightPhone في حقيبتك!' : 'You do not have a NightPhone in your inventory!',
-                  type: 'error',
-                });
-                return;
-              }
-              setPhoneOpen((prev) => !prev);
-            }}
-            onToggleInventory={() => setInventoryOpen((prev) => !prev)}
-            onToggleBadge={() => {
-              if (!isPolice()) {
-                notify({
-                  title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
-                  description: language === 'ar' ? 'شارة NightBadge مخصصة لقوات الشرطة فقط!' : 'NightBadge is restricted to police officers only!',
-                  type: 'error',
-                });
-                return;
-              }
-              if (!hasItem('police_badge') && !hasItem('id_card')) {
-                notify({
-                  title: 'NightInventory',
-                  description: language === 'ar' ? 'لا تمتلك شارة NightBadge في حقيبتك!' : 'You do not have a NightBadge in your inventory!',
-                  type: 'error',
-                });
-                return;
-              }
-              setBadgeOpen((prev) => !prev);
-            }}
-            onToggleRadio={() => {
-              if (!hasItem('radio')) {
-                notify({
-                  title: 'NightInventory',
-                  description: language === 'ar' ? 'لا تمتلك جهاز NightRadio في حقيبتك!' : 'You do not have a NightRadio in your inventory!',
-                  type: 'error',
-                });
-                return;
-              }
-              setRadioOpen((prev) => !prev);
-            }}
-            onTogglePoliceHub={() => {
-              if (!isPolice()) {
-                notify({
-                  title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
-                  description: language === 'ar' ? 'نظام NightPoliceHub مصرح لقوات الشرطة فقط!' : 'NightPoliceHub is restricted to police officers only!',
-                  type: 'error',
-                });
-                return;
-              }
-              setPoliceHubOpen((prev) => !prev);
-            }}
-            onToggleMDT={() => {
-              if (!isPolice()) {
-                notify({
-                  title: language === 'ar' ? 'تصريح أمني مرفوض' : 'Access Denied',
-                  description: language === 'ar' ? 'حاسوب العمليات (NightMDT) مصرح لقوات الشرطة فقط!' : 'NightMDT Terminal is restricted to police officers only!',
-                  type: 'error',
-                });
-                return;
-              }
-              setMdtOpen((prev) => !prev);
-            }}
-            onToggleDeath={() => {
-              if (isDead) {
-                coordinateEngine.resetKillWatermark();
-                setIsDead(false);
-              } else {
-                coordinateEngine.simulateKill('Suspect_99:77102');
-              }
-            }}
-            onToggleMap={() => setMapOpen((prev) => !prev)}
-            onToggleSettings={() => setSettingsOpen((prev) => !prev)}
-            onTogglePauseMenu={() => setPauseMenuOpen((prev) => !prev)}
-            onToggleMapEditor={() => setMapEditorOpen((prev) => !prev)}
-          />
-        </Suspense>
-      )}
-
-      {/* Admin / Dev Map & Region Editor (draw polygons, safe/red zones, ATMs, Dealerships) */}
-      {mapEditorLoaded && (
-        <Suspense fallback={null}>
-          <NightMapEditor isOpen={mapEditorOpen} onClose={() => setMapEditorOpen(false)} />
-        </Suspense>
-      )}
+      <PanelHost ctx={moduleCtx} late />
 
       {/* Avatar entry gate: verifying overlay */}
       {avatarGateBusy && (
@@ -1334,7 +774,7 @@ export default function App() {
                   }}
                   className="rounded-md border border-primary/40 bg-primary/20 px-2.5 py-1 text-[10px] font-bold text-primary hover:bg-primary/30 transition-colors"
                 >
-                  {language === 'ar' ? 'الدخول المؤقت (تخطي الآن)' : 'Temporary Bypass (Skip)'}
+                  {t('ui.app.temporary_bypass_skip')}
                 </button>
                 <button
                   type="button"
