@@ -115,8 +115,8 @@ async function runTests() {
 
   {
     assert.deepStrictEqual(
-      [m5.rankFromRoles(['player', 'admin', 'staff']), m5.rankFromRoles(['staff']), m5.rankFromRoles(['player']), m5.rankFromRoles(undefined)],
-      ['admin', 'admin', 'player', 'player']
+      [m5.rankFromRoles(['player', 'admin', 'staff']), m5.rankFromRoles(['staff']), m5.rankFromRoles(['Staff']), m5.rankFromRoles([' ADMIN ']), m5.rankFromRoles(['player']), m5.rankFromRoles(undefined)],
+      ['admin', 'admin', 'admin', 'admin', 'player', 'player']
     );
     const db = createMemoryDb({
       accounts: [

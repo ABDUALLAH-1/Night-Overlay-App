@@ -22,7 +22,8 @@ const ID = 'm5-staff-ranks-and-checks';
 const COLLECTIONS = ['accounts'];
 
 function rankFromRoles(roles) {
-  const list = Array.isArray(roles) ? roles.map(String) : [];
+  // Case and spaces are ignored, as the permission engine does.
+  const list = Array.isArray(roles) ? roles.map((r) => String(r).trim().toLowerCase()) : [];
   if (list.includes('admin') || list.includes('staff')) return 'admin';
   return 'player';
 }
