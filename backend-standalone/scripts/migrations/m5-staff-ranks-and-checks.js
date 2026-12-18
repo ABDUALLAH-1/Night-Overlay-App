@@ -5,7 +5,8 @@
 //
 // Writes:
 // - accounts with no staffRank get one from the old roles list: "admin" ->
-//   admin, "staff" -> moderator, anything else -> player. accounts.roles is
+//   admin, "staff" -> admin (both could run the same commands before, so
+//   nobody loses access), anything else -> player. accounts.roles is
 //   left in place (nothing reads it once the new backend runs); removing it is
 //   a later clean-up.
 // Reports only (nothing is changed; the owner decides):
@@ -21,9 +22,9 @@ const ID = 'm5-staff-ranks-and-checks';
 const COLLECTIONS = ['accounts'];
 
 function rankFromRoles(roles) {
-  const list = Array.isArray(roles) ? roles.map(String) : [];
-  if (list.includes('admin')) return 'admin';
-  if (list.includes('staff')) return 'moderator';
+  // Case and spaces are ignored, as the permission engine does.
+  const list = Array.isArray(roles) ? roles.map((r) => String(r).trim().toLowerCase()) : [];
+  if (list.includes('admin') || list.includes('staff')) return 'admin';
   return 'player';
 }
 
