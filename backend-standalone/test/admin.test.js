@@ -247,6 +247,13 @@ async function test(name, fn) {
       const mappings = await call('GET', '/api/admin/role-mappings', 'owner');
       assert.strictEqual(mappings.body.rolesAvailable, false, 'no bot in tests');
       assert.strictEqual((await call('POST', '/api/admin/role-mappings/resync', 'owner')).body.sessions, 1);
+      assert.strictEqual((await call('GET', '/api/admin/players?q=zz', 'helper')).status, 403);
+      assert.strictEqual((await call('GET', '/api/admin/players?q=zz', 'moderator')).body.items.length, 0);
+      assert.strictEqual((await call('POST', '/api/admin/players/acc_x/ban', 'admin', { reason: 'x x x' })).body.permission, 'admin.ban');
+      assert.strictEqual((await call('POST', '/api/admin/players/acc_x/ban', 'supervisor', { reason: 'x x x' })).status, 404);
+      assert.strictEqual((await call('POST', '/api/admin/characters/1/money', 'supervisor', {})).body.permission, 'money.adjust');
+      assert.strictEqual((await call('GET', '/api/jobs/police/members', 'player')).body.error, 'boss_required');
+      assert.strictEqual((await call('PUT', '/api/me/job-character', 'player', { kind: 'job', id: 'police', citizenId: '1' })).body.error, 'not_given');
     } finally {
       server.close();
     }
