@@ -32,8 +32,6 @@ const OVERLAY_ASSETS: { url: string; kind: 'image' | 'fetch' | 'audio' }[] = [
   { url: './phone/sounds/vibration-notification.mp3', kind: 'audio' },
 
   // ─── PoliceHub & MDT Assets ───
-  { url: './police_hub/assets/index-Br8ihZZT.css', kind: 'fetch' },
-  { url: './police_hub/assets/index-C24swOHK.js', kind: 'fetch' },
   { url: './mdt/assets/index-CtWxf7Aw.css', kind: 'fetch' },
   { url: './mdt/assets/index-D9KhWiWM.js', kind: 'fetch' },
   { url: './mdt/images/erlc-map.png', kind: 'image' },

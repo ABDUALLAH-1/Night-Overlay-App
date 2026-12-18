@@ -1,4 +1,4 @@
-# NightUI — ERLC Desktop Roleplay Overlay
+# NightOS Overlay — ERLC Desktop Roleplay Overlay
 
 A high-performance, transparent **Windows Desktop Overlay Application** built for **Roblox Emergency Response: Liberty County (ERLC)**. Powered by **Tauri 2 (Rust)**, **React 19**, **TypeScript**, **LiveKit Client**, **Web Audio API**, and **Tailwind CSS**.
 
@@ -13,7 +13,7 @@ A high-performance, transparent **Windows Desktop Overlay Application** built fo
 - **Single-origin local shell:** an Axum server inside the app (`src-tauri/src/server/`) listens on `http://127.0.0.1:37373` (fallback `37374`). It serves the React build (embedded in the release `.exe`) and the iframe apps from `public/`, and reverse-proxies `/api/*`, `/health` and `/ready` to the backend. The UI, every iframe and every relative `/api` call therefore share one origin (no CORS, cookies work). In development the window uses Vite's dev server (`http://localhost:5173`) instead.
 - **Backend URL** is resolved from `NIGHTOS_BACKEND_URL`, then `nightos.config.json` next to the executable (see `nightos.config.example.json`), then the built-in default (local backend in debug, cloud host in release).
 - **Backend (`backend-standalone/`)** is a Node/Express API (MongoDB, LiveKit, ER:LC) that the shell proxies to.
-- **Ownership rule:** Rust owns the window, mouse (click-through), focus and global hotkeys; React owns UI state. React tells Rust what it needs through Tauri commands (`set_widget_rects`, `set_game_mode`, `set_keybinds`, `focus_window`, `restore_previous_focus`, …) and reacts to Rust events (`hotkey-toggle`, `radio-ptt-state`, `displays-changed`, …). The command/event contract is in [`docs/REVIVAL-CONTRACT.md`](docs/REVIVAL-CONTRACT.md).
+- **Ownership rule:** Rust owns the window, its click-through and focus flags, and global hotkeys; React owns UI state. React tells Rust what it needs through Tauri commands (`set_overlay_mode`, `set_widget_rects`, `set_keybinds`, …) and reacts to Rust events (`hotkey-toggle`, `radio-ptt-state`, `displays-changed`, …). The command/event contract and the rest of the design are in [`ARCHITECTURE.md`](ARCHITECTURE.md); changes are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
@@ -65,16 +65,17 @@ Tailored specifically to Roblox ER:LC's 2D map coordinate system:
 ## 🚀 Application Lifecycle & In-Game Rules
 
 1. **Silent Background Process:**
-   - Starts with a Windows system tray icon and a transparent, click-through overlay window.
+   - Starts with a Windows system tray icon and a passive overlay window: every click and key goes to Roblox. A small hint shows the key that opens NightOS (`F8`).
    - Monitors `%LOCALAPPDATA%\Roblox\logs` with the Rust log watcher (`src-tauri/src/watcher/`) without memory hooking (100% Roblox Anti-Cheat compliant).
    - Detects entry into ERLC Main (`#2534724415`) and Testing (`#3295831924`).
-2. **Initial Fullscreen Sequence:**
+2. **Sign-in Sequence** (after `F8` or tray **Force Overlay**):
    - **Loading Screen:** App assets preloader and service boot.
    - **Character Selection / Creation:** Supports up to **2 characters** (Main and Secondary).
    - **In-Game Lock:** Once a character is chosen and the player enters the city, character selection is locked for the remainder of the session.
-3. **Precision Click-Through Engine:**
-   - A Rust hit-test loop (`src-tauri/src/overlay/clickthrough.rs`) compares the OS cursor position with the widget rectangles React registers (`set_widget_rects`).
-   - Over transparent areas the window gets `WS_EX_TRANSPARENT`, so input passes straight to Roblox; over a widget the overlay captures the mouse. Full-screen menus switch the whole window to capture mode (`set_game_mode(false)`).
+3. **Passive by default, interactive on request:**
+   - The window is `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE` while passive, so the overlay never eats a click or takes the keyboard from Roblox.
+   - `F8` (Use Overlay) or opening any menu makes it interactive (`set_overlay_mode(true)`). `F8` again, `Escape` or closing the last menu gives the mouse and keyboard back and focuses Roblox again.
+   - The phone and radio can be clicked without leaving the game by holding `Alt` over them (`set_widget_rects` + a 16 ms Rust hit-test in `src-tauri/src/overlay/clickthrough.rs`). The HUD is display-only.
 4. **Inventory Item Gating:**
    - Tools like **Phone, Tactical Radio, and Police Badge** cannot be toggled unless the corresponding item exists in the player's inventory.
 5. **Standalone Garage Removed:**
@@ -103,31 +104,32 @@ The baseline is written once during first-time creation. Later entries verify th
 
 > ⚠️ **Enforcement boundary:** a desktop overlay cannot kick or modify a player inside an arbitrary Roblox game. Real in-game enforcement requires server-side code in an authorized Roblox experience that reads the same approved baseline. NightOS only gates its own overlay entry and records verification results.
 
-### Roblox OAuth & Avatar API setup
+### Avatar API
 
-> ⚠️ The steps below describe the Electron-era OAuth flow. After the move to Tauri, the backend's `/api/avatar/oauth/status`, `/start` and `/disconnect` routes (`backend-standalone/src/routes/avatar.js`) return fixed placeholder responses, so Roblox OAuth is not functional; manual Roblox User ID entry is the working path.
+The avatar import reads public Roblox data and the signed-in player's Roblox ID (see Sign-in below). The old per-avatar Roblox OAuth routes (`/api/avatar/oauth/*`) are placeholders and are not used.
 
-1. Create an OAuth 2.0 app at <https://create.roblox.com/dashboard/credentials>.
-2. Start NightOS and open **Settings → Avatar Profile**. The status endpoint (`GET /api/avatar/oauth/status`) returns the exact redirect URI to register, for example `http://localhost:3000/api/avatar/oauth/callback`.
-3. Register that URI in the Roblox app. Roblox accepts plain HTTP redirect URLs only on `localhost`; `127.0.0.1` is rewritten automatically.
-4. Set `ROBLOX_OAUTH_CLIENT_ID` (and `ROBLOX_OAUTH_CLIENT_SECRET` only for a confidential client) in `.env`, then restart the app.
-5. If OAuth is not configured, enter a Roblox User ID manually in the profile panel. The authenticated or manually resolved User ID is the account identifier. When OAuth is connected, imports and baseline writes must match the connected account's User ID; a different account is refused.
-
-OAuth is used to identify the Roblox account (`openid profile`). The Avatar domain is a legacy, cookie-oriented API and OAuth may not authorize every avatar property, so each request falls back to public data and every missing property is displayed as **Unable to Verify** rather than guessed.
-
-- **Docs:** [Avatar API v4](https://create.roblox.com/docs/cloud/reference/domains/avatar), [OAuth 2.0](https://create.roblox.com/docs/cloud/open-cloud/oauth2-overview)
-- **Endpoints used:** `GET https://avatar.roblox.com/v4/avatar/users/{userId}`, `GET https://avatar.roblox.com/v1/users/{userId}/currently-wearing`, `GET https://apis.roblox.com/oauth/v1/userinfo`
-- **Rate limits:** per-endpoint limits are not documented. NightOS honors `429` and `retry-after`, backs off with a bounded retry budget, and reports network failures as **Unable to Verify**.
-- **Token storage:** the Electron `safeStorage` token vault was removed with Electron. The desktop app now authenticates to the backend with an HttpOnly device-token cookie (`nightos_device`) passed through the local shell; OAuth tokens must never be sent to the UI or HTTP responses if OAuth is re-implemented.
+- **Docs:** [Avatar API v4](https://create.roblox.com/docs/cloud/reference/domains/avatar)
+- **Endpoints used:** `GET https://avatar.roblox.com/v4/avatar/users/{userId}`, `GET https://avatar.roblox.com/v1/users/{userId}/currently-wearing`
+- **Rate limits:** not documented per endpoint. NightOS honors `429` and `retry-after`, backs off with a bounded retry budget, and reports network failures as **Unable to Verify**.
 
 ---
+
+## 🔑 Sign-in (Discord + Roblox)
+
+A player signs in with **both** Discord and Roblox, on their official OAuth pages, in the normal browser. There is no fallback: if either is down, nobody signs in.
+
+- **Discord is the account.** The player must be in the Night Town Discord server, have the whitelist role, and have none of the blocked roles (banned, not whitelisted). The bot re-checks this while the session lives.
+- **Roblox is the player.** The name, ID and avatar the app shows come from Roblox. Characters stay keyed by the Roblox ID.
+- The backend holds both client secrets and uses PKCE and a one-time `state`. The app gets a session token (`nightos_st_…`, 30 days, revocable) and never sees a secret.
+
+Flow, endpoints, refusal codes and the NightUi settings: [`docs/ACCOUNTS.md`](docs/ACCOUNTS.md).
 
 ## 🌐 NightUi Remote Hosting Backend & BFF Proxy
 
 The **NightUi hosting server** (`https://nightui.awtadlabs.com`, the release builds' default backend; Node.js >= 20.19, started with `node .` on port 20025; Plan 1: 50% CPU / 200 MB RAM / 1 GB disk) operates as a high-reliability, zero-secret-leakage cloud backend for NightOS:
 
 - **BFF Architecture:** The React overlay talks solely to same-origin `http://127.0.0.1:<port>/api/*`. The Rust local shell forwards every `/api/*`, `/health` and `/ready` request to the configured backend, streams SSE without buffering, rewrites `Set-Cookie`/`Location` for the `127.0.0.1` origin, rejects cross-origin requests and adds an `x-hwid` header derived from the Windows MachineGuid.
-- **Authentication:** The backend accepts a device token (`nightos_device` HttpOnly cookie or `Authorization: Bearer nightos_dt_...`) or a Roblox OAuth access token, plus an optional `X-NightOS-Citizen` header whose ownership is checked in MongoDB. No shared API secrets or credentials are ever shipped in the desktop client bundle.
+- **Authentication:** The backend accepts an account session token (`Authorization: Bearer nightos_st_...`, or the HttpOnly `nightos_session` cookie for SSE) from the Discord + Roblox sign-in, plus an optional `X-NightOS-Citizen` header whose ownership is checked in MongoDB. Old device tokens (`nightos_dt_...`) and raw Roblox tokens work only while `LEGACY_DEVICE_TOKENS=true` during the rollout. No shared API secrets or credentials are ever shipped in the desktop client bundle.
 - **No embedded fallback:** the Electron-era embedded server and direct MongoDB connection are gone; if the backend is unreachable, `/api` calls fail with a proxy error.
 - **Production Hardening:**
   - **Structured Logging & Request IDs:** Correlates every HTTP transaction with `X-Request-Id` and sanitizes sensitive tokens from logs.
@@ -143,6 +145,7 @@ All keys are rebindable in **Settings → Keybinds** (`src/lib/settingsStore.ts`
 
 | Default key | Action | Notes |
 |---|---|---|
+| `F8` | Use Overlay | Takes the mouse and keyboard from Roblox; `F8` again or `Escape` gives them back |
 | `F1` | Toggle Night Phone | Requires a phone in the inventory |
 | `F2` | Toggle 24-slot inventory | |
 | `F3` | Toggle City Map | |
@@ -152,6 +155,7 @@ All keys are rebindable in **Settings → Keybinds** (`src/lib/settingsStore.ts`
 | `F10` | Toggle Police Hub | Police only |
 | `F6` | Toggle Police MDT | Police only |
 | `E` | Interact | Opens the ATM or dealership when standing at one |
+| `Alt` (hold) | Click the phone or radio | Without leaving the game |
 | `V` (hold) | Proximity voice push-to-talk | |
 | `G` (hold) | Radio push-to-talk | |
 | `H` | Cycle voice range | WHISPER ($5\,\text{m}$) $\to$ NORMAL ($15\,\text{m}$) $\to$ SHOUT ($35\,\text{m}$) |
@@ -166,7 +170,25 @@ While Roblox (not the overlay) has focus, keys reach NightOS only through the Ru
 - `E` (ATM / dealership) is window-only for the same reason.
 - Radio push-to-talk uses the `radioPtt` key when it is an F-key, otherwise `CapsLock`; the hook reports it as `radio-ptt-state`.
 
-The full contract is in [`docs/REVIVAL-CONTRACT.md`](docs/REVIVAL-CONTRACT.md). The tray icon menu offers **Force Overlay** and **Quit**.
+The full contract is in [`ARCHITECTURE.md`](ARCHITECTURE.md#9-rust--front-end-contract). The tray icon menu offers **Force Overlay** and **Quit**.
+
+---
+
+## 👥 How work is done
+
+Changes are made by Claude agents, each in its own lane (backend, database, desktop overlay, UI and RP features, QA and release), coordinated by a Lead. Every change goes on a branch with a pull request into `main`, and QA checks it before merge. The rules every agent follows, and who owns what, are in [`CLAUDE.md`](CLAUDE.md).
+
+| Doc | What |
+|---|---|
+| [`CLAUDE.md`](CLAUDE.md) | Team rules and agent lanes |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Design, file map, Rust ↔ front-end contract |
+| [`docs/FOUNDATION-PLAN.md`](docs/FOUNDATION-PLAN.md) | Archived phase plan (cancelled; work is now assigned as tasks) |
+| [`docs/ACCOUNTS.md`](docs/ACCOUNTS.md) | Discord + Roblox sign-in |
+| [`docs/DATA-PLAN.md`](docs/DATA-PLAN.md) | MongoDB collections, indexes, access rules |
+| [`docs/RP-FOUNDATION-REVIEW.md`](docs/RP-FOUNDATION-REVIEW.md) | Foundation review (December 17) |
+| [`docs/ERLC-API-INSIGHT-IDEAS.md`](docs/ERLC-API-INSIGHT-IDEAS.md) | Feature ideas from the ER:LC API |
+| [`docs/PRODUCTION-READINESS.md`](docs/PRODUCTION-READINESS.md) | Hosting and deploy notes (Arabic, December 11) |
+| [`CHANGELOG.md`](CHANGELOG.md) | What changed; old plans are in `docs/archive/` |
 
 ---
 
@@ -182,7 +204,8 @@ The full contract is in [`docs/REVIVAL-CONTRACT.md`](docs/REVIVAL-CONTRACT.md). 
 
 Two machine-specific facts the scripts already handle:
 - rustup defaults to the MSVC toolchain, which needs Visual Studio. The scripts set `RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu`.
-- `windres` fails on the space in this folder's path. The scripts build into `CARGO_TARGET_DIR=%SystemDrive%\nightos-target`. Set both variables yourself when you run `cargo` or `npm run tauri:*` by hand.
+- `windres` fails on the space in this folder's path. The scripts build into `CARGO_TARGET_DIR=D:\nightos-target` when a D: drive exists (C: is nearly full on the build PC), otherwise `%SystemDrive%\nightos-target`. Set both variables yourself when you run `cargo` or `npm run tauri:*` by hand.
+- The build PC has 4 GB RAM. The scripts set `CARGO_BUILD_JOBS=1`; run only one Rust build at a time.
 
 ### 1. Install
 ```bash
@@ -204,20 +227,30 @@ In the browser preview there is no Tauri runtime. The app starts awake, Tauri ev
 |---|---|
 | Lint (oxlint) | `npm run lint` |
 | Types + production bundle | `npm run build` |
-| Arabic-strings guard | `node scripts/check-i18n.cjs` |
+| Arabic-strings guard | `node scripts/check-i18n.cjs` (also fails on new inline `language === 'ar'`; after removing some, `node scripts/check-i18n-inline.cjs --update`) |
 | Avatar logic tests | `npm run test:avatar` |
 | Rust unit tests | `npm run test:rust` (writes the Common-Controls manifest the test exe needs) |
 | Rust lint | `cd src-tauri && cargo clippy --all-targets` |
 | Local shell proxy smoke test | `npm run test:proxy` (needs a debug build in `CARGO_TARGET_DIR`) |
 | Backend tests (mocked, no DB) | `cd backend-standalone && npm test` |
 
-CI (`.github/workflows/ci.yml`) runs lint, build, `cargo check`, the Rust tests and the backend tests.
+CI (`.github/workflows/ci.yml`) runs lint, build, the translation check, the avatar tests, `cargo check`, clippy, the Rust tests and the backend tests on Windows for every pull request and every push to `main`. A PR is merged only when CI is green and QA has checked it.
 
 ### 4. Build the installer
 ```bash
 start-build.bat
 ```
 It produces `release\NightOS-Setup.exe` (NSIS). The release `.exe` embeds `dist/` and serves `public/` itself.
+
+### 5. Release
+1. Everything for the release is merged into `main` and CI on `main` is green.
+2. When the release needs new backend code, the backend is deployed to NightUi first (only on the owner's go-ahead, with a database backup).
+3. Bump `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and move the `Unreleased` notes in `CHANGELOG.md` under the new version.
+4. Build with `start-build.bat` and smoke-test the installer on a clean Windows account: install, sign in, open each panel, F8 in and out.
+5. Tag `vX.Y.Z` on `main` and attach `NightOS-Setup.exe` to a GitHub release.
+
+### Naming
+The product is **NightOS Overlay** everywhere. Two old names stay on purpose: the bundle identifier `com.nightrp.nightui` (changing it would move players' saved data and break in-place upgrades) and the backend host `nightui.awtadlabs.com` (the Awtad server is named NightUi).
 
 ### Where things live
 | Path | What |
@@ -230,12 +263,13 @@ It produces `release\NightOS-Setup.exe` (NSIS). The release `.exe` embeds `dist/
 | `public/<app>/` | Prebuilt iframe apps (see `public/VENDOR.md`) |
 | `src-tauri/src/` | Window, tray, keyboard hook, click-through loop, local server/proxy |
 | `backend-standalone/` | Express API (routes in `src/routes/`) |
-| `docs/REVIVAL-CONTRACT.md` | Every Rust command and event the UI uses |
+| `ARCHITECTURE.md` | Design, file map and every Rust command and event the UI uses |
+| `CHANGELOG.md` | What changed, newest first; older plans and reports are in `docs/archive/` |
 
 ### Adding a panel
 1. Create `src/components/systems/NightThing.tsx` and render it from `App.tsx` with an `isOpen` state and an `onClose`.
-2. **Widget** (stays beside the game, does not take focus, like the phone or radio): call `useRegisterWidgetRect('thing', isOpen, ref)` so clicks inside it reach the overlay while the rest stays click-through. **Modal** (full screen, like the ATM or the MDT): add its open flag to `isModalMode` in `App.tsx`. App then takes keyboard focus while it is open and returns focus to Roblox when it closes.
-3. For a hotkey, add the action to `KeybindAction` and `DEFAULT_KEYBINDS` in `src/lib/settingsStore.ts`, and to `TOGGLE_SYSTEMS` in `src/hooks/useOverlayKeybinds.ts`. Only F-keys work while Roblox has focus (`GLOBAL_HOTKEY_ACTIONS`).
+2. **Widget** (stays beside the game, like the phone or radio): call `useRegisterWidgetRect('thing', isOpen, ref)` so it can be clicked with `Alt` held while the overlay is passive. **Menu** (needs the mouse and keyboard, like the ATM or the MDT): add its open flag to `isMenuOpen` in `App.tsx`. The overlay is interactive while it is open and hands focus back to Roblox when it closes.
+3. For a hotkey, add the action to `KeybindAction` and `DEFAULT_KEYBINDS` in `src/lib/settingsStore.ts`, and an entry (with its item or police rule) to `OVERLAY_SYSTEMS` in `src/lib/overlaySystems.ts`. Only F-keys work while Roblox has focus (`GLOBAL_HOTKEY_ACTIONS`).
 4. A rarely used, heavy panel can load on demand with `React.lazy`, as the dev bar and map editor do.
 
 ### Adding an iframe app

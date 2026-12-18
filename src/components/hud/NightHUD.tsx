@@ -1,7 +1,5 @@
-import { useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Mic, Radio, Navigation } from 'lucide-react';
-import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { useCoordinates } from '@/lib/coordinateEngine';
 import type { CharacterData } from '@/types';
 import type { VoiceRange } from '@/voice/types';
@@ -26,9 +24,6 @@ export function NightHUD({
   voiceRange = 15,
   onCycleVoiceRange,
 }: NightHUDProps) {
-  const hudRef = useRef<HTMLDivElement>(null);
-  useRegisterWidgetRect('hud', true, hudRef);
-
   const { postalCode, streetName } = useCoordinates();
 
   return (
@@ -39,9 +34,7 @@ export function NightHUD({
     >
       {/* Live Voice Indicator (Clean Minimal Pill) */}
       <div
-        ref={hudRef}
         className="flex items-center gap-2 pointer-events-auto cursor-default"
-        data-interactive="true"
       >
         <div
           onClick={onCycleVoiceRange}

@@ -13,7 +13,7 @@ use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::webview::WebviewWindowBuilder;
-use tauri::{Emitter, Manager, WebviewUrl};
+use tauri::WebviewUrl;
 
 /// Rotating log file in the app log directory (what "Copy diagnostics"
 /// points to); debug builds also print to stdout.
@@ -120,18 +120,7 @@ pub fn run() {
                         app.exit(0);
                     }
                     "force" => {
-                        {
-                            let mut session = state_for_tray.session.write();
-                            session.is_target_active = true;
-                            session.is_in_game = true;
-                        }
-                        let session = state_for_tray.session.read().clone();
-                        let _ = app.emit("game-session-update", session);
-                        let _ = app.emit("night:force-overlay", ());
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
+                        commands::wake_overlay(app, &state_for_tray);
                     }
                     _ => {}
                 })
@@ -141,16 +130,13 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::set_widget_rects,
-            commands::set_game_mode,
-            commands::set_ignore_mouse_events,
+            commands::set_overlay_mode,
             commands::get_display_config,
             commands::get_game_session,
             commands::set_player_identity,
             commands::get_device_hwid,
             commands::take_camera_photo,
             commands::force_overlay,
-            commands::focus_window,
-            commands::restore_previous_focus,
             commands::set_keybinds,
             commands::get_diagnostics,
             commands::exit_app,

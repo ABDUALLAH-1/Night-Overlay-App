@@ -222,7 +222,7 @@ export const gameStore = {
     return false;
   },
 
-  // Direct sync with MongoDB Atlas via Electron IPC
+  // Loads the verified owner's characters from the backend
   syncFromMongo: async (robloxId?: string): Promise<CharacterData[]> => {
     const owner = String(robloxId || '').trim();
     if (!/^\d{1,25}$/.test(owner)) {
@@ -894,7 +894,7 @@ export const gameStore = {
   },
 };
 
-// Initial identity-scoped sync is driven by App.tsx as soon as the Electron
+// Initial identity-scoped sync is driven by App.tsx as soon as the Roblox
 // log watcher (or the manual override) reports the Roblox account. A blind
 // id-less query at module load would either leak every persona or hit the
 // main-process guard, so it is intentionally not attempted here.

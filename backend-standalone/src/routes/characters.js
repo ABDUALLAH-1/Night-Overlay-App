@@ -1,6 +1,6 @@
 // ============================================================
 // Night Town API - Characters & Inventory Routes
-// Authenticated character loading & creation matching Electron MongoDB schema
+// Authenticated character loading & creation
 // ============================================================
 
 const express = require('express');
@@ -32,7 +32,7 @@ const CLIENT_EDITABLE_FIELDS = ['metadata', 'job'];
 const router = express.Router();
 
 /**
- * Builds standard starter inventory (24 slots) matching electron/db.ts
+ * Builds the standard starter inventory (24 slots)
  */
 function buildStarterInventory(citizenId, characterName, dateOfBirth, gender, deviceId, imei, phoneNumber, iban, pin, isPolice = false) {
   const items = [

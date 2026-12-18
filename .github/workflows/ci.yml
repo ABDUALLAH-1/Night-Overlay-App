@@ -28,33 +28,49 @@ jobs:
       - name: Build front end
         run: npm run build
 
+      - name: Translation check (no untranslated Arabic, no new inline language checks)
+        run: node scripts/check-i18n.cjs
+
+      # The avatar tests bundle backend modules, which need its packages.
+      - name: Install backend dependencies
+        working-directory: backend-standalone
+        run: npm ci
+
+      - name: Avatar tests
+        run: npm run test:avatar
+
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
+          components: clippy
 
       - uses: Swatinem/rust-cache@f13886b937689c021905a6b90929199931d60db1 # v2.8.1
         with:
           workspaces: src-tauri
 
-      - name: Put the Windows SDK resource compiler on PATH
+      # tauri-winres needs rc.exe (Windows SDK) to embed the app icon and
+      # manifest. src-tauri/.cargo/config.toml points RC at the build PC's
+      # copy, which does not exist here; an RC set in the environment wins.
+      - name: Point RC at the Windows SDK resource compiler
         shell: pwsh
         run: |
-          $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter rc.exe -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $rc) { throw 'rc.exe not found in the Windows SDK' }
-          Write-Host "Using $($rc.FullName)"
+          $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\rc.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $rc) { throw "rc.exe not found in the Windows SDK" }
+          Write-Output "Using $($rc.FullName)"
           $rc.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "RC=$($rc.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Cargo check
         working-directory: src-tauri
         run: cargo check --locked
 
+      - name: Clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+
       - name: Rust unit tests
         run: npm run test:rust
-
-      - name: Install backend dependencies
-        working-directory: backend-standalone
-        run: npm ci
 
       - name: Backend tests
         working-directory: backend-standalone

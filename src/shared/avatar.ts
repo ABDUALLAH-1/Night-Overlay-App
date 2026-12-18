@@ -1,9 +1,9 @@
 /**
- * Avatar Identity Lock — canonical contract shared by the Electron main process
+ * Avatar Identity Lock — canonical contract shared by the backend
  * and the React renderer.
  *
  * This file is intentionally dependency-free and browser/Node agnostic. The
- * main process imports it with a relative path, the renderer imports it through
+ * backend imports it with a relative path, the renderer imports it through
  * the `@/shared/avatar` alias, and both sides therefore validate against the
  * exact same field names, asset type mappings and default policies.
  */

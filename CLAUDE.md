@@ -1,0 +1,62 @@
+# NightOS Overlay: rules for every agent
+
+Read this first. It is the same for every Claude agent that works on this repo.
+
+NightOS Overlay is the overlay app for the Night Town RP server in ER:LC (Roblox).
+Repo: `ABDUALLAH-1/Night-Overlay-App` (private).
+
+| Part | Where | What |
+|---|---|---|
+| Desktop shell | `src-tauri/` | Tauri v2 (Rust): window, click-through, hotkeys, Roblox log watcher, local server and `/api` proxy |
+| UI | `src/` | React 19 + Vite + TypeScript + Tailwind |
+| Backend | `backend-standalone/` | Node/Express on the Awtad server NightUi (`https://nightui.awtadlabs.com`) |
+| Database | MongoDB | Collections and indexes in `docs/DATA-PLAN.md` and `docs/ACCOUNTS.md` |
+
+Start with [README.md](README.md), then [ARCHITECTURE.md](ARCHITECTURE.md). There is no phase plan: work comes as tasks from the Lead.
+
+## How the team works
+
+- The project chat is the **Lead**. The owner talks only to the Lead. The Lead plans, splits work, assigns tasks to agent threads, relays between them and reports back. Agents talk in English.
+- Agent threads are standing specialists, not one-off tasks. Each stays in its lane and takes tasks from the Lead. If a task needs another agent's area, say so in your report; the Lead routes it. Don't ask the owner to switch threads.
+- **Handoffs:** any change to an API shape, DB schema, IPC command or module contract must be stated clearly at the end of the report, so the Lead can tell the affected agents and QA.
+- Every change goes on a branch with a PR into `main`. QA checks it before merge. Keep PRs small and reviewable.
+- **Reports are short:** what changed, PR link, what's needed from the owner, handoffs.
+
+## Agent lanes
+
+| Agent | Owns |
+|---|---|
+| Backend, API & Auth | `backend-standalone/`, API routes, OAuth, sessions and tokens, security reviews, deploys to NightUi |
+| Database | MongoDB schema, indexes, validation, migrations, backups, data analysis |
+| Desktop Overlay | `src-tauri/`: window, click-through and input, hotkeys, Roblox watcher, IPC commands |
+| UI & RP Features | `src/`: screens, panels (phone, MDT, jobs, inventory, laptop, admin portal), module system, UI design |
+| QA, Build & Release | tests, GitHub Actions CI, regression checks on every PR, installer and releases |
+
+## Shared rules
+
+- **Never delete files** without the owner approving the exact list.
+- **Production** database writes and production deploys only on the owner's own words, with a backup first.
+- **Secrets** live only in the NightUi environment, set by the owner in the Awtad panel. Never in chat or git (`.env` is ignored; only `.env.example` is committed).
+- **Owner's PC has 4 GB RAM:** one Rust build at a time, with `-j1` (`CARGO_BUILD_JOBS=1`). C: is nearly full, so build output and temp go on D:.
+- **Hotkeys:** F-keys only. Never F9, F11 or F12 (Roblox uses them). F8 toggles overlay interaction.
+- **Sign-in:** Discord OAuth (guild member, whitelist role, no banned or not-whitelisted role) and Roblox OAuth (name, ID, avatar). Both are required. Details: [docs/ACCOUNTS.md](docs/ACCOUNTS.md).
+- **New features plug in** through the screens router and the systems registry (`src/screens/PreGameRouter.tsx`, `src/lib/overlaySystems.ts`). Never break existing panels.
+- Money, prices, jobs and permissions are decided on the server, never trusted from the client.
+- Reply in Egyptian Arabic when the owner writes Arabic. Agents work in English.
+
+## Before you open a PR
+
+Run what your change touches (CI runs all of it on Windows for every PR):
+
+```bash
+npm run lint && npm run build           # front end
+node scripts/check-i18n.cjs             # Arabic/English strings; blocks new inline language === 'ar'
+npm run test:avatar
+cd backend-standalone && npm test       # backend, mocked, no DB
+cd src-tauri && cargo clippy -j1 --all-targets -- -D warnings   # Rust (one build at a time)
+npm run test:rust
+```
+
+New UI text goes through `t()` and `src/i18n/locales/`, never a new inline `language === 'ar'`.
+
+A PR that changes a contract (API, DB, IPC, module) says so in its description under **Handoffs**.

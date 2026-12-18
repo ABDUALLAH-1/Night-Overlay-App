@@ -718,7 +718,6 @@ export function NightPhone({
       transition={{ type: 'spring', damping: 26, stiffness: 280 }}
       aria-hidden={!isOpen}
       className={`fixed z-[6000] w-[390px] h-[844px] bottom-5 right-5 flex flex-col select-none rounded-[52px] overflow-hidden ${isOpen ? 'pointer-events-auto' : 'pointer-events-none'}`}
-      data-interactive="true"
       style={{
         transformOrigin: 'bottom right',
         filter: 'drop-shadow(0 24px 48px rgba(0, 0, 0, 0.7))',

@@ -190,6 +190,18 @@ export const ar: TranslationSchema = {
     commercial_zone: 'منطقة تجارية',
     residential_zone: 'منطقة سكنية',
   },
+  overlay: {
+    open_hint: 'اضغط {key} لفتح NightOS',
+    return_hint: '{key} أو Esc: رجوع للعبة',
+  },
+  systems: {
+    inventory_title: 'NightInventory',
+    access_denied: 'تصريح أمني مرفوض',
+    no_phone: 'لا تمتلك هاتف NightPhone في حقيبتك!',
+    no_radio: 'لا تمتلك جهاز NightRadio في حقيبتك!',
+    police_hub_only: 'نظام NightPoliceHub مصرح لقوات الشرطة فقط!',
+    mdt_only: 'حاسوب العمليات (NightMDT) مصرح لقوات الشرطة فقط!',
+  },
   hud: {
     health: 'الصحة',
     armor: 'الدرع',

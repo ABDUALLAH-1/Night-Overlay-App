@@ -28,59 +28,15 @@ pub fn set_widget_rects(
     Ok(())
 }
 
-/// Toggles the native hit-test engine. This must never touch keyboard/mouse
-/// focus: leaving game mode should not steal focus from the game or the
-/// desktop, which was the old behaviour.
+/// Passive (`false`) or interactive (`true`); see `overlay::clickthrough`.
+/// The front end asks for interactive only while the player uses a menu.
 #[tauri::command]
-pub fn set_game_mode(
-    in_game: bool,
+pub fn set_overlay_mode(
+    interactive: bool,
     app_handle: AppHandle,
     state: State<'_, Arc<AppState>>,
-) -> Result<(), String> {
-    *state.is_in_game_mode.write() = in_game;
-
-    if !in_game {
-        *state.is_ignoring_mouse.write() = false;
-        if let Some(window) = app_handle.get_webview_window("main") {
-            #[cfg(target_os = "windows")]
-            if let Ok(hwnd) = window.hwnd() {
-                crate::overlay::clickthrough::set_click_through(hwnd.0 as isize, false);
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                let _ = window.set_ignore_cursor_events(false);
-            }
-        }
-    }
-
-    Ok(())
-}
-
-/// Immediate native click-through toggle, independent of game mode.
-/// `set_game_mode` controls the cursor hit-test loop; this command is the
-/// low-level primitive used by the renderer's pointer handlers.
-#[tauri::command]
-pub fn set_ignore_mouse_events(
-    ignore: bool,
-    app_handle: AppHandle,
-    state: State<'_, Arc<AppState>>,
-) -> Result<(), String> {
-    *state.is_ignoring_mouse.write() = ignore;
-
-    if let Some(window) = app_handle.get_webview_window("main") {
-        #[cfg(target_os = "windows")]
-        if let Ok(hwnd) = window.hwnd() {
-            crate::overlay::clickthrough::set_click_through(hwnd.0 as isize, ignore);
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            window
-                .set_ignore_cursor_events(ignore)
-                .map_err(|err| err.to_string())?;
-        }
-    }
-
-    Ok(())
+) {
+    crate::overlay::clickthrough::set_mode(&app_handle, &state, interactive);
 }
 
 #[tauri::command]
@@ -140,57 +96,6 @@ pub fn set_keybinds(
     state.ptt_vk.store(ptt_vk, Ordering::Relaxed);
     Ok(())
 }
-
-#[tauri::command]
-pub fn focus_window(app_handle: AppHandle, state: State<'_, Arc<AppState>>) {
-    if let Some(window) = app_handle.get_webview_window("main") {
-        #[cfg(target_os = "windows")]
-        {
-            if let Ok(hwnd) = window.hwnd() {
-                unsafe {
-                    use windows::Win32::UI::WindowsAndMessaging::{
-                        BringWindowToTop, GetForegroundWindow, SetForegroundWindow,
-                    };
-                    let h = windows::Win32::Foundation::HWND(hwnd.0 as _);
-                    // Remember the game only: restoring any other app (or
-                    // one saved long ago) would pull it over the game.
-                    let previous = GetForegroundWindow();
-                    if previous != h {
-                        let raw = previous.0 as isize;
-                        *state.previous_foreground.write() =
-                            crate::overlay::roblox::is_roblox_window(raw).then_some(raw);
-                    }
-                    crate::overlay::clickthrough::set_click_through(hwnd.0 as isize, false);
-                    let _ = BringWindowToTop(h);
-                    let _ = SetForegroundWindow(h);
-                }
-            }
-        }
-        let _ = window.set_focus();
-    }
-}
-
-/// Hands focus back to the window that was in front before `focus_window`
-/// (normally the game), so the next key press reaches it without a click.
-#[tauri::command]
-pub fn restore_previous_focus(state: State<'_, Arc<AppState>>) {
-    let previous = state.previous_foreground.write().take();
-
-    #[cfg(target_os = "windows")]
-    if let Some(raw) = previous {
-        unsafe {
-            use windows::Win32::UI::WindowsAndMessaging::{IsWindow, SetForegroundWindow};
-            let h = windows::Win32::Foundation::HWND(raw as _);
-            if IsWindow(h).as_bool() {
-                let _ = SetForegroundWindow(h);
-            }
-        }
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    let _ = previous;
-}
-
 #[tauri::command]
 pub fn get_diagnostics(app_handle: AppHandle) -> Diagnostics {
     let log_dir = app_handle
@@ -213,6 +118,12 @@ pub fn exit_app(app_handle: AppHandle) {
 
 #[tauri::command]
 pub fn force_overlay(state: State<'_, Arc<AppState>>, app_handle: AppHandle) {
+    wake_overlay(&app_handle, &state);
+}
+
+/// Wakes the overlay without a detected game (tray "Force Overlay"). The
+/// front end then opens its menu and asks for interactive mode itself.
+pub fn wake_overlay(app_handle: &AppHandle, state: &AppState) {
     {
         let mut session = state.session.write();
         session.is_target_active = true;
@@ -221,4 +132,7 @@ pub fn force_overlay(state: State<'_, Arc<AppState>>, app_handle: AppHandle) {
     let session = state.session.read().clone();
     let _ = app_handle.emit("game-session-update", session);
     let _ = app_handle.emit("night:force-overlay", ());
+    if let Some(window) = app_handle.get_webview_window("main") {
+        let _ = window.show();
+    }
 }

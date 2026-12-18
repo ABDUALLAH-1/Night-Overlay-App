@@ -1,4 +1,4 @@
-# Night Overwolf — Project Documentation
+# NightOS Overlay — Architecture
 > **Comprehensive Technical Architecture & Developer Reference**  
 > Tailored for Roblox ER:LC (Emergency Response: Liberty County) Desktop Roleplay Overlay  
 > Last updated: December 2026 (Tauri v2 revival)
@@ -8,13 +8,14 @@
 ## 1. Project Overview & Identity
 
 ### Desktop Application vs Web
-**Night Overwolf** is a **Native Windows Desktop Overlay Application**, **NOT a standard website or web application**.
+**NightOS Overlay** is a **Native Windows Desktop Overlay Application**, **NOT a standard website or web application**.
 - **Runtime:** Built with **Tauri v2** (Rust shell + system WebView2) as a desktop executable (NSIS `.exe` installer).
 - **Overlay Window:** Creates a frameless, transparent, always-on-top desktop window covering the primary screen.
-- **Dynamic Click-Through:** Transparent areas ignore mouse clicks and pass them directly through to underlying Windows programs or Roblox (the window toggles `WS_EX_TRANSPARENT`).
-- **Precision OS Hit-Test Engine:** A Rust loop (`src-tauri/src/overlay/clickthrough.rs`) compares the global OS cursor with the widget bounding boxes React registers (`useRegisterWidgetRect` → `set_widget_rects`), toggling click-through instantly so players can play Roblox seamlessly while using HUD apps.
+- **Passive by default:** the window is `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TOPMOST`. Every click and key goes to Roblox, and the overlay never takes focus.
+- **Interactive on request:** the Use Overlay key (F8 by default), or any menu opening (map, inventory, MDT, ATM, settings, sign-in, …), calls `set_overlay_mode(true)`: Rust remembers the Roblox window, clears `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE` and focuses the overlay. F8 again, Escape or closing the last menu calls `set_overlay_mode(false)`, which restores the flags and gives focus back to Roblox.
+- **Widget regions:** while passive, a Rust loop (`src-tauri/src/overlay/clickthrough.rs`, every 16 ms) clears `WS_EX_TRANSPARENT` only while **Alt** is held and the cursor is over a rect React registered (`useRegisterWidgetRect` → `set_widget_rects`), so the phone and radio can be clicked without leaving the game. `WS_EX_NOACTIVATE` stays, so Roblox keeps the keyboard. Hovering alone never takes the mouse, and the HUD is display-only.
 - **Single-Origin Local Shell:** An Axum server inside the app (`src-tauri/src/server/`) listens on `http://127.0.0.1:37373` (fallback `37374`), serves the React build (embedded in the release `.exe`) and the iframe apps in `public/`, and reverse-proxies `/api/*`, `/health` and `/ready` to the backend. The UI, iframes and `/api` calls share one origin. In development the window loads Vite (`http://localhost:5173`).
-- **Ownership Rule:** Rust owns the window, mouse (click-through), focus and global hotkeys; React owns UI state and asks Rust for changes through Tauri commands. The command/event contract is in `docs/REVIVAL-CONTRACT.md`.
+- **Ownership Rule:** Rust owns the window, mouse (click-through), focus and global hotkeys; React owns UI state and asks Rust for changes through Tauri commands. The command/event contract is in section 9.
 - **Target Platform:** Designed specifically for **Roblox Emergency Response: Liberty County (ERLC)** roleplay.
 
 > ⚠️ This is **NOT a FiveM/GTA V project**. It is built for Roblox ER:LC. Do not add FiveM bank logos or GTA content.
@@ -22,6 +23,7 @@
 ### Distribution & Packaging
 - **Platform:** Windows 10 & 11 (64-bit)
 - **Installer:** Windows NSIS Setup (`.exe`, per-user install) via `npm run tauri:build`
+- **Naming:** the product is **NightOS Overlay** (npm package `nightos-overlay`). The bundle identifier stays `com.nightrp.nightui`, because changing it would move the app data folder and break in-place upgrades, and the backend host stays `nightui.awtadlabs.com` (the Awtad server is named NightUi).
 - **Runtime History:** Migrated from Overwolf to Electron, then from Electron to Tauri v2 (smaller binary, Rust-owned window, hit-testing and keyboard hook).
 
 ### Tech Stack
@@ -69,7 +71,7 @@ NightOS Overlay/
 │   ├── tauri.conf.json         # App identity, dev URL, NSIS bundle settings
 │   └── src/
 │       ├── lib.rs              # Window, tray, subsystem start-up
-│       ├── commands/           # Tauri commands (set_widget_rects, set_game_mode, set_keybinds, focus_window, …)
+│       ├── commands/           # Tauri commands (set_overlay_mode, set_widget_rects, set_keybinds, …)
 │       ├── overlay/            # Click-through hit-test loop & display configuration
 │       ├── input/hook.rs       # Low-level keyboard hook (hotkey-toggle, radio-ptt-state)
 │       ├── watcher/            # Roblox log watcher & PlaceID detector
@@ -82,7 +84,7 @@ NightOS Overlay/
 │   ├── App.tsx                 # Root application coordinator & system orchestrator
 │   ├── main.tsx                # React DOM entry point
 │   ├── index.css               # Global Tailwind CSS + Design Tokens
-│   ├── lib/tauriApi.ts         # Installs window.nightosAPI / window.electronAPI on top of Tauri invoke + /api fetch
+│   ├── lib/tauriApi.ts         # Installs window.nightosAPI on top of Tauri invoke
 │   │
 │   ├── voice/                  ← Voice Communication Engine
 │   │   ├── types.ts            # Voice types, AudioMode, VoiceRange, IPC events
@@ -99,6 +101,7 @@ NightOS Overlay/
 │   │   ├── NightLoadingScreen.tsx # High-fidelity asset preloader & boot screen
 │   │   ├── NightCharacters.tsx # Persona Selector & Creator (Max 2 characters)
 │   │   ├── NightAuth.tsx       # Authentication & security gate
+│   │   ├── PreGameRouter.tsx   # Loading → sign-in → characters, shown while the overlay is interactive
 │   │   └── InGameScreen.tsx    # In-game control & HUD container
 │   │
 │   ├── components/
@@ -133,7 +136,7 @@ NightOS Overlay/
 │   │   └── ui/                 # Reusable UI primitives (Button, Badge, Dialog, etc.)
 │   │
 │   ├── hooks/                  # Custom React hooks
-│   │   ├── useMouseClickThrough.ts   # Web-preview click-through (Rust owns it under Tauri)
+│   │   ├── useOverlayMode.ts         # Passive / interactive mode (set_overlay_mode)
 │   │   ├── useRegisterWidgetRect.ts  # Automatic widget bounding box registration
 │   │   ├── useOverlayKeybinds.ts     # Global hotkey listeners & input guards
 │   │   └── useVoiceEngine.ts         # LiveKit audio coordination hook
@@ -144,11 +147,12 @@ NightOS Overlay/
 │       ├── coordinateEngine.ts # 2D GPS & Zone tracking engine
 │       ├── soundManager.ts     # Audio playback manager
 │       ├── settingsStore.ts    # Persistent settings storage
+│       ├── overlaySystems.ts   # Registry of keybind-toggled panels and their roleplay rules
 │       └── utils.ts            # clsx / twMerge utility
 │
 ├── public/                     # Static assets and prebuilt iframe apps (see public/VENDOR.md)
 ├── build-resources/            # Application icons, Windows packaging resources & BrandKit
-├── scripts/                    # Development, branding & build-patch automation scripts
+├── scripts/                    # Development, branding, database and test scripts
 ├── tests/                      # Avatar self-tests (helpers in tests/helpers/avatar)
 ├── backend-standalone/         # Standalone Express API backend for remote VPS deployment
 ├── package.json                # Dependencies & build scripts
@@ -235,11 +239,11 @@ A `WH_KEYBOARD_LL` hook in `src-tauri/src/input/hook.rs` observes keys without b
 
 ## 4. Application Lifecycle & In-Game Rules
 
-### 4.1 Game Detection & Fullscreen Sequence
+### 4.1 Game Detection & Start-up
 1. **Silent Background Process:**
-   - App starts with a Windows system tray icon (Force Overlay / Quit) and a transparent, click-through overlay window.
+   - App starts with a Windows system tray icon (Force Overlay / Quit) and a passive overlay window. A small hint shows which key opens NightOS.
    - The Rust log watcher (`src-tauri/src/watcher/`) continuously reads local Roblox logs (`%LOCALAPPDATA%\Roblox\logs`) to detect Universe / Place ID `#2534724415` (ER:LC Main) or `#3295831924` (ER:LC Testing) without memory injection.
-2. **Initial Fullscreen Sequence:**
+2. **Sign-in Sequence (opens when the player presses F8 or Force Overlay):**
    - **Loading Screen:** App preloads assets and initializes services.
    - **Character Selection / Creation:** Player selects or creates a character. Limit is **max 2 characters** (Main and Secondary).
    - **City Entry:** Once a character is selected and the player enters the city, the onboarding screen is destroyed and **locked for the remainder of the session**. The player cannot return to character selection until next game session.
@@ -256,19 +260,23 @@ All keys are rebindable in **Settings → Keybinds** (`src/lib/settingsStore.ts`
 
 | Default key | System name | Action |
 |-----|---------|--------|
-| `P` | `phone` | Toggle Night Phone (requires phone item) |
-| `Tab` | `inventory` | Toggle 24-slot inventory |
-| `F9` | `radio` | Toggle Tactical Radio (requires radio item) |
-| `M` | `map` | Toggle City Map |
-| `X` | `closeActive` | Close active window |
-| `Escape` | `settings` | Settings / pause menu (overlay focused only) |
+| `F8` | `interactMode` | Use Overlay: take the mouse and keyboard from Roblox; press again (or Escape) to give them back |
+| `F1` | `phone` | Toggle Night Phone (requires phone item) |
+| `F2` | `inventory` | Toggle 24-slot inventory |
+| `F3` | `map` | Toggle City Map |
+| `F4` | `closeActive` | Close every panel and return to the game |
+| `F5` | `radio` | Toggle Tactical Radio (requires radio item) |
+| `F6` | `mdt` | Toggle MDT (police only) |
 | `F10` | `policeHub` | Toggle Police Hub (police only) |
-| `F11` | `mdt` | Toggle MDT (police only) |
-| `E` | `interact` | Open ATM / dealership when standing at one |
+| `Escape` | `settings` | Back to the game, or the settings / pause menu (overlay interactive only) |
+| `E` | `interact` | Open ATM / dealership when standing at one (overlay interactive only) |
+| `Alt` (hold) | — | Click the phone or radio without leaving the game |
 | `V` (hold) | — | Proximity push-to-talk |
 | `G` (hold) | — | Radio push-to-talk |
 | `H` | — | Cycle voice range |
-| `Ctrl+Shift+D` / `Ctrl+Shift+M` | — | Developer menu / map editor (overlay focused only) |
+| `Ctrl+Shift+D` / `Ctrl+Shift+M` | — | Developer menu / map editor (overlay interactive only) |
+
+F9, F11 and F12 cannot be bound: Roblox uses them.
 
 ### Global hotkey rules (Rust hook)
 
@@ -276,20 +284,20 @@ All keys are rebindable in **Settings → Keybinds** (`src/lib/settingsStore.ts`
 - React sends bindings with `set_keybinds({ bindings: {vk, system}[], pttVk })` on start and whenever keybinds change.
 - Only F-keys (F1–F24) are sent globally; letters, digits, Space, Tab, `E` and `Escape` work only while NightOS is focused (they would fire while typing in Roblox chat, or clash with the Roblox menu).
 - Push-to-talk `pttVk` is the `radioPtt` key when it is an F-key, otherwise `CapsLock` (`0x14`).
-- Full contract: `docs/REVIVAL-CONTRACT.md`.
+- Full contract: section 9.
 
 ---
 
 ## 6. Verification & Build Status
 
-Checks (also run by `.github/workflows/ci.yml`):
+Checks (also run by `.github/workflows/ci.yml` on Windows for every PR and every push to `main`; QA checks every PR before merge):
 
 - **Lint:** `npm run lint` (oxlint).
 - **Front-end build:** `npm run build` (`tsc -b` + `vite build` into `dist/`).
 - **Rust:** `cargo check` in `src-tauri`.
 - **Avatar Self-Tests (`npm run test:avatar`):** 33/33 passing.
 - **Backend tests:** `npm test` in `backend-standalone` (mocked, no database).
-- **Installer Build:** `npm run tauri:build` (NSIS setup `.exe`). If `windres` fails because of the space in the project path, build from a junction without spaces (see `docs/PRODUCTION-READINESS.md`).
+- **Installer Build:** `start-build.bat` (NSIS setup `.exe` in `release\`). It builds outside the project folder because `windres` fails on the space in its path, and with `CARGO_BUILD_JOBS=1` because the build PC has 4 GB RAM. Release steps are in the README.
 
 ---
 
@@ -338,6 +346,8 @@ Changeable cosmetics: `HatAccessory`, `FaceAccessory`, `NeckAccessory`, `Shoulde
 
 ### 7.5 Configuration & security
 
+> These avatar OAuth settings predate the Discord + Roblox account sign-in ([`docs/ACCOUNTS.md`](docs/ACCOUNTS.md)), whose Roblox settings are `ROBLOX_CLIENT_ID`, `ROBLOX_CLIENT_SECRET` and `ROBLOX_REDIRECT_URI`. The `/api/avatar/oauth/*` routes are placeholders.
+
 Environment variables (see `.env.example`):
 
 | Variable | Purpose |
@@ -376,8 +386,8 @@ The desktop application employs a secure BFF pattern:
 - **Zero Client Secrets:** No MongoDB credentials, LiveKit API secrets, or private server tokens are shipped inside the distributed app binary.
 
 ### 8.3 Authentication & Authorization
-- **Device Token Auth:** The desktop app holds an HttpOnly `nightos_device` cookie (device token `nightos_dt_...`, SHA-256 stored server-side) that the local shell passes through; `Authorization: Bearer <device or Roblox OAuth token>` is also accepted, with an optional `X-NightOS-Citizen: <citizenId>`.
-- **Roblox OAuth Verification:** NightUi verifies the token against `https://apis.roblox.com/oauth/v1/userinfo` (using an in-memory SHA-256 token cache with a 5-minute TTL to respect upstream rate limits).
+- **Account sessions:** players sign in with Discord and Roblox (both required, see [`docs/ACCOUNTS.md`](docs/ACCOUNTS.md)). The app then sends `Authorization: Bearer nightos_st_...` (SHA-256 stored server-side, 30 days, revocable; an HttpOnly `nightos_session` cookie covers SSE), with an optional `X-NightOS-Citizen: <citizenId>`. The Discord whitelist is re-checked by the bot at most every 6 hours per session.
+- **Legacy tokens:** old device tokens (`nightos_dt_...`) and raw Roblox OAuth tokens are accepted only while `LEGACY_DEVICE_TOKENS=true` during the rollout.
 - **Citizen Ownership & Role Enforcement:** NightUi checks the MongoDB `characters` collection to ensure that `citizenId` belongs to the authenticated `robloxId`.
 - **Police MDT Role Guard:** Access to `/api/mdt/*` requires `isPoliceJob(citizen.job) === true`. Non-police callers receive `403 Forbidden`.
 
@@ -409,3 +419,43 @@ The desktop application employs a secure BFF pattern:
 | `/api/mdt/incidents` | GET | Bearer + Police | Read-only police reports and incident logs |
 | `/api/mdt/warrants` | GET | Bearer + Police | Read-only active arrest warrants |
 | `/api/mdt/bolos` | GET | Bearer + Police | Read-only active BOLO notices |
+
+---
+
+## 9. Rust ↔ front-end contract
+
+Tauri v2 maps camelCase invoke arguments to snake_case Rust parameters. The front end reaches Rust only through `src/lib/tauriApi.ts` (`window.nightosAPI`).
+
+### Commands
+
+| Command | Front-end call | Behaviour |
+|---|---|---|
+| `set_overlay_mode` | `setOverlayMode(interactive)` | `false` = passive (`WS_EX_TRANSPARENT \| WS_EX_NOACTIVATE`), `true` = interactive. Entering interactive stores the foreground window if it is the Roblox player and focuses the overlay; leaving it restores the passive flags and, if the stored window still exists, gives it focus again. Rust is the only code that writes the window's extended styles (`state.window_flags` serialises writers). |
+| `set_widget_rects` | `useRegisterWidgetRect(id, isOpen, ref)` | Client rects of widgets that may take clicks while passive, only while Alt is held over them. |
+| `set_keybinds` | `invoke('set_keybinds', { bindings, pttVk })` | Replaces the global bindings (`KeyBinding = { vk: u32, system: String }`) and the push-to-talk virtual key. Sent on start and whenever keybinds change. |
+| `get_diagnostics` | `invoke<Diagnostics>('get_diagnostics')` | `{ version, logDir, displays }` (camelCase). |
+| `force_overlay` | tray **Force Overlay** | Marks the session active, emits `game-session-update` and `night:force-overlay`, and shows the window without taking focus. The front end then opens the sign-in flow interactively. |
+
+### Events emitted by Rust
+
+| Event | Payload | When |
+|---|---|---|
+| `hotkey-toggle` | `string`, the `system` of the matching binding | Low-level keyboard hook, key-down only, no auto-repeat, only while `session.is_target_active` is true and the Roblox player (`RobloxPlayerBeta.exe`) is in front. The hook never swallows keys (it always calls `CallNextHookEx`). |
+| `radio-ptt-state` | `boolean` | Push-to-talk key from `set_keybinds` (default `0x14` CapsLock), regardless of the foreground window. |
+| `displays-changed` | `DisplayConfig` | Monitor count, bounds or scale changed (checked about every 2 s). |
+
+### System names (`KeyBinding.system`)
+
+`interactMode`, `phone`, `inventory`, `radio`, `map`, `policeHub`, `mdt`, `closeActive`, `settings`, `interact`.
+
+- Only F-keys (F1–F24) are sent: letters, digits, Space and Tab would fire while typing in Roblox chat, and `Escape` belongs to the Roblox menu. Those keys work only while the overlay is interactive.
+- Push-to-talk (`pttVk`) is the `radioPtt` key when it is an F-key, otherwise `0x14` (CapsLock).
+- VK codes: `F1`–`F24` → `0x70`–`0x87`, `A`–`Z` → `0x41`–`0x5A`, `0`–`9` → `0x30`–`0x39`, `Tab` `0x09`, `Space` `0x20`, `CapsLock` `0x14`, `Escape` `0x1B`. Unknown keys are skipped.
+
+### State in Rust (`state.rs`)
+
+- `interactive: AtomicBool` (default `false`, passive) and `region_clickable: AtomicBool` (Alt held over a widget while passive).
+- `window_flags: Mutex<()>`, held by every writer of the window's extended styles.
+- `keybinds: RwLock<Vec<KeyBinding>>`, `ptt_vk: AtomicU32` (default `0x14`).
+- `previous_foreground: RwLock<Option<isize>>`, the Roblox window to return focus to.
+- Hotkeys and focus memory act only when the foreground window belongs to `RobloxPlayerBeta.exe` (`overlay/roblox.rs`, cached per process id).
