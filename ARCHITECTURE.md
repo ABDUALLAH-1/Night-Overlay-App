@@ -433,6 +433,7 @@ Tauri v2 maps camelCase invoke arguments to snake_case Rust parameters. The fron
 | `set_overlay_mode` | `setOverlayMode(interactive)` | `false` = passive (`WS_EX_TRANSPARENT \| WS_EX_NOACTIVATE`), `true` = interactive. Entering interactive stores the foreground window if it is the Roblox player and focuses the overlay; leaving it restores the passive flags and, if the stored window still exists, gives it focus again. Rust is the only code that writes the window's extended styles (`state.window_flags` serialises writers). |
 | `set_widget_rects` | `useRegisterWidgetRect(id, isOpen, ref)` | Client rects of widgets that may take clicks while passive, only while Alt is held over them. |
 | `set_keybinds` | `invoke('set_keybinds', { bindings, pttVk })` | Replaces the global bindings (`KeyBinding = { vk: u32, system: String }`) and the push-to-talk virtual key. Sent on start and whenever keybinds change. |
+| `set_player_identity` | `setPlayerIdentity(username, robloxId)` | Rust sends the stored session token to `GET /api/auth/me` and takes the Roblox id and username from that answer, not from the arguments. A different `robloxId` is refused and the identity is unchanged. `session_token_clear` also clears it. |
 | `get_diagnostics` | `invoke<Diagnostics>('get_diagnostics')` | `{ version, logDir, displays }` (camelCase). |
 | `force_overlay` | tray **Force Overlay** | Marks the session active, emits `game-session-update` and `night:force-overlay`, and shows the window without taking focus. The front end then opens the sign-in flow interactively. |
 
