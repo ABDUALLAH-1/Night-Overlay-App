@@ -137,7 +137,7 @@ export function AvatarSetupPanel({
               Roblox identity required
             </div>
             <p className="mt-1 leading-snug text-amber-100/80">
-              Open NightSettings and enter a Roblox User ID (or connect Roblox with OAuth) before
+              Sign in with your Roblox account before
               setting an avatar baseline.
             </p>
           </div>
