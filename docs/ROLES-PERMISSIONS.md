@@ -1,199 +1,328 @@
 # Roles, permissions and the Owner dashboard (design)
 
-Status: **proposal, waiting for the owner's approval.** No feature code is written for this yet.
-Owner: Backend, API & Auth agent. Database, UI and QA build their parts after approval (plan at the end).
+Status: **proposal, waiting for the owner's approval of the final mapping.** No feature code is written for this yet.
+Owner of the design: Backend, API & Auth. Database, UI and QA build their parts after approval (plan in section 13).
 
-The owner asked for an Owner dashboard that lists every administrative, military/police and citizen rank, plus a real roles and permissions system, inspired by how FiveM roleplay servers do it. This doc also covers the UI lane's finding A1: a player can give themselves any inventory item today.
+The owner asked for an Owner dashboard that lists every administrative, police/military and citizen rank, plus a real roles and permissions system inspired by FiveM servers. This doc also covers the UI lane's finding A1: today a player can give themselves any inventory item.
 
-## 1. What we borrow from FiveM, and what we don't
+**Owner decisions so far (18 Dec 2026):**
+- Staff ranks come from Discord roles only.
+- For everything else the owner said "do what's best". The mapping in section 5 is this doc's best judgment, and **every row can be changed from the dashboard**.
+- The Owner has full access to everything from the dashboard.
+
+## 1. What we borrow from FiveM
 
 | FiveM idea | What it is there | What we take |
 |---|---|---|
-| Jobs with grades (QBCore / ESX) | Each character has one job (`police`) and a grade (`0` cadet … `4` chief). Each grade has a label, a salary and `isboss`. | The same: `characters.job = { name, grade }`, with jobs and their grade ladders defined in the database, not in code. |
-| Boss menu | The top grades of a job hire, fire and promote inside their own job. | The same, with one rule: you can only set grades **below your own**. |
-| Ace permissions (`add_ace`, `add_principal`) | Permission strings such as `command.kick`, given to groups, with groups inheriting from groups. | Permission keys `domain.action`, wildcards (`admin.*`), staff ranks that inherit the rank below, and explicit deny beating allow. |
-| txAdmin admin permissions | Each admin gets a set of panel permissions; every action is logged. | The Owner dashboard and an audit log for every staff action. |
-| Shared items list (`qb-core/shared/items.lua`) | One server-side list of every item, its label, weight, whether it is unique and usable. | A server-side **item catalogue**. The client can no longer invent items (fixes A1). |
-| Discord role sync | Many servers give in-game groups from Discord roles. | Staff ranks come from Discord roles. Optional mapping for departments. |
+| Jobs with grades (QBCore / ESX) | A character has one job (`police`) and a grade (`0` cadet … `4` chief); each grade has a label, a salary and `isboss`. | The same: `characters.job = { name, grade }`, with jobs and grade ladders defined in the database. |
+| Gangs separate from jobs (QBCore) | A character can be a police officer *or* a gang member, tracked apart from the job. | `characters.gang = { name, grade }`, separate from the job. |
+| Boss menu | The top grades hire, fire and promote inside their own job. | The same, with one rule: you can only set grades **below your own**. |
+| Ace permissions | Permission strings (`command.kick`) given to groups, groups inheriting groups, deny beating allow. | Permission keys `domain.action`, wildcards (`admin.*`), staff ranks that inherit the rank below, explicit deny wins. |
+| txAdmin | Per-admin panel permissions; every action logged. | The Owner dashboard and an audit log of every staff action. |
+| Shared items list | One server-side list of every item. | A server-side **item catalogue**; the client can no longer invent items (fixes A1). |
+| Discord role sync | In-game groups given from Discord roles. | Night Town already runs its whole organisation in Discord, so Discord is the source for staff, departments, gangs, licences and owned vehicles. |
 
-We do not copy any server's names, art or content, only the general pattern.
+We copy no server's names, art or content, only the pattern.
 
 ## 2. Principles
 
-1. **The server decides.** Every permission is checked on NightUi. The app only hides buttons; hiding is never the protection.
-2. **Three kinds of rank, never mixed:**
-   - **Staff rank** belongs to the **account** (the Discord user). Example: Admin.
-   - **Job and grade** belongs to the **character**. Example: Police, grade Sergeant. A player with two characters can be a cop on one and a civilian on the other.
-   - **Citizen** is the default job, `unemployed`, plus civilian jobs such as mechanic or taxi.
-3. **Effective permissions = staff rank permissions + the active character's grade permissions + account overrides (grant), minus account overrides (deny).** A deny always wins.
-4. **Nobody can raise themselves or their equals.** You cannot give a permission you don't hold, or edit a rank equal to or above your own. Only the Owner can edit the Owner and Management ranks.
-5. **The Owner can't be locked out.** The `owner` rank is tied to the owner's Discord user id in the environment (`OWNER_DISCORD_IDS`), not to a database row that someone could edit.
-6. **Everything a staff member does is logged** in `admin_audit`, with who did it, what changed, from what to what, and when.
+1. **The server decides.** Every permission is checked on NightUi. The app only hides buttons.
+2. **Discord is the source of truth for who someone is** (staff rank, department, unit, gang, licence, owned vehicle, warnings, ban). The app never gives a role that Discord doesn't. This matches how the server is already run: changing a role on Discord changes it everywhere.
+3. **The app adds detail Discord doesn't have:** the ranks in between inside a department (Senior Officer, Sergeant…) set from the boss menu, duty status, and which of your characters holds the job.
+4. **Effective permissions = staff rank + the active character's job grade, units and gang grade + licences + account overrides, minus every deny** (suspensions, "fired" roles, account denies). A deny always wins.
+5. **No escalation.** You can't grant a key you don't hold, edit a rank at or above your own level, or set a grade at or above your own.
+6. **The Owner can't be locked out.** The `owner` rank comes from `OWNER_DISCORD_IDS` in the NightUi environment as well as from the Discord role, so it survives a mistake in the mapping.
+7. **Everything a staff member does is logged** in `admin_audit` (who, what, before, after, why, when).
 
-## 3. Default ranks
+## 3. How Discord roles become ranks
 
-These are starting values. The owner can rename them, add more and change the permissions from the dashboard.
+- Each Discord role is mapped (by its **role id**, so renaming a role or a duplicate name can't break it) to one **mapping type** (section 4).
+- Roles are read at sign-in and at the existing member re-check (at most every 6 hours, and at every `/api/auth/me` on app launch). Losing a role removes what it gave at that check.
+- **Account vs character.** Discord roles belong to the Discord account, but jobs and gangs belong to a character. A player with two characters picks **which character** holds each department or gang (one character each). Until they pick, it's their first character. The other character stays a civilian.
+- **First start:** the seed below matches the role *names* listed in section 5 once, stores their ids, and shows anything it couldn't match in the dashboard. From then on the owner manages everything in **Dashboard → Discord mapping**.
+- Roles the mapping doesn't mention give nothing.
 
-### 3.1 Staff (administrative), from Discord roles
+## 4. Mapping types
 
-Higher ranks include everything the lower ranks can do.
-
-| Level | Id | English | Arabic | Main permissions (on top of the rank below) |
-|---|---|---|---|---|
-| 100 | `owner` | Owner | المالك | `*` (everything). Set only in the environment. |
-| 90 | `management` | Management | الإدارة العليا | `admin.roles.edit`, `admin.jobs.edit`, `admin.items.edit`, `admin.mappings.edit`, `money.adjust` |
-| 70 | `senior_admin` | Senior Admin | مشرف أول | `admin.ban`, `jobs.assign.any`, `items.grant.any`, `items.remove.any`, `characters.edit` |
-| 50 | `admin` | Admin | مشرف | `admin.kick`, `admin.warn`, `server.command.admin`, `items.grant.basic`, `admin.audit.view` |
-| 30 | `moderator` | Moderator | مراقب | `admin.dashboard`, `admin.players.view`, `server.command.basic`, `admin.notes` |
-| 10 | `support` | Support | دعم | `admin.dashboard`, `admin.players.view` (read only) |
-| 0 | `player` | Player | لاعب | Nothing extra. Every account has it. |
-
-### 3.2 Departments (police, military, emergency), per character
-
-Each department is a job with a grade ladder. Grades marked **boss** get the boss menu for their own department.
-
-| Job id | Department | Default grades (0 → top) | Grade permissions |
-|---|---|---|---|
-| `police` | Police | Cadet, Officer, Senior Officer, Corporal, Sergeant, Lieutenant, Captain (boss), Chief (boss) | `police.powers` (MDT, live map, police server commands), `mdt.write`, `fines.issue`; Sergeant+ `mdt.warrant.issue`, `items.grant.police_equipment` |
-| `sheriff` | Sheriff | Deputy, Senior Deputy, Sergeant, Lieutenant, Undersheriff (boss), Sheriff (boss) | Same as police |
-| `state_police` | State Police | Trooper, Senior Trooper, Sergeant, Lieutenant, Major (boss), Colonel (boss) | Same as police |
-| `military` | Military | Private, Corporal, Sergeant, Lieutenant, Captain, Major (boss), Colonel (boss), General (boss) | `military.powers`, `items.grant.military_equipment` (boss); MDT read only |
-| `ems` | EMS / Fire | Trainee, Paramedic, Senior Paramedic, Captain (boss), Chief (boss) | `ems.powers` (revive, medical records), `items.grant.medical` |
-| `dot` | Department of Transportation | Worker, Supervisor (boss), Director (boss) | `dot.powers` (tow, impound) |
-
-The current exact-match police list (`police, sheriff, state_police, highway_patrol, swat`) becomes the permission `police.powers` on those jobs' grades. `highway_patrol` and `swat` become either grades or divisions of `state_police` and `police` (owner decision 3).
-
-### 3.3 Citizens
-
-| Job id | Label | Notes |
+| Type | Gives | Example |
 |---|---|---|
-| `unemployed` | Citizen / مواطن | Default for every new character. |
-| `mechanic`, `taxi`, `delivery`, `lawyer`, `realtor` … | Civilian jobs | One grade or a short ladder; the owner picks the list. No special powers beyond the job's own items or panel. |
+| `staff_rank` | An account staff rank; the highest one wins | ᴺᵀ Admin → `admin` |
+| `staff_function` | Extra keys for a staff job that isn't a rank | ᴺᵀ Developer → `dev.tools` |
+| `job_grade` | Membership of a department at a fixed grade (a floor: the boss menu can raise it, not lower it) | 👮🏻〡Police Chief → `police`, grade Chief |
+| `job_unit` | A unit or division inside a department, with its own keys | 🎖〡S.W.A.T → unit `swat` |
+| `gang_grade` | A gang and gang grade | ᴺᵀ Grove Street Boss → `grove_street`, Boss |
+| `modifier` | A deny list while the role is held (suspension, vacation, fired) | Suspended From Police → deny `police.*` |
+| `record` | A warning level shown on profiles and rosters; no permission change | PD Warn [ 2 ] |
+| `gate` | Sign-in whitelist or block (already built) | ᴺᵀ Whitelisted, Banned |
+| `licence` | A licence the character carries | ᴺᵀ Gun Holder → `weapon` licence |
+| `entitlement` | An owned vehicle or item, created on the chosen character if missing | Falcon Stallion 350 2015 → that vehicle |
+| `character_slots` | How many characters the account may have | ᴺᵀ Character 2 → 2 slots |
+| `badge` | A tag shown in the app, optional perks | ᴺᵀ VIP → badge VIP |
+| `ignore` | Nothing (bots, separators, pings) | ProBot ✨ |
 
-The owner can add **citizen tiers** as account overrides later (for example a "Verified Citizen" or supporter tag). They are labels with optional extra permissions, never staff powers.
+## 5. The mapping of Night Town's Discord roles
 
-## 4. Permission keys
+All 167 roles the owner sent are sorted below. Everything is editable in the dashboard; questions the owner may want to revisit are marked ⚠.
+
+### 5.1 Staff ranks (account)
+
+Each rank includes everything below it.
+
+| Level | Rank id | Discord roles | Extra permissions over the rank below |
+|---|---|---|---|
+| 100 | `owner` | ᴺᵀ OwnerShip, ᴺᵀ Founders, and `OWNER_DISCORD_IDS` | `*`: everything, including editing every rank and mapping |
+| 90 | `head_management` | ᴺᵀ Head Of Strategy, ᴺᵀ Head Of Management, ᴺᵀ High Management | `admin.roles.edit`, `admin.mappings.edit`, `admin.jobs.edit`, `admin.items.edit`, `money.adjust`, `admin.unban` |
+| 80 | `supervisor` | ᴺᵀ Supervisor, ᴺᵀ Leader | `admin.ban`, `characters.edit`, `jobs.assign.any`, `items.grant.any`, `items.remove.any`, `server.command.admin` |
+| 70 | `head_moderator` | ᴺᵀ Head Moderater | `admin.kick`, `items.grant.basic`, `admin.audit.view` |
+| 60 | `admin` | ᴺᵀ Admin | `admin.warn`, `server.command.police` (for moderation, e.g. `:jail`), `admin.notes` |
+| 40 | `moderator` | ᴺᵀ Moderator | `server.command.basic` (`:h :m :pm :refresh`), `admin.players.view` |
+| 30 | `helper` | ᴺᵀ Helper | `admin.dashboard`, read-only player lookup |
+| 20 | `support` | ᴺᵀ Support | `admin.dashboard` (overview and the player's own tickets later) |
+| 10 | `trial` | ᴺᵀ Trial | `admin.dashboard` (overview only) |
+| 0 | `player` | everyone | nothing extra |
+
+⚠ **ᴺᵀ -(Full) Access** is not mapped: its name suggests channel access, and giving power by guess is unsafe. The owner can map it to any rank in one click.
+
+### 5.2 Staff functions, staff modifiers and badges
+
+| Discord role | Type | Gives |
+|---|---|---|
+| ᴺᵀ Developer | function | `dev.tools` (dev map editor, debug panels; no player powers) |
+| ᴺᵀ Hosts Manager, ᴺᵀ Host RA, ᴺᵀ Map Host, ᴺᵀ MapDesign Manager, ᴺᵀ Scenario Organizer | function | `events.host` (start and announce events, `server.command.basic`); managers also `events.manage` |
+| ᴺᵀ Apply Team | function | `applications.review` (for a later applications screen) |
+| ᴺᵀ Management | badge | "Staff" tag; no power on its own (the rank roles give power) |
+| ᴺᵀ Vacation From Management | modifier | denies `admin.*` and `server.command.*` while held (rank kept, powers paused) |
+| ᴺᵀ Fired From Management | modifier | denies every staff permission |
+| ᴺᵀ Staff Warning 1 / 2 / 3 | record | staff warning level on the staff page |
+| ᴺᵀ Admin Of The Week, ᴺᵀ Host Of The Week, ᴺᵀ Accepted In Management, ᴺᵀ Socialist, ᴺᵀ Photographer | badge | tags only |
+
+### 5.3 Police (job `police`, LSPD)
+
+| Discord role | Type | Gives |
+|---|---|---|
+| 👮🏻〡Police Chief | job_grade | `police` grade **Chief of Police** (boss); also boss over `sheriff` (`jobs.assign.law_enforcement`) |
+| 👮🏻〡Deputy Police Chief | job_grade | `police` grade **Deputy Chief of Police** (boss), also over `sheriff` |
+| 👮🏻〡l LSPD Chief | job_grade | `police` grade **LSPD Chief** (boss) |
+| 👮🏻〡LSPD D.Chief | job_grade | `police` grade **LSPD Deputy Chief** (boss) |
+| 👮🏻〡Los Santos Poilce Department | job_grade | `police` grade **Officer** (the membership role) |
+| 👮🏻〡Police Academy | job_grade | `police` grade **Cadet** (in training: MDT read only, no commands) ⚠ assumes the role marks trainees |
+| 👮🏻〡Head Of I.A, 👮🏻〡D.Head of I.A | job_unit | unit `internal_affairs`, lead: `ia.investigate` (officer complaints and records) |
+| 👮🏻〡Internal Affairs | job_unit | unit `internal_affairs` |
+| 👮🏻〡Chief Of P.A, 👮🏻〡D.Chief of P.A | job_unit | unit `academy`, lead: may hire Cadets and promote Cadet → Officer |
+| 👮🏻〡Trainer | job_unit | unit `trainer`: may sign off Cadet training |
+| 💂♂〡RiverCity Task Unit | job_unit | unit `rctu` (task unit equipment) |
+
+Grades between Officer and LSPD Deputy Chief (Senior Officer, Corporal, Sergeant, Lieutenant, Captain) are set in the app from the boss menu, because Discord has no roles for them.
+
+### 5.4 Sheriff (job `sheriff`)
+
+| Discord role | Type | Gives |
+|---|---|---|
+| 🌟〡Sheriff Chief | job_grade | `sheriff` grade **Sheriff** (boss) |
+| 🌟〡Sheriff D.Chief | job_grade | `sheriff` grade **Undersheriff** (boss) |
+| 🌟〡 Sheriff Department, ・ Sheriff Department | job_grade | `sheriff` grade **Deputy** (two roles with the same meaning; both mapped) |
+| 🌟〡Sheriff Academy | job_grade | `sheriff` grade **Cadet** |
+| 🌟〡Internal Affairs | job_unit | unit `internal_affairs` |
+| 🌟〡Trainer | job_unit | unit `trainer` |
+
+### 5.5 Shared law-enforcement units (police or sheriff)
+
+These attach to whichever law-enforcement job the character holds.
+
+| Discord role | Unit | Gives |
+|---|---|---|
+| 🎖〡Dispatch | `dispatch` | `dispatch.console` (dispatch screen, assign calls) |
+| 🎖〡S.W.A.T | `swat` | `items.grant.swat_equipment` to self from the armoury |
+| 🎖〡Interceptor | `interceptor` | interceptor vehicles from the garage |
+| 🎖〡Watch Commander Wing | `watch_commander` | `mdt.warrant.issue`, `police.supervise` (on-duty roster control) |
+| 🎖〡Negotiation | `negotiation` | tag only for now |
+
+### 5.6 Police discipline
+
+| Discord role | Type | Effect |
+|---|---|---|
+| PD Warn [ 1 ] / [ 2 ] / [ 3 ] | record | warning level on the roster and the officer's profile |
+| Suspended From Police | modifier | denies `police.*`, `mdt.*`, `server.command.police`: the job stays, the powers stop |
+| Fired From Police, Retired From Police | modifier | removes the `police` and `sheriff` job even if a membership role is still there |
+
+### 5.7 Department of Justice (job `doj`)
+
+| Discord role | Grade / unit | Gives |
+|---|---|---|
+| ᴺᵀ Chief of Justice | Chief Justice (boss) | everything below, `jobs.assign.own` |
+| ᴺᵀ Deputy Chief of Justice | Deputy Chief Justice (boss) | |
+| ᴺᵀ Appellate Judge | Appellate Judge | `court.appeal` |
+| ᴺᵀ Judge | Judge | `mdt.warrant.approve`, `court.verdict`, `mdt.read` |
+| ᴺᵀ Department of Justice | DOJ Staff | `mdt.read` |
+| Court Security | unit `court_security` | court access |
+| ᴺᵀ Lawyer | licence `bar` + job `lawyer` (civilian) | `mdt.read.own_clients` (later) |
+
+### 5.8 Emergency, news, government and business
+
+| Discord role | Job / grade | Gives |
+|---|---|---|
+| ᴺᵀ Chief of EMS | `ems` Chief (boss) | `ems.powers` |
+| ᴺᵀ Deputy Chief of EMS | `ems` Deputy Chief (boss) | |
+| ᴺᵀ Doctor | `ems` Doctor | `items.grant.medical` |
+| ᴺᵀ Paramedic | `ems` Paramedic | |
+| ᴺᵀ EMS | `ems` Trainee (membership) | |
+| ᴺᵀ News Manager | `weazel_news` Manager (boss) | `news.publish` |
+| ᴺᵀ News Co Manger | `weazel_news` Co-Manager (boss) | |
+| ᴺᵀ Weazle News | `weazel_news` Reporter | `news.draft` |
+| DOT | `dot` Worker | `dot.powers` (tow, impound) |
+| Bank Manager | `bank` Manager (boss) | `bank.manage` (view account summaries, loans later); never `money.adjust` |
+| LA MESA CEO | `la_mesa` CEO (boss), a business | business stash and hiring |
+| LA MESA employee | `la_mesa` Employee | |
+
+### 5.9 Gangs (`characters.gang`)
+
+| Discord role | Gang / grade |
+|---|---|
+| ᴺᵀ Grove Street Boss / Co Boss / Member | `grove_street`: Boss (boss), Co-Boss (boss), Member |
+| ᴺᵀ Familia Boss / Co Boss / Member | `familia`: same ladder |
+| ᴺᵀ Mundo Boss / Co Boss / Member | `mundo`: same ladder |
+
+Gang keys: `gang.stash`, `gang.manage` (boss). A gang never gives police, MDT or staff keys.
+
+### 5.10 Citizen moderation and sign-in gate
+
+| Discord role | Type | Effect |
+|---|---|---|
+| ᴺᵀ Whitelisted | gate (whitelist) | required to sign in (`DISCORD_WHITELIST_ROLE`) |
+| Banned, Ban Perm, ᴺᵀ Not Whitelist, ᴺᵀ Roblox Unlinked, ᴺᵀ Rejected From Verification | gate (blocked) | sign-in refused, sessions ended at the next check (`DISCORD_BLOCKED_ROLES`) |
+| ᴺᵀ Warn 1 / 2 / 3 | record | warning level on the citizen's profile |
+| Jail | modifier | ⚠ assumed "jailed": shows as jailed, denies `phone.call` and `vehicle.spawn` |
+| Priorities Blacklisted | modifier | denies `priority.request` |
+| ᴺᵀ Roblox Linked, ᴺᵀ In-Group, ᴺᵀ In-Game | ignore | information only (sign-in checks the link itself) |
+
+### 5.11 Licences, characters and perks
+
+| Discord role | Type | Gives |
+|---|---|---|
+| ᴺᵀ Gun Holder | licence | `weapon` licence (checked by police in the MDT) |
+| ᴺᵀ Berratta M9 | entitlement | a `beretta_m9` item on the chosen character, once |
+| ᴺᵀ Character | character_slots | 1 character |
+| ᴺᵀ Character 2 | character_slots | 2 characters (today everyone gets 2; this keeps the second slot for holders) ⚠ |
+| ᴺᵀ VIP, ᴺᵀ Donater, ᴺᵀ Night Booster | badge | supporter badge; cosmetic perks only, never gameplay power |
+| ᴺᵀ Event Winner, ᴺᵀ Friends, ᴺᵀ YouTube, ᴺᵀ Kick, ᴺᵀ 3D Modeler | badge | tags |
+| Beta Tester | badge + key | `app.beta` (sees modules marked beta) |
+
+### 5.12 Owned vehicles (entitlements)
+
+Each of these roles gives one vehicle of that model on the chosen character, created once (plate generated). If the role is later removed, the vehicle is **flagged, not deleted**, and staff decide.
+
+Stuttgart Executive 2021, Chevlon Captain 2009, Navara Imperium 2020, Chevlon Commuter Van 2006, Chevlon Camion 2018, Bullhorn Pueblo V6 2022, Bullhorn Prancer C/T 2020, Chevlon Camion 2021, Chevlon Amigo S 2016, Bullhorn Determinator C/T 2022, Overland Apache SFP 2020, Falcon Stallion 350 2015, Terrain Traveller 2022, Falcon Prime Eques 2003.
+
+### 5.13 Ignored
+
+Bots and system roles: NightBot, ᴺᵀ System Bot, ᴺᵀ - Bots, ᴺᵀ Private Bots, TempVoice, Security, Melonly, ProBot ✨, Sapphire, Boomerang, Gangs Manager, ChannelBot, Statbot, Night Town ᴿᴾ, Boogie. Separators (`▬▬▬`, `|ـــ|`), ᴺᵀ Host Summon (pings) and @everyone.
+
+## 6. Permission keys
 
 Format `domain.action[.scope]`, lower case. `*` and `domain.*` are wildcards.
 
 | Domain | Keys |
 |---|---|
-| Dashboard | `admin.dashboard`, `admin.players.view`, `admin.audit.view`, `admin.notes` |
-| Moderation | `admin.warn`, `admin.kick`, `admin.ban`, `admin.unban` |
-| Configuration | `admin.roles.edit`, `admin.jobs.edit`, `admin.items.edit`, `admin.mappings.edit` |
-| Characters | `characters.edit` (name, identity), `money.adjust` (cash or bank, with a reason) |
-| Jobs | `jobs.assign.any` (staff), `jobs.assign.own` (boss menu, own job, grades below your own) |
+| Dashboard and moderation | `admin.dashboard`, `admin.players.view`, `admin.audit.view`, `admin.notes`, `admin.warn`, `admin.kick`, `admin.ban`, `admin.unban` |
+| Configuration | `admin.roles.edit`, `admin.mappings.edit`, `admin.jobs.edit`, `admin.items.edit` |
+| Characters and money | `characters.edit`, `money.adjust` (with a reason) |
+| Jobs and gangs | `jobs.assign.any`, `jobs.assign.own`, `jobs.assign.law_enforcement`, `gang.manage`, `gang.stash` |
 | Items | `items.grant.<category>`, `items.remove.<category>`, `items.grant.any`, `items.remove.any` |
-| ER:LC | `server.command.basic` (`:h :m :pm :refresh`), `server.command.police` (`:wanted :unwanted :jail :unjail`), `server.command.admin` (`:kick` …). `:ban` stays off the allowlist. |
-| Department powers | `police.powers`, `mdt.write`, `mdt.warrant.issue`, `fines.issue`, `military.powers`, `ems.powers`, `dot.powers` |
+| ER:LC | `server.command.basic` (`:h :m :pm :refresh`), `server.command.police` (`:wanted :unwanted :jail :unjail`), `server.command.admin` (`:kick`…). `:ban` stays off the allowlist. |
+| Law enforcement | `police.powers` (MDT, live map), `police.supervise`, `mdt.read`, `mdt.write`, `mdt.warrant.issue`, `mdt.warrant.approve`, `fines.issue`, `dispatch.console`, `ia.investigate` |
+| Other departments | `ems.powers`, `dot.powers`, `bank.manage`, `news.publish`, `news.draft`, `court.verdict`, `court.appeal` |
+| Other | `dev.tools`, `events.host`, `events.manage`, `applications.review`, `app.beta`, `priority.request` |
 
-New keys are added in code together with the route that checks them. The dashboard only assigns keys that exist.
+New keys are added in code together with the route that checks them; the dashboard only offers keys that exist.
 
-## 5. Where ranks come from
+## 7. Item catalogue (fixes UI finding A1)
 
-| What | Source of truth | When it updates |
-|---|---|---|
-| Staff rank | **Discord roles**, through `role_mappings` (Discord role id → staff rank). The highest mapped rank wins. | At sign-in and at the existing 6-hour member re-check. Losing the Discord role removes the rank at the next check, and `/api/auth/me` re-checks right away. |
-| Owner | `OWNER_DISCORD_IDS` in the NightUi environment | At startup |
-| Department job and grade | **In the app** (boss menu or staff), by default. Optionally a department can be Discord-managed: a mapping row `Discord role → job + grade` makes Discord the source for that department. | Immediately for in-app changes; at the re-check for Discord-managed departments |
-| Civilian job | In the app (job centre later, or staff) | Immediately |
-| Overrides | Dashboard (Management and Owner only) | Immediately |
+Today `POST /api/player/character/:citizenId/inventory` accepts any well-formed 24 slots, so a modified client can add a `police_badge`.
 
-Recommendation: **staff only from Discord**, so removing someone on Discord removes their power everywhere. Departments in the app, so bosses can promote without Discord admin rights (owner decision 1).
+1. **`items` collection**, one row per item: `itemId`, `label`, `labelAr`, `category` (`basic`, `police_equipment`, `swat_equipment`, `medical`, `phone`, `card`, `document`, `weapon`…), `stackable`, `maxStack`, `unique`, `usable`, `metadataKeys`, `starter`, `active`.
+2. **Saving the inventory becomes "rearrange only".** The new 24 slots must hold the same items, amounts and metadata as the stored ones; moving, splitting and merging stacks is allowed. Anything else is refused (`403 inventory_items_changed`), and so is any item not in the catalogue.
+3. **Items enter and leave only through server actions:** staff or a permitted role (`items.grant.<category>`, e.g. SWAT from the armoury), the existing player-to-player give, using or dropping (later), the starter kit, and Discord entitlements.
+4. **Existing inventories:** a dry run lists stored items not in the catalogue, so the owner decides whether to add them or remove them.
 
-## 6. Item catalogue (fixes UI finding A1)
-
-Today `POST /api/player/character/:citizenId/inventory` accepts any well-formed 24 slots, so a modified client can add a `police_badge`. The fix:
-
-1. **`items` collection**, one row per item: `itemId`, `label`, `labelAr`, `category` (`basic`, `police_equipment`, `military_equipment`, `medical`, `phone`, `card`, `document`, `weapon`…), `stackable`, `maxStack`, `unique`, `usable`, `metadataKeys` (allowed metadata fields), `starter` (part of the starter kit), `active`.
-2. **Saving the inventory becomes "rearrange only".** The server compares the new 24 slots with the stored ones: the same items, the same total amounts per item, the same metadata. Moving, splitting and merging stacks is allowed. Anything that adds, removes or changes an item is refused (`403 inventory_items_changed`). Items not in the catalogue are refused.
-3. **Items enter and leave only through server actions:**
-   - `POST /api/admin/characters/:citizenId/items/grant` and `/remove`: staff, or a boss for their department's category (for example a police Sergeant giving a radio from the armoury), checked against `items.grant.<category>`.
-   - The give route that already exists (player to player, read from the stored slot).
-   - Using or dropping an item (a later route; the server applies the effect).
-   - The starter kit at character creation, read from the catalogue.
-4. **Existing inventories:** a one-time migration (Database, dry run first) lists stored items not in the catalogue, so the owner decides whether to add them to the catalogue or remove them.
-
-## 7. Database (Database agent owns the migration and indexes)
+## 8. Database (Database agent)
 
 | Collection | Fields | Indexes |
 |---|---|---|
-| `staff_ranks` | `rankId`, `label`, `labelAr`, `level` (0–100), `permissions[]`, `color`, `updatedAt`, `updatedBy` | `{rankId:1}` unique; `{level:-1}` |
-| `jobs` | `jobId`, `label`, `labelAr`, `category` (`police`, `military`, `ems`, `government`, `civilian`), `grades[] { grade, id, label, labelAr, salary, isBoss, permissions[] }`, `erlcTeam` (`Police`, `Sheriff`, `Fire`, `DOT`, `Civilian`), `discordManaged`, `active` | `{jobId:1}` unique; `{category:1}` |
-| `role_mappings` | `discordRoleId`, `discordRoleName` (for display), `target: { type: 'staff', rankId } | { type: 'job', jobId, grade }`, `createdBy` | `{discordRoleId:1}` unique |
-| `accounts` (existing) | adds `staffRank` (from Discord), `permissionOverrides { grant[], deny[] }`, `staffNotes[]` | `{staffRank:1}` |
-| `characters` (existing) | `job` keeps its shape (`name`, `label`, `grade`, `gradeName`, `isDuty`) but only the server writes it; adds `jobChangedAt`, `jobChangedBy` | `{"job.name":1, "job.grade":-1}` |
-| `items` | see section 6 | `{itemId:1}` unique; `{category:1}` |
-| `admin_audit` | `auditId`, `actor { accountId, discordId, name, rank }`, `action`, `target { type, id }`, `before`, `after`, `reason`, `createdAt` | `{createdAt:-1}`; `{"target.id":1, createdAt:-1}`; `{"actor.accountId":1, createdAt:-1}` |
+| `staff_ranks` | `rankId`, `label`, `labelAr`, `level`, `permissions[]`, `color` | `{rankId:1}` unique; `{level:-1}` |
+| `jobs` | `jobId`, `label`, `labelAr`, `category` (`police`, `doj`, `ems`, `news`, `government`, `business`, `civilian`), `grades[] { grade, id, label, labelAr, salary, isBoss, permissions[] }`, `units[] { unitId, label, permissions[], leadPermissions[] }`, `erlcTeam` | `{jobId:1}` unique |
+| `gangs` | `gangId`, `label`, `grades[]` | `{gangId:1}` unique |
+| `role_mappings` | `discordRoleId`, `discordRoleName`, `type` (section 4), `target` (rank, job+grade, unit, gang+grade, deny list, licence, item, vehicle model, slots, badge), `updatedBy` | `{discordRoleId:1}` unique; `{type:1}` |
+| `accounts` (existing) | adds `staffRank`, `discordRoles[]` (ids, refreshed at each check), `badges[]`, `licences[]`, `records { warn, staffWarn, pdWarn }`, `characterSlots`, `jobCharacter { <jobId|gangId>: citizenId }`, `permissionOverrides { grant[], deny[] }`, `staffNotes[]` | `{staffRank:1}` |
+| `characters` (existing) | `job` keeps its shape but only the server writes it; adds `job.units[]`, `gang { name, grade }`, `jobChangedAt`, `jobChangedBy` | `{"job.name":1, "job.grade":-1}`; `{"gang.name":1}` |
+| `entitlement_grants` | `discordRoleId`, `accountId`, `citizenId`, `kind` (`item`, `vehicle`), `ref`, `grantedAt`, `revokedAt` (so a role gives its vehicle or item once) | `{accountId:1, discordRoleId:1}` unique |
+| `items` | section 7 | `{itemId:1}` unique; `{category:1}` |
+| `admin_audit` | `actor`, `action`, `target`, `before`, `after`, `reason`, `createdAt` | `{createdAt:-1}`; `{"target.id":1, createdAt:-1}`; `{"actor.accountId":1, createdAt:-1}` |
 
-`accounts.roles` (today `['player']`, plus `staff`/`admin` that `/api/server/command` reads) is replaced by `staffRank`. The migration maps `admin` to `admin` and `staff` to `moderator`, and keeps reading the old field until the migration has run.
+`accounts.roles` (`player`, plus `staff`/`admin` read by `/api/server/command` today) is replaced by `staffRank`. Migration M5 maps `admin` → `admin` and `staff` → `moderator`, and the old field is read until M5 has run.
 
-## 8. API (Backend)
+## 9. API (Backend)
 
-All routes need a session. `requirePermission('key')` middleware loads the effective permissions once per request.
+All routes need a session. `requirePermission('key')` computes the effective permissions once per request.
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/api/auth/me` | session | Adds `staffRank`, `permissions[]` (effective, for the active character when `?citizenId=` is given). Display only. |
-| GET | `/api/admin/overview` | `admin.dashboard` | Counts: staff by rank, members per department and grade, citizens, online now (from ER:LC). |
-| GET | `/api/admin/players?q=` | `admin.players.view` | Search by Discord name or id, Roblox name or id, character name or citizenId. |
-| GET | `/api/admin/players/:accountId` | `admin.players.view` | Account, staff rank, characters with job, money and inventory, bans, notes, recent audit. |
-| POST | `/api/admin/players/:accountId/warn` · `/kick` · `/ban` · `/unban` | `admin.warn` … | Reason required. Ban revokes all sessions. |
-| POST | `/api/admin/characters/:citizenId/job` | `jobs.assign.any` | `{ jobId, grade, reason }` |
-| POST | `/api/jobs/:jobId/members/:citizenId` | `jobs.assign.own` + boss of `jobId` | Hire, promote, demote, fire; only grades below the caller's. |
-| GET | `/api/jobs/:jobId/members` | boss of `jobId` or `admin.players.view` | Department roster. |
-| POST | `/api/admin/characters/:citizenId/money` | `money.adjust` | `{ account: 'cash'|'bank', delta, reason }`, one `$inc`, audited. |
-| POST | `/api/admin/characters/:citizenId/items/grant` · `/remove` | `items.grant.<category>` · `items.remove.<category>` | Category from the catalogue. |
-| GET | `/api/items` | session | The catalogue (labels, icons) for the app. |
-| GET/POST/PUT | `/api/admin/items` | `admin.items.edit` | Catalogue editor. |
-| GET/PUT | `/api/admin/staff-ranks` | `admin.roles.edit` | Cannot edit ranks at or above your own level; `owner` is read only. |
-| GET/POST/PUT | `/api/admin/jobs`, `/api/admin/jobs/:jobId` | `admin.jobs.edit` | Jobs and grade ladders. |
-| GET/PUT | `/api/admin/role-mappings` | `admin.mappings.edit` | Shows the server's Discord roles (bot) to pick from. |
-| GET | `/api/admin/audit?target=&actor=` | `admin.audit.view` | Paged. |
+| GET | `/api/auth/me` | session | Adds `staffRank`, `badges`, `permissions[]` (for the active character with `?citizenId=`). Display only. |
+| PUT | `/api/me/job-character` | session | `{ jobOrGang, citizenId }`: which of my characters holds a Discord-given job or gang. |
+| GET | `/api/admin/overview` | `admin.dashboard` | Staff by rank, members per department/grade/unit, gangs, citizens, online now (ER:LC). |
+| GET | `/api/admin/players?q=` · `/api/admin/players/:accountId` | `admin.players.view` | Search, then the full player page. |
+| POST | `/api/admin/players/:accountId/warn` · `/kick` · `/ban` · `/unban` · `/notes` | matching key | Reason required. A ban ends every session. |
+| POST | `/api/admin/characters/:citizenId/job` · `/gang` | `jobs.assign.any` | For jobs that aren't Discord-given. |
+| GET/POST | `/api/jobs/:jobId/members[/:citizenId]` | boss of the job | Roster; set a grade between the Discord floor and below your own. |
+| POST | `/api/admin/characters/:citizenId/money` | `money.adjust` | One `$inc`, reason required. |
+| POST | `/api/admin/characters/:citizenId/items/grant` · `/remove` | `items.grant.<category>` · `items.remove.<category>` | |
+| GET | `/api/items` | session | The catalogue for the app. |
+| GET/POST/PUT | `/api/admin/items`, `/api/admin/staff-ranks`, `/api/admin/jobs`, `/api/admin/gangs` | `admin.items.edit`, `admin.roles.edit`, `admin.jobs.edit` | Editors; ranks at or above your level are read only. |
+| GET/PUT | `/api/admin/role-mappings` | `admin.mappings.edit` | Lists the server's live Discord roles (bot) next to their mapping; unmapped and unmatched roles are flagged. |
+| POST | `/api/admin/role-mappings/resync` | `admin.mappings.edit` | Re-reads every online member now. |
+| GET | `/api/admin/audit` | `admin.audit.view` | Paged, filterable. |
 
-Existing routes switch from hard-coded checks to keys: `/api/server/command` uses `server.command.*`; MDT, live map and police routes use `police.powers`; the item and money routes refuse client-made changes.
+Existing routes move to keys with the same behaviour: `/api/server/command` → `server.command.*`; MDT, live map and police → `police.powers` and `mdt.*`; inventory and money refuse client-made changes.
 
-## 9. Owner dashboard (UI builds it, as a module in the screens router)
+## 10. Owner dashboard (UI, a module in the registry)
 
-Opens from the overlay for accounts with `admin.dashboard`. Sections the account can't use are hidden; the server still refuses them.
+Opens from the overlay for accounts with `admin.dashboard`. The **Owner sees and can change everything.** Other staff see only the sections their keys allow; the server refuses the rest anyway.
 
-1. **Overview:** cards for Staff, Police & Military, EMS, Citizens, Online now; a chart of members per department.
-2. **Staff:** every staff member, rank, Discord role, last seen. Read only (ranks come from Discord), with a link to the mappings.
-3. **Departments:** one tab per department: the grade ladder (label, salary, boss, permissions) and the members with their grade. Hire, promote, demote, fire.
-4. **Citizens:** search, then a player page: account, characters, job, money, inventory, notes, warnings, bans, and their audit history. Actions follow the viewer's permissions.
-5. **Roles & permissions:** a matrix of staff ranks and job grades against permission keys, with tick boxes. Management and Owner only.
-6. **Discord mapping:** Discord role → staff rank or job and grade.
-7. **Items:** the catalogue editor; grant and remove from a player's page.
-8. **Audit log:** filter by person, target and action.
+1. **Overview:** cards for Staff, Police, Sheriff, DOJ, EMS, News, Gangs, Citizens and Online now; a chart of members per department.
+2. **Staff:** each staff member with rank, functions, warnings and vacation status.
+3. **Departments:** a tab per job: grade ladder (label, salary, boss, keys), units, members with grade and units. Hire, promote, demote and fire for in-app grades; Discord-given grades are shown with a Discord badge.
+4. **Gangs:** members and grades.
+5. **Citizens:** search, then a player page: account, characters, job and gang, money, inventory, vehicles, licences, warnings, notes, bans, and their audit history.
+6. **Roles & permissions:** a matrix of staff ranks, job grades, units and gang grades against permission keys, with tick boxes.
+7. **Discord mapping:** every live Discord role with its mapping type and target, editable; unmapped and missing roles highlighted; "Resync now".
+8. **Items:** the catalogue editor; grant and remove from a player's page.
+9. **Audit log:** filter by person, target and action.
 
-Arabic and English through `t()`, like the rest of the app.
+Arabic and English through `t()`.
 
-## 10. Security checklist
+## 11. Security checklist
 
-- Permissions are computed on the server for every request; no permission list from the client is ever trusted.
-- No escalation: you can't grant a key you don't hold, edit a rank at or above your level, or set a job grade at or above your own.
-- Owner from the environment only; at least one owner always exists.
-- Every write route: rate limit, input validation (ids, enums, lengths, reasons up to 200 characters), an audit row in the same request.
-- Discord re-check removes the staff rank when the Discord role is gone.
-- The item rule (rearrange only) closes A1 even before the dashboard exists.
+- Permissions computed on the server for every request; never trusted from the client.
+- No escalation: no granting keys you don't hold, no editing ranks at or above your level, no grades at or above your own.
+- Owner from the environment as well as Discord; at least one owner always exists.
+- Every write route: rate limit, validated input, a required reason, and an audit row.
+- Discord re-check removes ranks, jobs and powers when roles go; modifiers (suspended, vacation, fired) apply at the same check.
+- Entitlements are granted once per account and role, and flagged, never silently deleted, when the role goes.
+- The rearrange-only inventory rule closes A1 on its own, before the dashboard exists.
 
-## 11. Owner decisions needed
+## 12. Still open (defaults chosen; the owner can change them later in the dashboard)
 
-1. Staff ranks from Discord only (recommended), or also editable in the app?
-2. The Discord role for each staff rank, and the owner's Discord id(s). These go into the dashboard mapping and the NightUi environment, never in chat.
-3. Departments and grade names: keep the defaults in 3.2, or give your own list? Are Highway Patrol and SWAT separate jobs or divisions?
-4. Any departments that should be Discord-managed?
-5. The first item list (or "start from what's in the inventory code today").
-6. Salaries per grade: now, or later with a payroll feature?
+- ⚠ The marked guesses in section 5: ᴺᵀ -(Full) Access unmapped, Police Academy as trainees, Jail as "jailed", Character 2 as the second slot.
+- Salaries per grade: left at 0 until a payroll feature is asked for.
+- The first item list: starts from the items the app already uses.
 
-## 12. Implementation plan (after approval)
+## 13. Implementation plan (after approval)
 
 Each step is one small PR into `main`, with tests, reviewed by QA.
 
-1. **Database:** collections, validators and indexes for `staff_ranks`, `jobs`, `role_mappings`, `items`, `admin_audit`; seed the defaults from this doc; migration M5 (`accounts.roles` → `staffRank`, current character jobs checked against `jobs`, inventory items not in the catalogue listed in a dry run).
-2. **Backend:** permission engine (`requirePermission`, effective permissions, wildcards, deny, levels), Discord → staff rank sync at sign-in and re-check, `OWNER_DISCORD_IDS`; `/api/auth/me` returns permissions. Existing police and command checks moved to keys, behaviour unchanged.
-3. **Backend:** item catalogue, rearrange-only inventory save, grant and remove routes, starter kit from the catalogue. (Closes A1.)
-4. **Backend:** admin and boss routes from section 8, each audited.
-5. **UI:** Owner dashboard module (sections 1–8 of section 9), inventory panel sends rearranges only and reads labels from `/api/items`.
-6. **QA:** tests for escalation attempts (self-promotion, editing a higher rank, forged items, granting a key you don't hold), the Discord removal path, and a regression pass on MDT, police and inventory.
-7. **Backend:** deploy to NightUi after the owner's go-ahead, with a backup first. Then Database runs M5 (dry run, then apply).
+1. **Database:** collections, validators and indexes from section 8; seed staff ranks, jobs, gangs and the role mappings from section 5; migration M5 (`accounts.roles` → `staffRank`, character jobs checked against `jobs`, a dry-run list of inventory items not in the catalogue).
+2. **Backend:** the permission engine (`requirePermission`, wildcards, deny, levels), Discord role sync at sign-in and at the re-check (all mapping types), `OWNER_DISCORD_IDS`, `/api/auth/me` permissions. Existing police and command checks move to keys with no behaviour change.
+3. **Backend:** item catalogue, rearrange-only inventory save, grant and remove routes, starter kit and entitlements from the catalogue. (Closes A1.)
+4. **Backend:** the admin, boss and mapping routes from section 9, each audited.
+5. **UI:** the Owner dashboard module (section 10), the "which character holds this job" picker, and the inventory panel sending rearranges only.
+6. **QA:** escalation tests (self-promotion, editing a higher rank, forged items, granting a key you don't hold), Discord removal and suspension paths, regression on MDT, police and inventory.
+7. **Backend:** deploy to NightUi after the owner's go-ahead, backup first; the owner adds `OWNER_DISCORD_IDS` in the Awtad panel; Database runs M5 (dry run, then apply).

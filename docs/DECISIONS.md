@@ -2,6 +2,14 @@
 
 Decisions the owner has made about NightOS Overlay, newest first. Each one holds until the owner changes it. Add new ones here in the PR that acts on them.
 
+## 18 December 2026
+
+**Roles and permissions are reopened, starting with an Owner dashboard.** The dashboard lists every staff, police/military and citizen rank, inspired by how FiveM servers do it. Design: [`ROLES-PERMISSIONS.md`](ROLES-PERMISSIONS.md).
+
+**Staff ranks come from Discord roles only.** For the rest of the mapping (departments, units, gangs, warnings, licences, vehicles) the owner left the choice to the team. Every mapping can be changed from the dashboard.
+
+**The Owner has full access to everything from the dashboard.**
+
 ## 17 December 2026
 
 **GitHub and NightUi are the only homes of the project.** Source code, docs, decisions and PR reviews live in this repository. The running backend, its secrets and the database backups live on the NightUi server (Awtad). The owner's PC is only used to download released builds and test them in Roblox. An outside agent with access to this repo alone should be able to understand the whole project.
