@@ -453,6 +453,13 @@ export const ar: TranslationSchema = {
       you_were_downed_by_killer: 'تمت تصفيتك بواسطة {killer} وفقاً لسجلات ER:LC KillLogs',
       temporary_bypass_skip: 'الدخول المؤقت (تخطي الآن)',
     },
+    role_picker: {
+      title: 'وظيفة الديسكورد',
+      hint: 'رتبتك في الديسكورد بتديك الوظيفة دي. اختار أنهي شخصية تاخدها.',
+      choose: 'اختار شخصية',
+      saved: 'الوظيفة اتنقلت للشخصية دي',
+      failed: 'ماقدرناش نغيّر شخصية الوظيفة',
+    },
     characters: {
       first_name_must_be_at: 'الاسم الأول يجب أن يكون حرفين على الأقل.',
       last_name_must_be_at: 'اسم العائلة يجب أن يكون حرفين على الأقل.',

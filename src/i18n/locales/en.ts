@@ -453,6 +453,13 @@ export const en: TranslationSchema = {
       you_were_downed_by_killer: 'You were downed by {killer} according to ER:LC KillLogs',
       temporary_bypass_skip: 'Temporary Bypass (Skip)',
     },
+    role_picker: {
+      title: 'Discord job',
+      hint: 'Your Discord role gives you this job. Pick which character holds it.',
+      choose: 'Pick a character',
+      saved: 'Job moved to that character',
+      failed: "Couldn't change the job character",
+    },
     characters: {
       first_name_must_be_at: 'First name must be at least 2 characters.',
       last_name_must_be_at: 'Last name must be at least 2 characters.',

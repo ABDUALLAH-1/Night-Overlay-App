@@ -17,6 +17,7 @@ import { hasPermission, readPermissionFields, permissionStore } from '../src/lib
 import { OwnerDashboard, visibleSections, DASHBOARD_SECTIONS } from '../src/components/admin/OwnerDashboard';
 import { RolesSection } from '../src/components/admin/roles/RolesSection';
 import { PlayerPage } from '../src/components/admin/sections/PlayerPage';
+import { RoleCharacterPicker } from '../src/components/characters/RoleCharacterPicker';
 import { staffColumns, jobColumns, applyToJob, canChangeKey, toggleKey, type Editor } from '../src/components/admin/roles/matrix';
 import { gameStore, BLANK_CHARACTER_TEMPLATE } from '../src/lib/gameStore';
 import type { InventoryItem } from '../src/types';
@@ -579,6 +580,52 @@ await test('player page: reads PR 31 shapes, bans in days, adjusts money with a 
     await act(async () => r.unmount());
     permissionStore.clear();
   }
+});
+
+// ─── Discord job → character picker ─────────────────────────────────────────
+await test('job picker: lists Discord-given jobs and moves one to the chosen character', async () => {
+  assert.deepEqual(readPermissionFields({ discordJobs: { police: 1, bad: 'x' }, roleCharacters: { 'job:police': '1001', n: 3 } }).discordJobs, { police: 1 });
+  permissionStore.setFromAccount({ permissions: [], discordJobs: { police: 1 }, discordGangs: {}, roleCharacters: { 'job:police': '1001' } });
+  const realFetch = globalThis.fetch;
+  const puts: unknown[] = [];
+  let synced = '';
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'PUT' && String(input) === '/api/me/job-character') {
+      puts.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ success: true, character: {} }));
+    }
+    return new Response(JSON.stringify({ success: true, account: { discordJobs: { police: 1 }, roleCharacters: { 'job:police': '1002' } } }));
+  }) as typeof fetch;
+  const characters = [
+    { ...BLANK_CHARACTER_TEMPLATE, citizenId: '1001', name: 'Sam Cole', job: { name: 'police', label: 'LSPD', grade: 1, gradeName: 'Officer', isDuty: false } },
+    { ...BLANK_CHARACTER_TEMPLATE, citizenId: '1002', name: 'Max Ray' },
+  ];
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  try {
+    await act(async () => r.render(<RoleCharacterPicker characters={characters} robloxId="42" onChanged={(id) => { synced = id; }} />));
+    const select = box.querySelector('select[aria-label="LSPD"]') as HTMLSelectElement;
+    assert.ok(select, 'the job shows with the name a character holds it under');
+    assert.equal(select.value, '1001');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!.call(select, '1002');
+      select.dispatchEvent(new window.Event('change', { bubbles: true }));
+    });
+    await act(async () => new Promise((res) => setTimeout(res, 10)));
+    assert.deepEqual(puts, [{ kind: 'job', id: 'police', citizenId: '1002' }]);
+    assert.equal(synced, '42', 'characters reload after the move');
+    assert.equal(permissionStore.get().roleCharacters['job:police'], '1002', 'the account answer is read again');
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => r.unmount());
+    permissionStore.clear();
+  }
+  const empty = document.createElement('div');
+  const r2 = createRoot(empty);
+  await act(async () => r2.render(<RoleCharacterPicker characters={[]} />));
+  assert.equal(empty.innerHTML, '', 'nothing shows without a Discord job');
+  await act(async () => r2.unmount());
 });
 
 console.log(`panel behaviour: ${passed} passed`);

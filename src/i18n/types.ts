@@ -453,6 +453,13 @@ export interface TranslationSchema {
       you_were_downed_by_killer: string;
       temporary_bypass_skip: string;
     };
+    role_picker: {
+      title: string;
+      hint: string;
+      choose: string;
+      saved: string;
+      failed: string;
+    };
     characters: {
       first_name_must_be_at: string;
       last_name_must_be_at: string;
