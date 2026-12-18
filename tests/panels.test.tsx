@@ -16,6 +16,7 @@ import { isRearrange, sameKind } from '../src/lib/inventoryRules';
 import { hasPermission, readPermissionFields, permissionStore } from '../src/lib/permissions';
 import { OwnerDashboard, visibleSections, DASHBOARD_SECTIONS } from '../src/components/admin/OwnerDashboard';
 import { RolesSection } from '../src/components/admin/roles/RolesSection';
+import { PlayerPage } from '../src/components/admin/sections/PlayerPage';
 import { staffColumns, jobColumns, applyToJob, canChangeKey, toggleKey, type Editor } from '../src/components/admin/roles/matrix';
 import { gameStore, BLANK_CHARACTER_TEMPLATE } from '../src/lib/gameStore';
 import type { InventoryItem } from '../src/types';
@@ -502,6 +503,77 @@ await test('roles page: the Owner ticks a key for a rank and saves it with a rea
     assert.equal(puts.length, 1, 'one rank changed, one save');
     assert.match(puts[0].url, /\/api\/admin\/staff-ranks\/admin$/);
     assert.deepEqual(puts[0].body, { permissions: ['admin.kick', 'admin.warn'], reason: 'Admins may kick from now on' });
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => r.unmount());
+    permissionStore.clear();
+  }
+});
+
+// ─── Player page (Backend PR 31 shapes) ─────────────────────────────────────
+await test('player page: reads PR 31 shapes, bans in days, adjusts money with a reason', async () => {
+  permissionStore.setFromAccount({ permissions: ['*'], staffRank: { rankId: 'owner', label: 'Owner', level: 100 } });
+  const realFetch = globalThis.fetch;
+  const posts: { url: string; body: unknown }[] = [];
+  const player = {
+    accountId: 'acc1', robloxId: '42', username: 'sam', displayName: 'Sam',
+    discord: { id: '9', username: 'sam#1' }, staffRank: 'admin', status: 'active', ban: null,
+    warnings: [{ id: 'w1', reason: 'RDM', by: 'acc0', at: '2026-12-18T10:00:00Z' }],
+    notes: [{ id: 'n1', text: 'Good player', by: 'acc0', at: '2026-12-18T10:00:00Z' }],
+    characters: [{ citizenId: '1001', name: 'Sam Cole', job: { name: 'police', label: 'LSPD', grade: 1, gradeName: 'Officer', units: [{ unitId: 'swat', lead: true }], source: 'discord' }, gang: null, cash: 50, bank: 900 }],
+    history: [{ action: 'player_warn', actor: { type: 'account', accountId: 'acc0' }, reason: 'RDM', createdAt: '2026-12-18T10:00:00Z' }],
+  };
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === 'POST') {
+      posts.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ success: true, player, cash: 50, bank: 1000 }));
+    }
+    if (url.endsWith('/api/admin/permissions')) {
+      return new Response(JSON.stringify({ success: true, keys: [], staffRanks: RANKS, jobs: [{ jobId: 'police', label: 'LSPD', grades: [{ grade: 1, id: 'officer', label: 'Officer' }] }], gangs: [], me: { level: 100, owner: true } }));
+    }
+    if (url.endsWith('/api/admin/players/acc1')) return new Response(JSON.stringify({ success: true, player }));
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  const setValue = async (el: HTMLInputElement, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(el, value);
+      el.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+  const click = async (label: string) => {
+    const b = [...box.querySelectorAll('button')].find((x) => x.textContent?.trim() === label) as HTMLButtonElement;
+    assert.ok(b, `no ${label} button`);
+    await act(async () => b.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+  };
+  const submit = async () => {
+    const form = [...box.querySelectorAll('form')].pop()!;
+    await act(async () => form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
+    await act(async () => new Promise((res) => setTimeout(res, 10)));
+  };
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  try {
+    await act(async () => r.render(<PlayerPage accountId="acc1" onBack={() => {}} />));
+    await act(async () => new Promise((res) => setTimeout(res, 10)));
+    const text = box.textContent ?? '';
+    for (const expected of ['Sam', 'Admin', 'sam#1', 'Warnings: 1', 'LSPD · Officer', 'swat ★', 'From Discord', 'Good player', 'player_warn', 'acc0']) {
+      assert.ok(text.includes(expected), `missing ${expected}`);
+    }
+
+    await click('Ban');
+    const [reason, days] = [...box.querySelectorAll('form input')] as HTMLInputElement[];
+    await setValue(reason, 'Cheating');
+    await setValue(days, '7');
+    await submit();
+    assert.deepEqual(posts.pop(), { url: '/api/admin/players/acc1/ban', body: { reason: 'Cheating', days: 7 } });
+
+    await click('Adjust money');
+    const [amount, why] = [...[...box.querySelectorAll('form')].pop()!.querySelectorAll('input')] as HTMLInputElement[];
+    await setValue(amount, '-100');
+    await setValue(why, 'Refund mistake');
+    await submit();
+    assert.deepEqual(posts.pop(), { url: '/api/admin/characters/1001/money', body: { account: 'bank', amount: -100, reason: 'Refund mistake' } });
   } finally {
     globalThis.fetch = realFetch;
     await act(async () => r.unmount());

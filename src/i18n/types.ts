@@ -541,6 +541,25 @@ export interface TranslationSchema {
     priority_request: string;
   };
   admin: {
+    ban_days: string;
+    char_set_job: string;
+    char_set_gang: string;
+    char_set_money: string;
+    char_civilian: string;
+    char_no_gang: string;
+    char_grade: string;
+    char_money_account: string;
+    char_bank: string;
+    char_cash: string;
+    char_amount: string;
+    char_from_discord: string;
+    error_query_too_short: string;
+    error_reason_required: string;
+    error_not_yourself: string;
+    error_discord_floor: string;
+    error_insufficient_funds: string;
+    error_has_other_job: string;
+    error_not_found: string;
     title: string;
     subtitle: string;
     open: string;
@@ -597,7 +616,6 @@ export interface TranslationSchema {
     action_unban: string;
     action_note: string;
     reason: string;
-    ban_hours: string;
     note_text: string;
     confirm: string;
     cancel: string;

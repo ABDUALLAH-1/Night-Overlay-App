@@ -85,6 +85,7 @@ export interface PlayerSummary {
   displayName?: string;
   robloxId?: string;
   discordId?: string;
+  discordUsername?: string;
   staffRank?: RankRef | null;
   characters?: number;
   banned?: boolean;
@@ -98,8 +99,8 @@ export interface PlayerSummary {
 export interface PlayerCharacter {
   citizenId: string;
   name: string;
-  job?: { name: string; grade: number; label?: string; gradeLabel?: string; units?: string[] } | null;
-  gang?: { name: string; grade: number; label?: string; gradeLabel?: string } | null;
+  job?: { name: string; grade: number; label?: string; labelAr?: string; gradeLabel?: string; units?: string[]; source?: string } | null;
+  gang?: { name: string; grade: number; label?: string; labelAr?: string; gradeLabel?: string; source?: string } | null;
   cash?: number;
   bank?: number;
   inventory?: (InventoryItem | null)[];
@@ -109,7 +110,7 @@ export interface PlayerCharacter {
 
 export interface AuditEntry {
   id?: string;
-  actor?: { accountId?: string; username?: string };
+  actor?: { type?: string; accountId?: string | null; username?: string };
   action: string;
   target?: { type?: string; id?: string; label?: string };
   reason?: string;
@@ -119,7 +120,6 @@ export interface AuditEntry {
 }
 
 export interface PlayerDetail extends PlayerSummary {
-  discordUsername?: string;
   createdAt?: string;
   badges?: string[];
   licences?: string[];
@@ -128,6 +128,11 @@ export interface PlayerDetail extends PlayerSummary {
   ban?: { reason?: string; until?: string | null; by?: string; createdAt?: string } | null;
   characterList: PlayerCharacter[];
   audit: AuditEntry[];
+  /** Grades the player's Discord roles give: `{ jobId: grade }`. */
+  discordJobs?: Record<string, number>;
+  discordGangs?: Record<string, number>;
+  /** Which character holds each Discord-given job or gang: `{ 'job:police': citizenId }`. */
+  roleCharacters?: Record<string, string>;
 }
 
 type Json = Record<string, unknown>;
@@ -213,53 +218,147 @@ function readOverview(body: Json, labels?: Labels): Overview {
   };
 }
 
-function readPlayerDetail(body: Json): PlayerDetail {
-  const p = ((body.player ?? body) as Json) || {};
-  const characters = p.characterList ?? p.characters;
+/** A staff rank sent as an id (Backend PR 31) or as an object, with its label from the catalogue. */
+function rankRef(value: unknown, labels?: Labels): RankRef | null {
+  if (value && typeof value === 'object') return value as RankRef;
+  if (typeof value !== 'string' || !value) return null;
+  const l = labels?.staffRanks.get(value);
+  return { rankId: value, label: l?.label ?? value, labelAr: l?.labelAr, level: l?.level ?? (value === 'player' ? 0 : 1), color: l?.color };
+}
+
+const when = (o: Json) => String(o.createdAt ?? o.at ?? '');
+const discordName = (p: Json) =>
+  typeof p.discordUsername === 'string' ? p.discordUsername : (((p.discord ?? {}) as Json).username as string | undefined);
+
+function readSummary(p: Json, labels?: Labels): PlayerSummary {
   return {
     ...(p as unknown as PlayerSummary),
     accountId: String(p.accountId ?? ''),
     username: String(p.username ?? ''),
-    characterList: asArray<PlayerCharacter>(characters),
-    characters: Array.isArray(characters) ? characters.length : num(p.characters),
-    audit: asArray<AuditEntry>(p.audit),
-    notes: asArray(p.notes),
+    discordUsername: discordName(p),
+    staffRank: rankRef(p.staffRank, labels),
+    banned: p.banned === true || p.status === 'banned',
+  };
+}
+
+function readCharacter(c: Json, labels?: Labels): PlayerCharacter {
+  const job = c.job as Json | null | undefined;
+  const gang = c.gang as Json | null | undefined;
+  const group = (g: Json | null | undefined, l?: { label: string; labelAr?: string }) =>
+    g && g.name && g.name !== 'unemployed'
+      ? {
+          name: String(g.name),
+          grade: num(g.grade),
+          label: String(g.label ?? l?.label ?? g.name),
+          labelAr: l?.labelAr,
+          gradeLabel: typeof g.gradeLabel === 'string' ? g.gradeLabel : typeof g.gradeName === 'string' ? g.gradeName : undefined,
+          source: typeof g.source === 'string' ? g.source : undefined,
+        }
+      : null;
+  const j = group(job, job ? labels?.jobs.get(String(job.name)) : undefined);
+  return {
+    ...(c as unknown as PlayerCharacter),
+    citizenId: String(c.citizenId ?? ''),
+    name: String(c.name ?? ''),
+    job: j
+      ? {
+          ...j,
+          units: asArray<unknown>(job?.units).map((u) =>
+            typeof u === 'string' ? u : String((u as Json)?.unitId ?? '') + ((u as Json)?.lead ? ' ★' : '')
+          ),
+        }
+      : null,
+    gang: group(gang, gang ? labels?.gangs.get(String(gang.name)) : undefined),
+    cash: num(c.cash),
+    bank: num(c.bank),
+  };
+}
+
+function readPlayerDetail(body: Json, labels?: Labels): PlayerDetail {
+  const p = ((body.player ?? body) as Json) || {};
+  const characters = asArray<Json>(p.characterList ?? p.characters);
+  const warnings = asArray<Json>(p.warnings);
+  return {
+    ...readSummary(p, labels),
+    characterList: characters.map((c) => readCharacter(c, labels)),
+    characters: characters.length,
+    warnLevel: warnings.length || num(((p.records ?? {}) as Json).warn),
+    audit: asArray<Json>(p.history ?? p.audit).map((e) => ({ ...(e as unknown as AuditEntry), createdAt: when(e) })),
+    notes: asArray<Json>(p.notes).map((n) => ({
+      text: String(n.text ?? n.reason ?? ''),
+      by: typeof n.by === 'string' ? n.by : undefined,
+      createdAt: when(n),
+    })),
+    ban: p.ban
+      ? {
+          reason: String((p.ban as Json).reason ?? ''),
+          until: ((p.ban as Json).until as string | null) ?? null,
+          by: (p.ban as Json).by as string | undefined,
+          createdAt: when(p.ban as Json),
+        }
+      : null,
+    discordJobs: (p.discordJobs ?? {}) as Record<string, number>,
+    discordGangs: (p.discordGangs ?? {}) as Record<string, number>,
+    roleCharacters: (p.roleCharacters ?? {}) as Record<string, string>,
   };
 }
 
 const map = <A, B>(r: ApiResult<A>, f: (a: A) => B): ApiResult<B> => (r.ok ? { ok: true, data: f(r.data) } : r);
 
+/** Names for ids (ranks, jobs, gangs) from the permissions catalogue; undefined if it can't be read. */
+async function loadLabels(): Promise<Labels | undefined> {
+  const res = await apiRequest<Json>('GET', '/api/admin/permissions');
+  return res.ok ? readLabels(res.data) : undefined;
+}
+
 export const dashboardApi = {
   /** Counts, with names from the permissions catalogue (the overview sends ids only). */
   overview: async () => {
-    const [counts, catalogue] = await Promise.all([
-      apiRequest<Json>('GET', '/api/admin/overview'),
-      apiRequest<Json>('GET', '/api/admin/permissions'),
-    ]);
-    const labels = catalogue.ok ? readLabels(catalogue.data) : undefined;
+    const [counts, labels] = await Promise.all([apiRequest<Json>('GET', '/api/admin/overview'), loadLabels()]);
     return map(counts, (b) => readOverview(b, labels));
   },
 
-  /** Search accounts. `staffOnly` lists every staff member (Staff section). */
+  /**
+   * Search accounts (2 characters or more). `staffOnly` asks for every staff
+   * member (Staff section); the server needs `?staff=1` for that.
+   */
   players: async (query: { q?: string; staffOnly?: boolean } = {}) => {
     const params = new URLSearchParams();
     if (query.q) params.set('q', query.q);
     if (query.staffOnly) params.set('staff', '1');
     const qs = params.toString();
-    return map(await apiRequest<Json>('GET', `/api/admin/players${qs ? `?${qs}` : ''}`), (b) =>
-      asArray<PlayerSummary>(b.players ?? b.items)
-    );
+    const [res, labels] = await Promise.all([apiRequest<Json>('GET', `/api/admin/players${qs ? `?${qs}` : ''}`), loadLabels()]);
+    return map(res, (b) => asArray<Json>(b.players ?? b.items).map((p) => readSummary(p, labels)));
   },
 
-  player: async (accountId: string) =>
-    map(await apiRequest<Json>('GET', `/api/admin/players/${enc(accountId)}`), readPlayerDetail),
+  player: async (accountId: string) => {
+    const [res, labels] = await Promise.all([apiRequest<Json>('GET', `/api/admin/players/${enc(accountId)}`), loadLabels()]);
+    return map(res, (b) => readPlayerDetail(b, labels));
+  },
 
-  /** warn / kick / ban / unban / notes. A reason is always required. */
+  /** warn / kick / ban / unban / notes. A reason (3+ characters) is always required; ban `days` left out = permanent. */
   moderate: (
     accountId: string,
     action: 'warn' | 'kick' | 'ban' | 'unban' | 'notes',
-    input: { reason: string; durationHours?: number | null; text?: string }
+    input: { reason: string; days?: number }
   ) => apiRequest<Json>('POST', `/api/admin/players/${enc(accountId)}/${action}`, input),
+
+  /** jobs.assign.any: set a character's job or gang. `id` null = civilian / no gang. */
+  assignGroup: (
+    citizenId: string,
+    kind: 'job' | 'gang',
+    input: { id: string | null; grade: number; units?: string[]; reason: string }
+  ) =>
+    apiRequest<Json>('POST', `/api/admin/characters/${enc(citizenId)}/${kind}`, {
+      [kind === 'job' ? 'jobId' : 'gangId']: input.id,
+      grade: input.grade,
+      ...(kind === 'job' && input.units ? { units: input.units } : {}),
+      reason: input.reason,
+    }),
+
+  /** money.adjust: whole amount, negative takes money (never below zero). */
+  adjustMoney: (citizenId: string, input: { account: 'cash' | 'bank'; amount: number; reason: string }) =>
+    apiRequest<{ cash: number; bank: number }>('POST', `/api/admin/characters/${enc(citizenId)}/money`, input),
 
   /** Newest first; `cursor` is the previous page's nextCursor (sent as `before`). */
   audit: async (filter: { actor?: string; target?: string; action?: string; cursor?: string } = {}) => {

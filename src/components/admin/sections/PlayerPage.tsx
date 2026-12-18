@@ -6,6 +6,7 @@ import { useTranslation } from '@/i18n';
 import { usePermissions } from '@/lib/permissions';
 import { dashboardApi, type PlayerCharacter } from '@/lib/adminApi';
 import { LoadState, Pill, SectionTitle, failureText, formatDate, useApi, useLocalLabel } from '../common';
+import { CharacterActions } from './CharacterActions';
 
 type Action = 'warn' | 'kick' | 'ban' | 'unban' | 'notes';
 const ACTION_KEY: Record<Action, string> = {
@@ -24,7 +25,7 @@ export function PlayerPage({ accountId, onBack }: { accountId: string; onBack: (
   const { data: p, error, loading, reload } = useApi(() => dashboardApi.player(accountId), [accountId]);
   const [action, setAction] = useState<Action | null>(null);
   const [reason, setReason] = useState('');
-  const [hours, setHours] = useState('');
+  const [days, setDays] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -35,21 +36,20 @@ export function PlayerPage({ accountId, onBack }: { accountId: string; onBack: (
   const money = (n: number | undefined) => `$${(n ?? 0).toLocaleString()}`;
 
   const submit = async () => {
-    if (!action || !reason.trim()) return;
+    if (!action || reason.trim().length < 3) return;
     setBusy(true);
+    // Ban: days left out = permanent (server allows 1 to 3650).
     const input =
-      action === 'notes'
-        ? { reason: reason.trim(), text: reason.trim() }
-        : action === 'ban'
-          ? { reason: reason.trim(), durationHours: hours.trim() ? Math.max(1, Number(hours)) : null }
-          : { reason: reason.trim() };
+      action === 'ban' && days.trim()
+        ? { reason: reason.trim(), days: Math.min(3650, Math.max(1, Number(days))) }
+        : { reason: reason.trim() };
     const res = await dashboardApi.moderate(accountId, action, input);
     setBusy(false);
     setResult(res.ok ? { ok: true, text: t('admin.done') } : { ok: false, text: failureText(t, res) });
     if (res.ok) {
       setAction(null);
       setReason('');
-      setHours('');
+      setDays('');
       void reload();
     }
   };
@@ -77,7 +77,7 @@ export function PlayerPage({ accountId, onBack }: { accountId: string; onBack: (
             <dl className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
               <Field label="Roblox" value={p.robloxId} />
               <Field label="Discord" value={p.discordUsername ?? p.discordId} />
-              <Field label={t('admin.warn_level', { count: p.records?.warn ?? p.warnLevel ?? 0 })} value="" />
+              <Field label={t('admin.warn_level', { count: p.warnLevel ?? 0 })} value="" />
               <Field label={t('admin.player_licences')} value={(p.licences ?? []).join(', ') || t('admin.none')} />
             </dl>
 
@@ -116,14 +116,14 @@ export function PlayerPage({ accountId, onBack }: { accountId: string; onBack: (
                     />
                     {action === 'ban' && (
                       <Input
-                        value={hours}
-                        onChange={(e) => setHours(e.target.value.replace(/\D/g, ''))}
-                        placeholder={t('admin.ban_hours')}
+                        value={days}
+                        onChange={(e) => setDays(e.target.value.replace(/\D/g, ''))}
+                        placeholder={t('admin.ban_days')}
                         className="h-8 text-xs w-48"
                         inputMode="numeric"
                       />
                     )}
-                    <Button type="submit" size="sm" className="h-8 text-xs" disabled={busy || !reason.trim()}>
+                    <Button type="submit" size="sm" className="h-8 text-xs" disabled={busy || reason.trim().length < 3}>
                       {t('admin.confirm')}
                     </Button>
                     <Button type="button" size="sm" variant="ghost" className="h-8 text-xs" onClick={() => setAction(null)}>
@@ -142,7 +142,7 @@ export function PlayerPage({ accountId, onBack }: { accountId: string; onBack: (
               {p.characterList.length === 0 && <p className="text-xs text-muted-foreground">{t('admin.none')}</p>}
               <div className="grid md:grid-cols-2 gap-3">
                 {p.characterList.map((c) => (
-                  <CharacterCard key={c.citizenId} c={c} money={money} />
+                  <CharacterCard key={c.citizenId} c={c} money={money} onChanged={reload} />
                 ))}
               </div>
             </section>
@@ -166,7 +166,7 @@ export function PlayerPage({ accountId, onBack }: { accountId: string; onBack: (
                 {p.audit.map((e, i) => (
                   <li key={e.id ?? i}>
                     <span className="text-muted-foreground">{formatDate(e.createdAt, language)}</span>{' '}
-                    <span className="font-mono">{e.action}</span> {e.actor?.username && `· ${e.actor.username}`}{' '}
+                    <span className="font-mono">{e.action}</span> {(e.actor?.username || e.actor?.accountId) && `· ${e.actor?.username || e.actor?.accountId}`}{' '}
                     {e.reason && <span className="text-muted-foreground">· {e.reason}</span>}
                   </li>
                 ))}
@@ -188,8 +188,9 @@ function Field({ label, value }: { label: string; value?: string }) {
   );
 }
 
-function CharacterCard({ c, money }: { c: PlayerCharacter; money: (n?: number) => string }) {
+function CharacterCard({ c, money, onChanged }: { c: PlayerCharacter; money: (n?: number) => string; onChanged: () => void }) {
   const { t } = useTranslation();
+  const localLabel = useLocalLabel();
   const items = (c.inventory ?? []).filter((i): i is NonNullable<typeof i> => Boolean(i));
   return (
     <div className="rounded-xl border border-border bg-muted/10 p-3 flex flex-col gap-1.5 text-xs">
@@ -200,23 +201,30 @@ function CharacterCard({ c, money }: { c: PlayerCharacter; money: (n?: number) =
       <div className="text-muted-foreground">{t('admin.player_money', { cash: money(c.cash), bank: money(c.bank) })}</div>
       <div>
         <span className="text-muted-foreground">{t('admin.player_job')}: </span>
-        {c.job ? `${c.job.label ?? c.job.name} · ${c.job.gradeLabel ?? c.job.grade}` : t('admin.none')}
+        {c.job ? `${localLabel({ label: c.job.label ?? c.job.name, labelAr: c.job.labelAr })} · ${c.job.gradeLabel ?? c.job.grade}` : t('admin.none')}
+        {c.job?.source === 'discord' && <Pill>{t('admin.char_from_discord')}</Pill>}
         {(c.job?.units ?? []).map((u) => (
           <Pill key={u}>{u}</Pill>
         ))}
       </div>
       <div>
         <span className="text-muted-foreground">{t('admin.player_gang')}: </span>
-        {c.gang ? `${c.gang.label ?? c.gang.name} · ${c.gang.gradeLabel ?? c.gang.grade}` : t('admin.none')}
+        {c.gang ? `${localLabel({ label: c.gang.label ?? c.gang.name, labelAr: c.gang.labelAr })} · ${c.gang.gradeLabel ?? c.gang.grade}` : t('admin.none')}
+        {c.gang?.source === 'discord' && <Pill>{t('admin.char_from_discord')}</Pill>}
       </div>
+      {c.inventory && (
       <div>
         <span className="text-muted-foreground">{t('admin.player_inventory')}: </span>
         {items.length ? items.map((i) => `${i.label} ×${i.count}`).join(', ') : t('admin.none')}
       </div>
+      )}
+      {c.vehicles && (
       <div>
         <span className="text-muted-foreground">{t('admin.player_vehicles')}: </span>
-        {(c.vehicles ?? []).length ? (c.vehicles ?? []).map((v) => `${v.model} [${v.plate}]`).join(', ') : t('admin.none')}
+        {c.vehicles.length ? c.vehicles.map((v) => `${v.model} [${v.plate}]`).join(', ') : t('admin.none')}
       </div>
+      )}
+      <CharacterActions c={c} onDone={onChanged} />
     </div>
   );
 }
