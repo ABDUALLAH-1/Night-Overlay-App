@@ -115,8 +115,8 @@ async function runTests() {
 
   {
     assert.deepStrictEqual(
-      [m5.rankFromRoles(['player', 'admin', 'staff']), m5.rankFromRoles(['staff']), m5.rankFromRoles(['player']), m5.rankFromRoles(undefined)],
-      ['admin', 'moderator', 'player', 'player']
+      [m5.rankFromRoles(['player', 'admin', 'staff']), m5.rankFromRoles(['staff']), m5.rankFromRoles(['Staff']), m5.rankFromRoles([' ADMIN ']), m5.rankFromRoles(['player']), m5.rankFromRoles(undefined)],
+      ['admin', 'admin', 'admin', 'admin', 'player', 'player']
     );
     const db = createMemoryDb({
       accounts: [
@@ -134,7 +134,7 @@ async function runTests() {
       inventories: [{ citizenId: '101', items: [{ name: 'water', count: 2 }, { name: 'golden_gun', count: 1 }, null] }],
     });
     const result = await m5.plan(db);
-    assert.deepStrictEqual(result.ranks.map((r) => [r.accountId, r.staffRank]), [['a1', 'admin'], ['a2', 'moderator'], ['a3', 'player']]);
+    assert.deepStrictEqual(result.ranks.map((r) => [r.accountId, r.staffRank]), [['a1', 'admin'], ['a2', 'admin'], ['a3', 'player']]);
     assert.deepStrictEqual(result.jobIssues.map((i) => i.citizenId), ['102', '103']);
     assert.deepStrictEqual(result.unknownItems, { golden_gun: { count: 1, citizenIds: ['101'] } });
     assert.match(m5.describe(result), /accounts to get a staffRank: 3/);
