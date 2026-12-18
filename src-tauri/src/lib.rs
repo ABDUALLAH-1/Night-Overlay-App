@@ -1,6 +1,7 @@
 pub mod camera;
 pub mod commands;
 pub mod device;
+pub mod identity;
 pub mod input;
 pub mod overlay;
 pub mod server;
@@ -39,6 +40,12 @@ pub fn run() {
     let state_clone = Arc::clone(&state);
 
     tauri::Builder::default()
+        // First, so a second launch hands over to this one before it builds
+        // its own window, tray and local server.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            log::info!("Second launch: showing the running overlay instead.");
+            commands::show_running_overlay(app);
+        }))
         .plugin(log_plugin())
         .manage(state)
         .setup(move |app| {

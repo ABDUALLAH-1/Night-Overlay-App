@@ -231,7 +231,7 @@ Tailored specifically for **Roblox ER:LC (Emergency Response: Liberty County)** 
 
 ### 3.4 Low-Level Global Hotkeys (Rust keyboard hook)
 A `WH_KEYBOARD_LL` hook in `src-tauri/src/input/hook.rs` observes keys without blocking in-game input (it always calls `CallNextHookEx`):
-- **Radio PTT:** emits `radio-ptt-state` (`true`/`false`) for the push-to-talk key sent with `set_keybinds` (`pttVk`, default `CapsLock`).
+- **Radio PTT:** emits `radio-ptt-state` (`true`/`false`) for the push-to-talk key sent with `set_keybinds` (`pttVk`, default `CapsLock`). It starts only while Roblox or the overlay is in front; the release always ends it.
 - **Panel toggles:** emits `hotkey-toggle` with the bound system name (see section 5).
 - Proximity PTT (`V`) and voice range (`H`) are settings keybinds; the Rust hook does not handle them.
 
@@ -242,7 +242,7 @@ A `WH_KEYBOARD_LL` hook in `src-tauri/src/input/hook.rs` observes keys without b
 ### 4.1 Game Detection & Start-up
 1. **Silent Background Process:**
    - App starts with a Windows system tray icon (Force Overlay / Quit) and a passive overlay window. A small hint shows which key opens NightOS.
-   - The Rust log watcher (`src-tauri/src/watcher/`) continuously reads local Roblox logs (`%LOCALAPPDATA%\Roblox\logs`) to detect Universe / Place ID `#2534724415` (ER:LC Main) or `#3295831924` (ER:LC Testing) without memory injection.
+   - The Rust log watcher (`src-tauri/src/watcher/`) continuously reads local Roblox logs (`%LOCALAPPDATA%\Roblox\logs`) to detect Universe / Place ID `#2534724415` (ER:LC Main) or `#3295831924` (ER:LC Testing) without memory injection. It follows only the game client's log (`..._Player_...log`), so newer Studio, installer or launcher logs never end the session, and it waits for the logs folder if Roblox is not installed yet.
 2. **Sign-in Sequence (opens when the player presses F8 or Force Overlay):**
    - **Loading Screen:** App preloads assets and initializes services.
    - **Character Selection / Creation:** Player selects or creates a character. Limit is **max 2 characters** (Main and Secondary).
@@ -433,6 +433,7 @@ Tauri v2 maps camelCase invoke arguments to snake_case Rust parameters. The fron
 | `set_overlay_mode` | `setOverlayMode(interactive)` | `false` = passive (`WS_EX_TRANSPARENT \| WS_EX_NOACTIVATE`), `true` = interactive. Entering interactive stores the foreground window if it is the Roblox player and focuses the overlay; leaving it restores the passive flags and, if the stored window still exists, gives it focus again. Rust is the only code that writes the window's extended styles (`state.window_flags` serialises writers). |
 | `set_widget_rects` | `useRegisterWidgetRect(id, isOpen, ref)` | Client rects of widgets that may take clicks while passive, only while Alt is held over them. |
 | `set_keybinds` | `invoke('set_keybinds', { bindings, pttVk })` | Replaces the global bindings (`KeyBinding = { vk: u32, system: String }`) and the push-to-talk virtual key. Sent on start and whenever keybinds change. |
+| `set_player_identity` | `setPlayerIdentity(username, robloxId)` | Rust sends the stored session token to `GET /api/auth/me` and takes the Roblox id and username from that answer, not from the arguments. A different `robloxId` is refused and the identity is unchanged. `session_token_clear` also clears it. |
 | `get_diagnostics` | `invoke<Diagnostics>('get_diagnostics')` | `{ version, logDir, displays }` (camelCase). |
 | `force_overlay` | tray **Force Overlay** | Marks the session active, emits `game-session-update` and `night:force-overlay`, and shows the window without taking focus. The front end then opens the sign-in flow interactively. |
 
@@ -441,7 +442,7 @@ Tauri v2 maps camelCase invoke arguments to snake_case Rust parameters. The fron
 | Event | Payload | When |
 |---|---|---|
 | `hotkey-toggle` | `string`, the `system` of the matching binding | Low-level keyboard hook, key-down only, no auto-repeat, only while `session.is_target_active` is true and the Roblox player (`RobloxPlayerBeta.exe`) is in front. The hook never swallows keys (it always calls `CallNextHookEx`). |
-| `radio-ptt-state` | `boolean` | Push-to-talk key from `set_keybinds` (default `0x14` CapsLock), regardless of the foreground window. |
+| `radio-ptt-state` | `boolean` | Push-to-talk key from `set_keybinds` (default `0x14` CapsLock). `true` only while Roblox or the overlay is in front; `false` on release. |
 | `displays-changed` | `DisplayConfig` | Monitor count, bounds or scale changed (checked about every 2 s). |
 
 ### System names (`KeyBinding.system`)
