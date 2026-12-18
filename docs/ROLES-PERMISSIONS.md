@@ -1,6 +1,6 @@
 # Roles, permissions and the Owner dashboard (design)
 
-Status: **proposal, waiting for the owner's approval of the final mapping.** No feature code is written for this yet.
+Status: **approved by the owner on 18 Dec 2026.** Being built in the steps of section 13.
 Owner of the design: Backend, API & Auth. Database, UI and QA build their parts after approval (plan in section 13).
 
 The owner asked for an Owner dashboard that lists every administrative, police/military and citizen rank, plus a real roles and permissions system inspired by FiveM servers. This doc also covers the UI lane's finding A1: today a player can give themselves any inventory item.
@@ -74,14 +74,14 @@ Each rank includes everything below it.
 | 90 | `head_management` | ᴺᵀ Head Of Strategy, ᴺᵀ Head Of Management, ᴺᵀ High Management | `admin.roles.edit`, `admin.mappings.edit`, `admin.jobs.edit`, `admin.items.edit`, `money.adjust`, `admin.unban` |
 | 80 | `supervisor` | ᴺᵀ Supervisor, ᴺᵀ Leader | `admin.ban`, `characters.edit`, `jobs.assign.any`, `items.grant.any`, `items.remove.any`, `server.command.admin` |
 | 70 | `head_moderator` | ᴺᵀ Head Moderater | `admin.kick`, `items.grant.basic`, `admin.audit.view` |
-| 60 | `admin` | ᴺᵀ Admin | `admin.warn`, `server.command.police` (for moderation, e.g. `:jail`), `admin.notes` |
+| 60 | `admin` | ᴺᵀ Admin, ᴺᵀ -(Full) Access | `admin.warn`, `server.command.police` (for moderation, e.g. `:jail`), `admin.notes` |
 | 40 | `moderator` | ᴺᵀ Moderator | `server.command.basic` (`:h :m :pm :refresh`), `admin.players.view` |
 | 30 | `helper` | ᴺᵀ Helper | `admin.dashboard`, read-only player lookup |
 | 20 | `support` | ᴺᵀ Support | `admin.dashboard` (overview and the player's own tickets later) |
 | 10 | `trial` | ᴺᵀ Trial | `admin.dashboard` (overview only) |
 | 0 | `player` | everyone | nothing extra |
 
-⚠ **ᴺᵀ -(Full) Access** is not mapped: its name suggests channel access, and giving power by guess is unsafe. The owner can map it to any rank in one click.
+**ᴺᵀ -(Full) Access** holds full access on Discord. In the app it gives the `admin` rank: moderation tools, but not configuration, money or Owner powers (owner, 18 Dec).
 
 ### 5.2 Staff functions, staff modifiers and badges
 
@@ -311,7 +311,7 @@ Arabic and English through `t()`.
 
 ## 12. Still open (defaults chosen; the owner can change them later in the dashboard)
 
-- ⚠ The marked guesses in section 5: ᴺᵀ -(Full) Access unmapped, Police Academy as trainees, Jail as "jailed", Character 2 as the second slot.
+- The guesses marked ⚠ in section 5 (Police Academy as trainees, Jail as "jailed", Character 2 as the second slot) were approved by the owner on 18 Dec.
 - Salaries per grade: left at 0 until a payroll feature is asked for.
 - The first item list: starts from the items the app already uses.
 

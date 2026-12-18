@@ -10,6 +10,8 @@ Decisions the owner has made about NightOS Overlay, newest first. Each one holds
 
 **The Owner has full access to everything from the dashboard.**
 
+**The roles mapping and build plan are approved.** ᴺᵀ -(Full) Access gets the app's Admin rank (moderation, not configuration or Owner powers).
+
 ## 17 December 2026
 
 **GitHub and NightUi are the only homes of the project.** Source code, docs, decisions and PR reviews live in this repository. The running backend, its secrets and the database backups live on the NightUi server (Awtad). The owner's PC is only used to download released builds and test them in Roblox. An outside agent with access to this repo alone should be able to understand the whole project.
