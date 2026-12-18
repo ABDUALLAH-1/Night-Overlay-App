@@ -66,6 +66,12 @@ Every query path has an index:
 | `avatar_audits` | `{robloxId:1, timestamp:-1}` |
 | `money_transfers` | add `{from:1, createdAt:-1}`, `{to:1, createdAt:-1}` |
 | `vehicles` | existing `{plate}` unique, `{ownerCitizenId}` |
+| `radio_channels` | add `{owner:1}` (channel limit count) |
+| `auth_devices` | `{tokenHash:1}` (legacy device tokens, only with `LEGACY_DEVICE_TOKENS`) |
+
+MDT citizen search stays an unanchored, case-insensitive "contains" match on
+name, first/last name and citizen ID. A text index would only match whole
+words, so it is not used; revisit if `characters` grows past a few thousand.
 
 Retention: `money_transfers` and `fines` are records and are kept. Only
 `erlc_cursors` is a cache; it is tiny and needs no TTL. No TTL index is added
@@ -130,7 +136,7 @@ All nine are done on branch `data-model`.
 | **M1** | Salary was credited to `bank_accounts.balance`, which nothing shows. Change the shift engine to `$inc characters.bank`, then add the sum of each account's `CITY_PAYROLL` deposits to the matching character's `bank` once, marking the account `migratedAt`/`migratedTo`/`migratedAmount`. Left alone and reported: unmatched accounts, accounts whose history hit the old 50-entry cap (their sum is short), and citizen IDs that another Roblox account's shift used. | **Approved** by the owner, 16 Dec 13:18 |
 | **M2** | Delete the Electron-era login records from `devices`: documents with `tokenHash` + `hwid` + `user.robloxId` and **none** of the phone fields (`imei`, `phoneNumber`, `originalOwnerCitizenId`, `deviceId`). Any document with both kinds of fields stops the script. | **Approved** by the owner, 16 Dec 13:18 |
 | M3 | Remove the stale `inventory[]` and `vehicles[]` copies embedded in `characters` (never updated after creation; the app reads `inventories`/`vehicles`) | proposed, not approved |
-| M4 | Hash bank PINs (move the ATM PIN check to the server) | proposed, not approved |
+| **M4** | Hash bank PINs: `characters.pin`/`bankPin` become `characters.pinHash` (`src/services/pinHash.js`, `scrypt$salt$hash`); the bank card's `metadata.cardPin` (in `inventories` and the embedded `characters.inventory`) and `bank_accounts.pin` are removed. A PIN that is not 4 digits is not hashed and the player sets a new one. Runs after the server-side PIN check is deployed. | **Approved** by the owner, 17 Dec; not run yet |
 | M5 | Backfill missing `cash`/`bank`/`iban` on old characters (today done lazily on first transaction) | proposed, not approved |
 
 Each migration script (`backend-standalone/scripts/migrations/`):
@@ -139,4 +145,39 @@ Each migration script (`backend-standalone/scripts/migrations/`):
 2. without `--apply`, only prints the filter and the counts (dry run);
 3. is idempotent: a second run changes nothing.
 
+`node scripts/migrations/run.js restore backups-db/<id>-<time>.json` (dry run;
+`--apply` to write) puts every document of a backup back by `_id`.
+
 They run only after the code they depend on is deployed.
+
+## 7. Backups
+
+Atlas's free tier keeps no backups, and the Awtad panel can only schedule
+start/stop/restart, so the API backs itself up (`src/services/dbBackup.js`).
+With `DB_BACKUP_ENABLED=true`, it checks every hour and, when the newest file
+is a day old, streams every collection of `MONGODB_DB` into
+`backups-db/nightos-<db>-<UTC stamp>.jsonl.gz` (canonical Extended JSON, one
+document per line), keeping the newest `DB_BACKUP_KEEP` (3) files. A file past
+`DB_BACKUP_MAX_MB` (50) is dropped and the failure logged. It only reads.
+
+Restore: `node scripts/db-restore.js <file>` prints the counts;
+`--apply --db <new database>` inserts into empty collections of a new
+database. It refuses the live database, so a restore never overwrites data.
+
+The files sit on NightUi's own 1 GB disk: they protect against bad writes and
+lost data in Atlas, not against losing the NightUi server. Copy one off the
+server now and then (Awtad file download).
+
+### Running migrations on NightUi
+
+NightUi has no shell. Write `migrate.request.json` next to `index.js` with
+the Awtad file manager, then restart:
+
+```json
+{"run": ["m1", "m2", "m4"], "apply": false}
+```
+
+At start the API takes the file (renamed, so it never runs twice), logs each
+plan, and with `"apply": true` backs up to `backups-db/` and applies. The
+result is in the console log and in `migrate.result-<time>.json`. Do the dry
+run first, read the counts, then request again with `"apply": true`.
