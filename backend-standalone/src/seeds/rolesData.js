@@ -31,7 +31,8 @@ const STAFF_RANKS = [
 const g = (grade, id, label, labelAr, permissions = [], isBoss = false) => ({ grade, id, label, labelAr, salary: 0, isBoss, permissions });
 const u = (unitId, label, permissions = [], leadPermissions = []) => ({ unitId, label, permissions, leadPermissions });
 
-const LE_OFFICER = ['police.powers', 'mdt.read', 'mdt.write', 'fines.issue', 'server.command.police'];
+// ER:LC server commands are staff-only (owner, 18 Dec); ranks get them from the dashboard.
+const LE_OFFICER = ['police.powers', 'mdt.read', 'mdt.write', 'fines.issue'];
 const LE_BOSS = [...LE_OFFICER, 'police.supervise', 'mdt.warrant.issue', 'jobs.assign.own'];
 const LE_TOP = [...LE_BOSS, 'jobs.assign.law_enforcement'];
 // Units shared by every law-enforcement job (section 5.5).

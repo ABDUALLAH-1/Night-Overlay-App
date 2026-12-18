@@ -90,6 +90,8 @@ async function test(name, fn) {
     assert.ok(!has(cadet, 'mdt.write'));
     const officer = perms({}, { job: { name: 'police', grade: 1 } });
     assert.ok(has(officer, 'police.powers') && has(officer, 'mdt.write'));
+    assert.ok(!has(officer, 'server.command.police'), 'ER:LC commands are staff-only');
+    assert.ok(!has(perms({}, { job: { name: 'police', grade: 10 } }), 'server.command.police'), 'even for the chief');
     const lieutenant = perms({}, { job: { name: 'police', grade: 5 } });
     assert.ok(has(lieutenant, 'mdt.write'), 'from officer');
     assert.ok(has(lieutenant, 'mdt.warrant.issue'));
