@@ -31,6 +31,9 @@ jobs:
       - name: Module contract tests
         run: npm run test:modules
 
+      - name: Panel behaviour tests
+        run: npm run test:panels
+
       - name: Translation check (no untranslated Arabic, no new inline language checks)
         run: node scripts/check-i18n.cjs
 
