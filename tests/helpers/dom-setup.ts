@@ -10,4 +10,5 @@ g.Node = dom.window.Node;
 g.localStorage = dom.window.localStorage;
 Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
 g.Audio = dom.window.Audio;
+g.CustomEvent = dom.window.CustomEvent;
 g.IS_REACT_ACT_ENVIRONMENT = true;

@@ -279,11 +279,33 @@ export const tauriApi: NightOSOverlayAPI = {
         return {
           success: res.ok,
           conflict: res.status === 409 && body.error === 'inventory_changed',
+          // The server only accepts rearranges of items from its catalogue.
+          refused: res.status === 403 || res.status === 400,
+          error: typeof body.error === 'string' ? body.error : undefined,
           items: Array.isArray(body.items) ? body.items : undefined,
           revision: typeof body.revision === 'string' || body.revision === null ? body.revision : undefined,
         };
       } catch {
         return { success: false };
+      }
+    },
+    useItem: async (citizenId: string, slot: number, itemId: string, revision?: string | null) => {
+      try {
+        const res = await fetch(`/api/player/character/${encodeURIComponent(citizenId)}/inventory/use`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
+          body: JSON.stringify({ slot, itemId, revision }),
+        });
+        const body = await res.json().catch(() => ({}));
+        return {
+          success: res.ok && body.success !== false,
+          error: res.status === 404 && !body.error ? 'not_available' : typeof body.error === 'string' ? body.error : undefined,
+          items: Array.isArray(body.items) ? body.items : undefined,
+          revision: typeof body.revision === 'string' || body.revision === null ? body.revision : undefined,
+          metadata: body.metadata && typeof body.metadata === 'object' ? body.metadata : undefined,
+        };
+      } catch {
+        return { success: false, error: 'offline' };
       }
     },
     updateVehicleState: async (

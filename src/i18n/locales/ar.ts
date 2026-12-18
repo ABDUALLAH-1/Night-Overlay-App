@@ -149,6 +149,12 @@ export const ar: TranslationSchema = {
     empty_pocket: 'خانة شاغرة',
     quick_slots: 'الوصول السريع',
     primary_inventory: 'التخزين الأساسي',
+    item_used: 'تم استخدام الغرض',
+    item_used_desc: 'تم استخدام {label}',
+    use_failed: 'تعذر استخدام الغرض',
+    use_not_available: 'استخدام الأغراض غير متاح على السيرفر بعد.',
+    refused_title: 'تم رفض تعديل الحقيبة',
+    refused_desc: 'يمكن نقل الأغراض فقط هنا. تمت استعادة حقيبتك من السيرفر.',
   },
   map: {
     title: 'خريطة لوس سانتوس',

@@ -109,7 +109,26 @@ export interface NightOSOverlayAPI {
       citizenId: string,
       items: any[],
       revision?: string | null
-    ) => Promise<{ success: boolean; conflict?: boolean; items?: any[]; revision?: string | null }>;
+    ) => Promise<{
+      success: boolean;
+      conflict?: boolean;
+      refused?: boolean;
+      error?: string;
+      items?: any[];
+      revision?: string | null;
+    }>;
+    useItem?: (
+      citizenId: string,
+      slot: number,
+      itemId: string,
+      revision?: string | null
+    ) => Promise<{
+      success: boolean;
+      error?: string;
+      items?: any[];
+      revision?: string | null;
+      metadata?: Record<string, number>;
+    }>;
     updateVehicleState: (
       plate: string,
       state: 'stored' | 'out' | 'impounded',

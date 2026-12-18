@@ -9,15 +9,12 @@
 
 import { useSyncExternalStore } from 'react';
 import type { CharacterData, OwnedVehicle, InventoryItem, CharacterJob, CharacterFine } from '@/types';
+import { isRearrange } from './inventoryRules';
+import { adminApi } from './adminApi';
 
-// Standard Starter Inventory for newly created characters (24 total slots)
-export const DEFAULT_INVENTORY: (InventoryItem | null)[] = [
-  { id: '1', name: 'phone', label: 'NightPhone', count: 1, icon: '📱', weight: 0.3, description: 'Personal smart communication device powered by NightOS', useTime: 500 },
-  { id: '2', name: 'radio', label: 'NightRadio', count: 1, icon: '📻', weight: 0.8, description: 'Secure tactical comms frequency tuner', useTime: 1000 },
-  { id: '3', name: 'water', label: 'Water Bottle', count: 3, icon: '💧', weight: 0.5, description: 'Restores hydration (+25%)', useTime: 2000 },
-  { id: '4', name: 'burger', label: 'Burger', count: 2, icon: '🍔', weight: 0.3, description: 'Restores hunger (+30%)', useTime: 2500 },
-  ...Array(20).fill(null),
-];
+// A character with no stored inventory holds nothing: the server gives the
+// starter kit when it creates a character.
+export const EMPTY_INVENTORY: readonly (InventoryItem | null)[] = Object.freeze(Array(24).fill(null));
 
 // Fallback Blank Template when characters list is empty (clean zero slate)
 export const BLANK_CHARACTER_TEMPLATE: CharacterData = {
@@ -106,6 +103,26 @@ function setInventoryRevision(citizenId: string, revision: string | null | undef
   if (target) target.inventoryRevision = revision;
 }
 
+// The last inventory the server confirmed, per character. A save the server
+// refuses puts this copy back, so the panel never shows items the player
+// doesn't really hold.
+const confirmedInventory = new Map<string, (InventoryItem | null)[]>();
+
+/** Adopts an inventory the server answered with and remembers it as confirmed. */
+function adoptServerInventory(citizenId: string, items: unknown, revision?: string | null) {
+  if (!Array.isArray(items) || items.length !== 24) return;
+  const stored = items as (InventoryItem | null)[];
+  confirmedInventory.set(citizenId, stored);
+  updateCharacterWhere((c) => c.citizenId === citizenId, (c) => ({ ...c, inventory: stored }));
+  setInventoryRevision(citizenId, revision);
+}
+
+/** Tells the inventory panel that the server refused a change (it shows a toast). */
+function inventoryRefused(reason: string) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('night:inventory-refused', { detail: { reason } }));
+}
+
 function persistInventory(citizenId: string | undefined) {
   if (typeof window === 'undefined' || !citizenId) return;
   const save = window.nightosAPI?.db?.updateInventory;
@@ -113,11 +130,27 @@ function persistInventory(citizenId: string | undefined) {
   const run = async () => {
     const char = state.characters.find((c) => c.citizenId === citizenId);
     if (!char?.inventory) return;
-    const res = await save(citizenId, char.inventory, char.inventoryRevision);
+    const sent = char.inventory;
+    const res = await save(citizenId, sent, char.inventoryRevision);
     setInventoryRevision(citizenId, res.revision);
+    if (res.success) {
+      confirmedInventory.set(citizenId, sent);
+      return;
+    }
     if (res.conflict && Array.isArray(res.items) && res.items.length === 24) {
-      const stored = res.items as (InventoryItem | null)[];
-      updateCharacterWhere((c) => c.citizenId === citizenId, (c) => ({ ...c, inventory: stored }));
+      adoptServerInventory(citizenId, res.items, res.revision);
+      return;
+    }
+    if (res.refused) {
+      // Not a plain rearrange, or an item the catalogue doesn't know:
+      // go back to what the server holds.
+      if (Array.isArray(res.items) && res.items.length === 24) {
+        adoptServerInventory(citizenId, res.items, res.revision);
+      } else {
+        const confirmed = confirmedInventory.get(citizenId);
+        if (confirmed) updateCharacterWhere((c) => c.citizenId === citizenId, (c) => ({ ...c, inventory: confirmed }));
+      }
+      inventoryRefused(res.error || 'inventory_items_changed');
     }
   };
   const next = (inventorySaves.get(citizenId) ?? Promise.resolve())
@@ -197,6 +230,10 @@ export const gameStore = {
 
   // Set characters received from MongoDB Atlas
   setCharactersFromServer: (chars: CharacterData[]) => {
+    confirmedInventory.clear();
+    for (const c of chars) {
+      if (c.citizenId && Array.isArray(c.inventory)) confirmedInventory.set(c.citizenId, c.inventory);
+    }
     state = {
       characters: chars,
       selectedCharIndex: Math.max(0, Math.min(chars.length - 1, state.selectedCharIndex)),
@@ -659,9 +696,18 @@ export const gameStore = {
   // INVENTORY ITEM MANAGEMENT
   // ==========================================
 
-  updateInventorySlots: (slots: (InventoryItem | null)[]) => {
-    if (!Array.isArray(slots) || slots.length !== 24) return;
+  /**
+   * Rearranges the active character's inventory (move, swap, split, merge).
+   * Anything that adds, removes or changes an item is refused here, as the
+   * server refuses it; items change only through server actions.
+   */
+  updateInventorySlots: (slots: (InventoryItem | null)[]): boolean => {
+    if (!Array.isArray(slots) || slots.length !== 24) return false;
     const char = gameStore.getActiveCharacter();
+    if (!isRearrange(char.inventory || EMPTY_INVENTORY, slots)) {
+      console.warn('[GameStore] Refused an inventory change that is not a rearrange.');
+      return false;
+    }
 
     const updatedCharacters = state.characters.map((c, i) => {
       if (i !== state.selectedCharIndex) return c;
@@ -671,56 +717,28 @@ export const gameStore = {
     notify();
 
     persistInventory(char.citizenId);
+    return true;
   },
 
-  useInventoryItem: (slotIndex: number): { success: boolean; message: string } => {
+  /**
+   * Uses one of a consumable item. The server removes it and applies the
+   * effect (health, hunger, thirst); the store adopts what it answers with.
+   */
+  useInventoryItem: async (slotIndex: number): Promise<{ success: boolean; error?: string }> => {
     const char = gameStore.getActiveCharacter();
-    const inventory = char.inventory || DEFAULT_INVENTORY;
-    const item = inventory[slotIndex];
+    if (!char.citizenId) return { success: false, error: 'No active character' };
+    const item = (char.inventory || EMPTY_INVENTORY)[slotIndex];
+    if (!item) return { success: false, error: 'Slot is empty' };
+    const itemRoute = typeof window !== 'undefined' ? window.nightosAPI?.db?.useItem : undefined;
+    if (!itemRoute) return { success: false, error: 'not_available' };
 
-    if (!item) return { success: false, message: 'Slot is empty' };
-
-    let message = `Used ${item.label}`;
-    const newMetadata = { ...(char.metadata || { health: 100, armor: 0, hunger: 100, thirst: 100 }) };
-
-    if (item.name === 'water') {
-      newMetadata.thirst = Math.min(100, newMetadata.thirst + 25);
-      message = 'Consumed Water Bottle (+25% Thirst)';
-    } else if (item.name === 'burger') {
-      newMetadata.hunger = Math.min(100, newMetadata.hunger + 30);
-      message = 'Ate Burger (+30% Hunger)';
-    } else if (item.name === 'medkit') {
-      newMetadata.health = Math.min(100, newMetadata.health + 50);
-      message = 'Applied First Aid Kit (+50% Health)';
+    const res = await itemRoute(char.citizenId, slotIndex, item.name, char.inventoryRevision);
+    if (Array.isArray(res.items)) adoptServerInventory(char.citizenId, res.items, res.revision);
+    if (res.success && res.metadata) {
+      const metadata = res.metadata;
+      updateCharacterWhere((c) => c.citizenId === char.citizenId, (c) => ({ ...c, metadata: { ...(c.metadata || { health: 100, armor: 0, hunger: 100, thirst: 100 }), ...metadata } as CharacterData['metadata'] }));
     }
-
-    // Decrement item or remove if 0
-    const newSlots = [...inventory];
-    if (item.count > 1) {
-      newSlots[slotIndex] = { ...item, count: item.count - 1 };
-    } else {
-      newSlots[slotIndex] = null;
-    }
-
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i !== state.selectedCharIndex) return c;
-      return { ...c, inventory: newSlots, metadata: newMetadata };
-    });
-
-    state = { ...state, characters: updatedCharacters };
-    notify();
-
-    // Real MongoDB Atlas persistence: items + health/hunger/thirst metadata
-    if (typeof window !== 'undefined' && char.citizenId) {
-      persistInventory(char.citizenId);
-      if (window.nightosAPI?.db?.updateCharacter) {
-        window.nightosAPI.db.updateCharacter(char.citizenId, { metadata: newMetadata }).catch((err) =>
-          console.error('[GameStore] Error syncing metadata after item use to MongoDB:', err)
-        );
-      }
-    }
-
-    return { success: true, message };
+    return { success: res.success, error: res.error };
   },
 
   transferInventoryItem: async (
@@ -732,8 +750,7 @@ export const gameStore = {
     if (!char.citizenId) return { success: false, error: 'No active character' };
     if (char.citizenId === targetCitizenId) return { success: false, error: 'Cannot transfer to yourself' };
 
-    const inv = [...(char.inventory || DEFAULT_INVENTORY)];
-    const item = inv[slotIndex];
+    const item = (char.inventory || EMPTY_INVENTORY)[slotIndex];
     if (!item) return { success: false, error: 'Slot is empty' };
 
     const safeAmount = Math.max(1, Math.min(amount, item.count));
@@ -744,11 +761,7 @@ export const gameStore = {
     // The server moves the stored item; the store adopts the inventory it answers with.
     try {
       const res = await window.nightosAPI.db.transferItem(char.citizenId, targetCitizenId, slotIndex, safeAmount);
-      if (res.success && Array.isArray(res.items) && res.items.length === 24) {
-        const items = res.items as (InventoryItem | null)[];
-        updateCharacterWhere((c) => c.citizenId === char.citizenId, (c) => ({ ...c, inventory: items }));
-        setInventoryRevision(char.citizenId, res.revision);
-      }
+      if (res.success) adoptServerInventory(char.citizenId, res.items, res.revision);
       return { success: res.success, error: res.error };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Transfer failed' };
@@ -761,7 +774,7 @@ export const gameStore = {
 
   hasItem: (itemName: string): boolean => {
     const char = gameStore.getActiveCharacter();
-    const inv = char.inventory || DEFAULT_INVENTORY;
+    const inv = char.inventory || EMPTY_INVENTORY;
     const target = itemName.toLowerCase().trim();
     return inv.some((slot) => {
       if (!slot) return false;
@@ -794,37 +807,22 @@ export const gameStore = {
     }
   },
 
-  toggleInventoryItem: (itemDef: { name: string; label: string; icon: string; weight: number }) => {
+  /**
+   * Dev menu: gives or takes one item through the staff item routes. The
+   * server checks `items.grant.<category>` / `items.remove.<category>` and
+   * answers with the stored inventory.
+   */
+  toggleInventoryItem: async (itemId: string): Promise<{ success: boolean; error?: string }> => {
     const char = gameStore.getActiveCharacter();
-    const inv = [...(char.inventory || DEFAULT_INVENTORY)];
-    const existingIndex = inv.findIndex((slot) => slot && slot.name.toLowerCase() === itemDef.name.toLowerCase());
-
-    if (existingIndex !== -1) {
-      // Remove item
-      inv[existingIndex] = null;
-    } else {
-      // Add item to first empty slot
-      const emptyIndex = inv.findIndex((slot) => slot === null);
-      if (emptyIndex !== -1) {
-        inv[emptyIndex] = {
-          id: `item_${Date.now()}`,
-          name: itemDef.name,
-          label: itemDef.label,
-          count: 1,
-          icon: itemDef.icon,
-          weight: itemDef.weight,
-        };
-      }
-    }
-
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i !== state.selectedCharIndex) return c;
-      return { ...c, inventory: inv };
+    if (!char.citizenId) return { success: false, error: 'No active character' };
+    const held = (char.inventory || EMPTY_INVENTORY).some((slot) => slot?.name === itemId);
+    const res = await adminApi.changeItems(char.citizenId, held ? 'remove' : 'grant', {
+      itemId,
+      amount: 1,
+      reason: 'Dev menu toggle',
     });
-    state = { ...state, characters: updatedCharacters };
-    notify();
-
-    persistInventory(char.citizenId);
+    if (res.ok) adoptServerInventory(char.citizenId, res.data.items, res.data.revision);
+    return { success: res.ok, error: res.ok ? undefined : res.error };
   },
 };
 
