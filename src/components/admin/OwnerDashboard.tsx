@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { motion } from 'framer-motion';
-import { Activity, Briefcase, ClipboardList, KeyRound, LayoutDashboard, Shield, Users, X } from 'lucide-react';
+import { Activity, Briefcase, ClipboardList, KeyRound, LayoutDashboard, Link2, Package, Shield, Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { usePermissions } from '@/lib/permissions';
@@ -12,8 +12,10 @@ import { useLocalLabel } from './common';
 import { AuditSection } from './sections/AuditSection';
 import { RolesSection } from './roles/RolesSection';
 import { DepartmentsSection } from './sections/DepartmentsSection';
+import { MappingsSection } from './sections/MappingsSection';
+import { ItemsSection } from './sections/ItemsSection';
 
-export type DashboardSectionId = 'overview' | 'staff' | 'citizens' | 'departments' | 'roles' | 'audit';
+export type DashboardSectionId = 'overview' | 'staff' | 'citizens' | 'departments' | 'roles' | 'mapping' | 'items' | 'audit';
 
 interface SectionDef {
   id: DashboardSectionId;
@@ -38,6 +40,8 @@ export const DASHBOARD_SECTIONS: readonly SectionDef[] = [
     permission: ['jobs.assign.any', 'jobs.assign.law_enforcement'],
   },
   { id: 'roles', title: 'admin.section_roles', icon: KeyRound, permission: 'admin.roles.edit' },
+  { id: 'mapping', title: 'admin.section_mapping', icon: Link2, permission: 'admin.mappings.edit' },
+  { id: 'items', title: 'admin.section_items', icon: Package, permission: 'admin.items.edit' },
   { id: 'audit', title: 'admin.section_audit', icon: ClipboardList, permission: 'admin.audit.view' },
 ];
 
@@ -134,6 +138,8 @@ export function OwnerDashboard({ isOpen, onClose }: { isOpen: boolean; onClose: 
                 {active === 'citizens' && <CitizensSection onOpenPlayer={openPlayer} />}
                 {active === 'departments' && <DepartmentsSection />}
                 {active === 'roles' && <RolesSection />}
+                {active === 'mapping' && <MappingsSection />}
+                {active === 'items' && <ItemsSection />}
                 {active === 'audit' && <AuditSection />}
               </>
             )}
