@@ -2,8 +2,10 @@
 // ============================================================
 // Runs one data migration against the database in MONGO_URI / MONGODB_URI.
 //
-//   node scripts/migrations/run.js <m1|m2>            dry run: prints the plan
-//   node scripts/migrations/run.js <m1|m2> --apply    backs up, then applies
+//   node scripts/migrations/run.js <m1|m2|m4>            dry run: prints the plan
+//   node scripts/migrations/run.js <m1|m2|m4> --apply    backs up, then applies
+//   node scripts/migrations/run.js restore <backup.json> [--apply]
+//       puts every document of a migration backup back as it was (by _id)
 //
 // Before applying, every document the migration will touch is exported as
 // Extended JSON to backups-db/<id>-<timestamp>.json next to the repository
@@ -19,9 +21,12 @@ const { MongoClient, BSON } = require('mongodb');
 const MIGRATIONS = {
   m1: require('./m1-salary-to-character-bank'),
   m2: require('./m2-remove-electron-logins'),
+  m4: require('./m4-hash-bank-pins'),
 };
 
-const BACKUP_DIR = path.resolve(__dirname, '../../../backups-db');
+// The working directory, so it lands inside the server's own folder on NightUi
+// (backups-db/ is ignored by git wherever it sits).
+const BACKUP_DIR = path.resolve(process.env.MIGRATION_BACKUP_DIR || path.join(process.cwd(), 'backups-db'));
 
 function backup(migration, docs) {
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
@@ -32,8 +37,26 @@ function backup(migration, docs) {
   return { file, counts };
 }
 
+/** Replaces each backed-up document by _id (re-inserting deleted ones). */
+async function restoreBackup(db, docs) {
+  const counts = {};
+  for (const [name, list] of Object.entries(docs)) {
+    counts[name] = 0;
+    for (const doc of list) {
+      await db.collection(name).replaceOne({ _id: doc._id }, doc, { upsert: true });
+      counts[name]++;
+    }
+  }
+  return counts;
+}
+
+function readBackupFile(file) {
+  return BSON.EJSON.parse(fs.readFileSync(file, 'utf8'), { relaxed: false });
+}
+
 async function main() {
   const [key, ...flags] = process.argv.slice(2);
+  if (key === 'restore') return restoreMain(flags);
   const migration = MIGRATIONS[key];
   if (!migration) {
     console.error(`Usage: node scripts/migrations/run.js <${Object.keys(MIGRATIONS).join('|')}> [--apply]`);
@@ -72,7 +95,33 @@ async function main() {
   }
 }
 
-main().catch((err) => {
+async function restoreMain(flags) {
+  const file = flags.find((f) => !f.startsWith('--'));
+  if (!file || !fs.existsSync(file)) {
+    console.error('Usage: node scripts/migrations/run.js restore <backups-db/<id>-<time>.json> [--apply]');
+    process.exit(2);
+  }
+  const docs = readBackupFile(file);
+  for (const [name, list] of Object.entries(docs)) console.log(`  ${name}: ${list.length} document(s)`);
+  if (!flags.includes('--apply')) {
+    console.log('\nDry run only. Nothing was changed. Pass --apply to put these documents back.');
+    return;
+  }
+  const uri = (process.env.MONGO_URI || process.env.MONGODB_URI || '').trim();
+  const dbName = (process.env.MONGODB_DB || 'night_town_rp').trim();
+  if (!uri) throw new Error('MONGO_URI (or MONGODB_URI) is not set.');
+  const client = new MongoClient(uri, { serverSelectionTimeoutMS: 15000 });
+  await client.connect();
+  try {
+    console.log(`Restored into ${dbName}: ${JSON.stringify(await restoreBackup(client.db(dbName), docs))}`);
+  } finally {
+    await client.close();
+  }
+}
+
+if (require.main !== module) {
+  module.exports = { restoreBackup, readBackupFile, backup, MIGRATIONS };
+} else main().catch((err) => {
   console.error(`Migration failed: ${err.message}`);
   process.exit(1);
 });
