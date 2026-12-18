@@ -44,6 +44,26 @@ POST /api/auth/login/poll   -> pending | error | { token, account } (once)
 
 Refusal codes (each with `message` and `messageAr`): `not_member`, `blocked_role`, `not_whitelisted`, `nightbot_link_missing`, `nightbot_link_mismatch`, `roblox_excluded`, `roblox_linked_elsewhere`, `discord_linked_elsewhere`, `banned`, `session_invalid`, `legacy_token_retired`.
 
+## Staff rank and permissions (docs/ROLES-PERMISSIONS.md)
+
+At sign-in and at every whitelist re-check, the member's Discord roles are turned into the account's staff rank, badges, licences, records and denies (`accounts.discordSync`, `accounts.staffRank`) through `role_mappings`. A rank change writes an `admin_audit` row. The first time the bot reads the server's roles, the approved mapping is stored against their ids (insert-only).
+
+`GET /api/auth/me` (optionally `?citizenId=` of one of the caller's characters, to include that character's job and gang) adds to `account`:
+
+```json
+{
+  "staffRank": { "rankId": "admin", "label": "Admin", "labelAr": "أدمن", "level": 60 },
+  "permissions": ["admin.dashboard", "admin.warn", "server.command.basic"],
+  "deny": [],
+  "badges": ["supporter"],
+  "licences": ["weapon"],
+  "records": { "pdWarn": 1 },
+  "citizenId": "NT-1234"
+}
+```
+
+The Owner gets `"permissions": ["*"]`. The UI shows or hides by these keys; the server checks them again on every route.
+
 ## Whitelist after sign-in
 
 With `DISCORD_BOT_TOKEN` (NightBot's token, shared), the bot re-reads the member at `/api/auth/me` and at most every 6 hours per session on any request. Lost the whitelist, got a blocked role or left the server: the session is revoked and the request answers 403 with the reason. If Discord cannot be reached the session stays and the check runs again 10 minutes later. Without a bot token the gate runs only at sign-in (startup logs a warning).
@@ -64,6 +84,7 @@ With `DISCORD_BOT_TOKEN` (NightBot's token, shared), the bot re-reads the member
 | `NIGHTBOT_DB_NAME` | Default `nightbot` (same cluster, read only) |
 | `ALLOW_UNLINKED_DISCORD` | Default `false` |
 | `LEGACY_DEVICE_TOKENS` | Default `false`. `true` keeps old `nightos_dt_` device tokens and raw Roblox tokens working during a rollout. |
+| `OWNER_DISCORD_IDS` | Comma list of Discord user ids that always hold every permission (the Owner cannot be locked out by a role change) |
 
 At startup the backend resolves the server and roles and logs the mapping (names and ids, never the token). A role that is not found keeps sign-in at 503. `node scripts/list-discord-roles.js` prints the server's role names and ids.
 

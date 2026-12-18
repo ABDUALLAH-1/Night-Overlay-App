@@ -104,6 +104,8 @@ function getAuthConfig() {
     nightbotDbName: env('NIGHTBOT_DB_NAME') || 'nightbot',
     allowUnlinkedDiscord: env('ALLOW_UNLINKED_DISCORD') === 'true',
     legacyDeviceTokens: env('LEGACY_DEVICE_TOKENS') === 'true',
+    // Discord user ids that are always Owner (full access, no deny applies).
+    ownerDiscordIds: env('OWNER_DISCORD_IDS').split(',').map((id) => id.trim()).filter((id) => /^\d{5,25}$/.test(id)),
     missing,
     configured: missing.length === 0,
   };
@@ -142,6 +144,7 @@ function sanitizedAuth(auth) {
     missing: auth.missing,
     memberRecheck: Boolean(auth.discord.botToken),
     legacyDeviceTokens: auth.legacyDeviceTokens,
+    owners: auth.ownerDiscordIds.length,
   };
 }
 

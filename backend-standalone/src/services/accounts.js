@@ -7,6 +7,7 @@
 const crypto = require('node:crypto');
 const logger = require('../logger');
 const { ProviderError, memberByBot, memberRefusal } = require('./oauthProviders');
+const { syncDiscordRoles } = require('./permissions/sync');
 
 const SESSION_TOKEN_PREFIX = 'nightos_st_';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -208,8 +209,10 @@ async function recheckMember(db, { cfg, gate }, account, session, force) {
   }
 
   let code;
+  let member;
   try {
-    code = memberRefusal(await memberByBot(cfg.discord.botToken, gate.guildId, account.discord.id), gate);
+    member = await memberByBot(cfg.discord.botToken, gate.guildId, account.discord.id);
+    code = memberRefusal(member, gate);
   } catch (err) {
     if (!(err instanceof ProviderError)) throw err;
     // Discord being down is not the player's fault: keep the session, retry soon.
@@ -229,6 +232,8 @@ async function recheckMember(db, { cfg, gate }, account, session, force) {
       },
     }
   );
+  // Ranks, units and modifiers follow the Discord roles at every check.
+  if (!code && member) await syncDiscordRoles(db, { cfg, gate }, account, member.roles);
   return code;
 }
 

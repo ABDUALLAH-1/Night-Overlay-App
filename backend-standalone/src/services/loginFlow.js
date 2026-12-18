@@ -10,6 +10,7 @@ const crypto = require('node:crypto');
 const logger = require('../logger');
 const providers = require('./oauthProviders');
 const accounts = require('./accounts');
+const { syncDiscordRoles } = require('./permissions/sync');
 const nightbot = require('./nightbotLink');
 
 const LOGIN_TTL_MS = 10 * 60 * 1000;
@@ -135,12 +136,14 @@ async function handleCallback(ctx, provider, query) {
   }
 
   let identity;
+  let memberRoles = null;
   try {
     if (provider === 'roblox') {
       identity = await providers.robloxIdentity(cfg, { code, verifier });
     } else {
       const result = await providers.discordIdentity(cfg, gate, { code, verifier });
       identity = result.identity;
+      memberRoles = result.member ? result.member.roles : null;
       const refusalCode = providers.memberRefusal(result.member, gate);
       if (refusalCode) {
         await accounts.audit(db, { type: 'sign_in_refused', reason: refusalCode, accountId: null, discordId: identity.id });
@@ -157,7 +160,7 @@ async function handleCallback(ctx, provider, query) {
 
   const updated = await db.collection(COLLECTION).findOneAndUpdate(
     { loginId, status: 'pending' },
-    { $set: { [`${provider}.identity`]: identity, lastError: null } },
+    { $set: { [`${provider}.identity`]: identity, ...(memberRoles ? { 'discord.memberRoles': memberRoles } : {}), lastError: null } },
     { returnDocument: 'after' }
   );
   if (updated?.discord?.identity && updated?.roblox?.identity) await finishLogin(ctx, updated);
@@ -189,6 +192,9 @@ async function finishLogin(ctx, request) {
 
   const { account, refusal } = await accounts.linkAccount(db, { discord, roblox });
   if (refusal) return finishWithRefusal(db, request.loginId, refusal);
+  if (Array.isArray(request.discord.memberRoles)) {
+    await syncDiscordRoles(db, { cfg: ctx.cfg, gate: ctx.gate }, account, request.discord.memberRoles);
+  }
 
   await db.collection(COLLECTION).updateOne(
     { loginId: request.loginId, status: 'pending' },

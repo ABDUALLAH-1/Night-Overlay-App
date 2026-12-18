@@ -137,23 +137,28 @@ async function verifyRobloxAccessToken(token) {
   }
 }
 
-// Job ids (job.name, assigned in the database) that grant police powers.
+// Police powers come from the job (job.name, assigned on the server): the
+// built-in police ids below, any job whose grades give `police.powers` in the
+// permission config, and the ids in POLICE_JOB_IDS.
 // Matched exactly, case-insensitive; the label is display text and never counts.
-// POLICE_JOB_IDS (comma list) replaces the list when set.
 const DEFAULT_POLICE_JOB_IDS = ['police', 'sheriff', 'state_police', 'highway_patrol', 'swat'];
 
-function policeJobIds() {
-  const fromEnv = String(process.env.POLICE_JOB_IDS || '')
+function extraPoliceJobIds() {
+  return String(process.env.POLICE_JOB_IDS || '')
     .split(',')
     .map((id) => id.trim().toLowerCase())
     .filter(Boolean);
-  return fromEnv.length ? fromEnv : DEFAULT_POLICE_JOB_IDS;
 }
 
 function isPoliceJob(job) {
   if (!job) return false;
   const id = String(typeof job === 'string' ? job : job.name ?? '').trim().toLowerCase();
-  return Boolean(id) && policeJobIds().includes(id);
+  if (!id) return false;
+  if (DEFAULT_POLICE_JOB_IDS.includes(id) || extraPoliceJobIds().includes(id)) return true;
+  // Required here, not at the top: the permission modules load the config module chain.
+  const { currentConfig } = require('../services/permissions/store');
+  const { jobPermissions, covers } = require('../services/permissions/engine');
+  return jobPermissions(currentConfig(), job).some((key) => covers(key, 'police.powers'));
 }
 
 function extractBearerToken(req) {
@@ -360,12 +365,26 @@ function requireCitizen(req, res, next) {
 /**
  * Middleware: Enforces that the authenticated citizen is a police officer.
  */
-function requirePolice(req, res, next) {
-  if (!req.citizen || !isPoliceJob(req.citizen.job)) {
-    return res.status(403).json({
+async function requirePolice(req, res, next) {
+  const refuse = () =>
+    res.status(403).json({
       error: 'police_required',
       message: 'Only registered Law Enforcement Officers may access MDT data.',
     });
+  if (!req.citizen || !isPoliceJob(req.citizen.job)) return refuse();
+  // With an account, its Discord modifiers apply too (e.g. Suspended From
+  // Police denies police.*). Only a deny refuses here, so officers whose grade
+  // predates the grade ladder keep their access.
+  if (req.account) {
+    try {
+      const { permissionsOf } = require('./permissions');
+      const { covers } = require('../services/permissions/engine');
+      const perms = await permissionsOf(req);
+      if (!perms.owner && perms.deny.some((key) => covers(key, 'police.powers'))) return refuse();
+    } catch (err) {
+      logger.error('[Auth] Police permission check failed:', { error: err.message }, req.id);
+      return res.status(500).json({ error: 'internal_error' });
+    }
   }
   next();
 }

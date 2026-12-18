@@ -23,6 +23,35 @@ const accounts = require('../services/accounts');
 const { getGate } = require('../services/discordGate');
 const loginFlow = require('../services/loginFlow');
 const { CSP, renderLoginPage, renderInvalidPage } = require('../services/loginPage');
+const { getPermissionConfig } = require('../services/permissions/store');
+const { effectivePermissions } = require('../services/permissions/engine');
+
+const CITIZEN_ID = /^[A-Za-z0-9_-]{1,40}$/;
+
+/**
+ * What the app shows about the account's rank: the staff rank, the effective
+ * permissions (for ?citizenId= when the account owns it), badges and licences.
+ * Display only: every route checks permissions itself.
+ */
+async function accessOf(db, account, citizenId) {
+  const config = await getPermissionConfig(db);
+  let character = null;
+  if (db && typeof citizenId === 'string' && CITIZEN_ID.test(citizenId)) {
+    character = await db.collection('characters').findOne({ citizenId, robloxId: String(account.roblox.id) });
+  }
+  const perms = effectivePermissions(config, { account, character, ownerDiscordIds: getAuthConfig().ownerDiscordIds });
+  const rank = config.staffRanks.find((r) => r.rankId === perms.rankId) || { rankId: 'player', label: 'Player', labelAr: 'لاعب', level: 0 };
+  const synced = account.discordSync || {};
+  return {
+    staffRank: { rankId: rank.rankId, label: rank.label, labelAr: rank.labelAr ?? null, level: rank.level },
+    permissions: perms.owner ? ['*'] : perms.allow,
+    deny: perms.owner ? [] : perms.deny,
+    badges: synced.badges || [],
+    licences: synced.licences || [],
+    records: synced.records || {},
+    citizenId: character ? character.citizenId : null,
+  };
+}
 
 const router = express.Router();
 
@@ -166,8 +195,9 @@ router.get('/api/auth/me', publicLimiter, async (req, res) => {
       return res.status(resolved.status).json(resolved.body);
     }
     setSessionCookie(res, token);
+    const access = await accessOf(getDb(), resolved.account, req.query?.citizenId);
     res.json({
-      account: accounts.publicAccount(resolved.account),
+      account: { ...accounts.publicAccount(resolved.account), ...access },
       session: {
         sessionId: resolved.session.sessionId,
         deviceLabel: resolved.session.deviceLabel,
