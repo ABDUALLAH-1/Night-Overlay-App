@@ -17,9 +17,17 @@ const {
   inventoryRevision,
   saveInventory,
   giveItem,
-  updatePin,
+  pinStateOf,
+  getPinState,
+  setPin,
+  verifyAtmPin,
   setVehicleState,
 } = require('../services/characterData');
+const { hashPin, isValidPin } = require('../services/pinHash');
+const { createRateLimiter } = require('../middleware/rateLimiter');
+
+// PIN guesses are also capped per IP, on top of the per-character lock.
+const pinLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 20, name: 'pin' });
 
 // The job grants police powers (MDT data, ER:LC server commands), so players
 // cannot set it themselves in production; there it is assigned in the database.
@@ -34,7 +42,7 @@ const router = express.Router();
 /**
  * Builds the standard starter inventory (24 slots)
  */
-function buildStarterInventory(citizenId, characterName, dateOfBirth, gender, deviceId, imei, phoneNumber, iban, pin, isPolice = false) {
+function buildStarterInventory(citizenId, characterName, dateOfBirth, gender, deviceId, imei, phoneNumber, iban, isPolice = false) {
   const items = [
     {
       id: `item_phone_${citizenId}`,
@@ -80,7 +88,6 @@ function buildStarterInventory(citizenId, characterName, dateOfBirth, gender, de
         cardNumber: `4532-8819-${Math.floor(1000 + Math.random() * 9000)}-${citizenId.padStart(4, '0')}`,
         iban,
         accountHolder: characterName,
-        cardPin: pin,
       },
     },
     {
@@ -181,8 +188,8 @@ router.get('/api/player/:robloxId/characters', protectedLimiter, requireAuth, as
           bank: char.bank ?? 5000,
           crypto: char.crypto ?? 0,
           iban: char.iban || `OK${String(char.citizenId).padStart(6, '0')}`,
-          pin: char.pin || char.bankPin || '1234',
-          bankPin: char.bankPin || char.pin || '1234',
+          // The PIN and its hash never leave the server; only whether one is set.
+          pinSet: pinStateOf(char).pinSet,
           job: char.job || {
             name: char.jobName || 'unemployed',
             label: char.jobLabel || 'Civilian',
@@ -273,7 +280,8 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
       citizenId = String(Math.floor(1000 + Math.random() * 9000));
     }
 
-    const pin = typeof requestedPin === 'string' && /^\d{4}$/.test(requestedPin) ? requestedPin : '1234';
+    // No default PIN: without a valid one the character must set it before using an ATM.
+    const pinHash = isValidPin(requestedPin) ? await hashPin(requestedPin) : null;
     const iban = `OK${citizenId.padStart(6, '0')}`;
     const deviceId = `dev_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const imei = `35${Math.floor(1000000000000 + Math.random() * 9000000000000)}`;
@@ -291,7 +299,6 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
       imei,
       phoneNumber,
       iban,
-      pin,
       isPolice
     );
 
@@ -310,8 +317,7 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
       bank: 5000,
       crypto: 0,
       iban,
-      pin,
-      bankPin: pin,
+      ...(pinHash ? { pinHash, pinChangedAt: new Date() } : {}),
       shirtId: '',
       pantsId: '',
       headId: '',
@@ -363,7 +369,7 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
           imei,
           phoneNumber,
           originalOwnerCitizenId: citizenId,
-          passcode: pin,
+          passcode: null,
           createdAt: new Date(),
         },
       },
@@ -378,7 +384,6 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
           _id: iban,
           iban,
           citizenId,
-          pin,
           balance: 5000,
           createdAt: new Date(),
         },
@@ -387,7 +392,8 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
     );
 
     logger.info(`[Characters] Created new character #${citizenId} for roblox:${requestedRobloxId}`, {}, req.id);
-    res.json({ success: true, character: newChar });
+    const { pinHash: _pinHash, _id, ...publicChar } = newChar;
+    res.json({ success: true, character: { ...publicChar, pinSet: Boolean(pinHash) } });
   } catch (err) {
     logger.error('[Characters] Create failed:', { error: err.message }, req.id);
     res.status(500).json({ error: 'internal_error' });
@@ -588,15 +594,48 @@ router.post(
 );
 
 /**
+ * GET /api/player/character/:citizenId/pin
+ * -> { pinSet, locked, lockedUntil }. Never the PIN or its hash.
+ */
+router.get(
+  '/api/player/character/:citizenId/pin',
+  protectedLimiter,
+  requireAuth,
+  characterDataRoute('PIN state', (db, req) => getPinState(db, { citizenId: citizenOf(req), robloxId: req.robloxUser.id }))
+);
+
+/**
  * POST /api/player/character/:citizenId/pin
- * Body: { pin } — 4 digits.
+ * Body: { pin, currentPin? } — 4 digits. currentPin is required once a PIN is
+ * set; a wrong one counts towards the lock.
  */
 router.post(
   '/api/player/character/:citizenId/pin',
   protectedLimiter,
+  pinLimiter,
   requireAuth,
-  characterDataRoute('PIN update', (db, req) =>
-    updatePin(db, { citizenId: citizenOf(req), robloxId: req.robloxUser.id, pin: req.body?.pin })
+  characterDataRoute('PIN set', (db, req) =>
+    setPin(db, {
+      citizenId: citizenOf(req),
+      robloxId: req.robloxUser.id,
+      pin: req.body?.pin,
+      currentPin: req.body?.currentPin,
+    })
+  )
+);
+
+/**
+ * POST /api/player/character/:citizenId/pin/verify
+ * Body: { pin }. -> { atmSessionUntil } on a match; 403 pin_incorrect with
+ * attemptsLeft; 423 pin_locked after 5 wrong PINs (15 minutes); 409 pin_not_set.
+ */
+router.post(
+  '/api/player/character/:citizenId/pin/verify',
+  protectedLimiter,
+  pinLimiter,
+  requireAuth,
+  characterDataRoute('PIN verify', (db, req) =>
+    verifyAtmPin(db, { citizenId: citizenOf(req), robloxId: req.robloxUser.id, pin: req.body?.pin })
   )
 );
 

@@ -287,7 +287,8 @@ export const gameStore = {
       state.characters.length === 0 ? 'main' : 'secondary';
 
     const citizenId = newChar.citizenId || String(Math.floor(100 + Math.random() * 900));
-    const pin = newChar.pin || newChar.bankPin || '1234';
+    // No default PIN: without one the player sets it at the first ATM visit.
+    const pin = /^\d{4}$/.test(String(newChar.pin ?? '')) ? String(newChar.pin) : undefined;
     const iban = newChar.iban || `OK${citizenId.padStart(6, '0')}`;
     const deviceId = `dev_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const imei = `35${Math.floor(1000000000000 + Math.random() * 9000000000000)}`;
@@ -340,7 +341,6 @@ export const gameStore = {
           cardNumber: `4532-8819-${Math.floor(1000 + Math.random() * 9000)}-${citizenId.padStart(4, '0')}`,
           iban,
           accountHolder: newChar.name,
-          cardPin: pin,
         },
       },
       {
@@ -380,7 +380,6 @@ export const gameStore = {
       robloxId,
       iban,
       pin,
-      bankPin: pin,
       personaType: newChar.personaType || personaType,
       dateOfBirth: newChar.dateOfBirth || '2000-01-01',
       gender: newChar.gender || 'male',
@@ -464,70 +463,26 @@ export const gameStore = {
     }
   },
 
-  updatePin: (newPin: string): boolean => {
-    const active = gameStore.getActiveCharacter();
-    if (!active || !active.citizenId) return false;
-    const cleanPin = String(newPin).trim();
-    if (!/^\d{4}$/.test(cleanPin)) return false;
-
-    // Update in-memory state
-    const updatedChars = state.characters.map((c, idx) => {
-      if (idx === state.selectedCharIndex) {
-        const updatedInv = (c.inventory || []).map((it) => {
-          if (it && it.name === 'bank_card') {
-            return {
-              ...it,
-              metadata: {
-                ...(it.metadata || {}),
-                cardPin: cleanPin,
-              },
-            };
-          }
-          return it;
-        });
-
+  // The server stored a new PIN (atmPinApi.set). It keeps only a hash, so the
+  // local copy drops every plaintext PIN and picks up the inventory revision
+  // (the bank card item changed on the server).
+  pinSaved: (citizenId: string, revision?: string | null) => {
+    updateCharacterWhere(
+      (c) => c.citizenId === citizenId,
+      (c) => {
+        const { pin: _pin, bankPin: _bankPin, ...rest } = c;
         return {
-          ...c,
-          pin: cleanPin,
-          bankPin: cleanPin,
-          inventory: updatedInv,
+          ...rest,
+          pinSet: true,
+          inventory: c.inventory?.map((it) => {
+            if (!it || it.name !== 'bank_card' || !it.metadata || !('cardPin' in it.metadata)) return it;
+            const { cardPin: _cardPin, ...metadata } = it.metadata;
+            return { ...it, metadata };
+          }),
         };
       }
-      return c;
-    });
-
-    state = { ...state, characters: updatedChars };
-    notify();
-
-    // The server refuses anything but 4 digits; put the old PIN back if it does.
-    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateCharacterPin) {
-      const oldCardPin = active.inventory?.find((it) => it?.name === 'bank_card')?.metadata?.cardPin;
-      // Only the PIN is put back: items used meanwhile stay as they are.
-      const restore = () =>
-        updateCharacterWhere(
-          (c) => c.citizenId === active.citizenId,
-          (c) => ({
-            ...c,
-            pin: active.pin,
-            bankPin: active.bankPin,
-            inventory: c.inventory?.map((it) =>
-              it && it.name === 'bank_card' ? { ...it, metadata: { ...(it.metadata || {}), cardPin: oldCardPin } } : it
-            ),
-          })
-        );
-      window.nightosAPI.db
-        .updateCharacterPin(active.citizenId, cleanPin)
-        .then((saved) => {
-          if (saved.success) setInventoryRevision(active.citizenId, saved.revision);
-          else restore();
-        })
-        .catch((err) => {
-          console.error('[GameStore] Failed to update PIN:', err);
-          restore();
-        });
-    }
-
-    return true;
+    );
+    setInventoryRevision(citizenId, revision);
   },
 
   // ==========================================
@@ -911,7 +866,7 @@ export function useGameStore() {
     setJob: gameStore.setJob,
     toggleInventoryItem: gameStore.toggleInventoryItem,
     syncFromMongo: gameStore.syncFromMongo,
-    updatePin: gameStore.updatePin,
+    pinSaved: gameStore.pinSaved,
     transferInventoryItem: gameStore.transferInventoryItem,
     resetSession: gameStore.resetSession,
   };

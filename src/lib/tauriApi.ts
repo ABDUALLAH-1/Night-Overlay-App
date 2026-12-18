@@ -302,19 +302,6 @@ export const tauriApi: NightOSOverlayAPI = {
         return false;
       }
     },
-    updateCharacterPin: async (citizenId: string, newPin: string) => {
-      try {
-        const res = await fetch(`/api/player/character/${encodeURIComponent(citizenId)}/pin`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
-          body: JSON.stringify({ pin: newPin }),
-        });
-        const body = await res.json().catch(() => ({}));
-        return { success: res.ok, revision: typeof body.revision === 'string' ? body.revision : undefined };
-      } catch {
-        return { success: false };
-      }
-    },
     transferItem: async (fromCitizenId: string, toCitizenId: string, fromSlotIndex: number, amount = 1) => {
       try {
         const res = await fetch(`/api/player/character/${encodeURIComponent(fromCitizenId)}/inventory/give`, {
