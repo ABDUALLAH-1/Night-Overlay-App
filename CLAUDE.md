@@ -53,6 +53,7 @@ npm run lint && npm run build           # front end
 node scripts/check-i18n.cjs             # Arabic/English strings; blocks new inline language === 'ar'
 npm run test:avatar
 npm run test:modules                    # module contract
+npm run test:panels                     # panel gating, close-all, error isolation
 cd backend-standalone && npm test       # backend, mocked, no DB
 cd src-tauri && cargo clippy -j1 --all-targets -- -D warnings   # Rust (one build at a time)
 npm run test:rust
