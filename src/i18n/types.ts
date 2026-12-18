@@ -548,6 +548,11 @@ export interface TranslationSchema {
     priority_request: string;
   };
   admin: {
+    dept_member: string;
+    dept_units: string;
+    dept_citizen_id: string;
+    dept_fire: string;
+    error_boss_required: string;
     ban_days: string;
     char_set_job: string;
     char_set_gang: string;

@@ -548,6 +548,11 @@ export const en: TranslationSchema = {
     priority_request: 'Request a priority',
   },
   admin: {
+    dept_member: 'Member',
+    dept_units: 'Units',
+    dept_citizen_id: 'Citizen ID',
+    dept_fire: 'Fire (no job)',
+    error_boss_required: 'Only a boss of this job can do this.',
     ban_days: 'Days (empty = permanent)',
     char_set_job: 'Set job',
     char_set_gang: 'Set gang',

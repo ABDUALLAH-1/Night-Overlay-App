@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { motion } from 'framer-motion';
-import { Activity, ClipboardList, KeyRound, LayoutDashboard, Shield, Users, X } from 'lucide-react';
+import { Activity, Briefcase, ClipboardList, KeyRound, LayoutDashboard, Shield, Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { usePermissions } from '@/lib/permissions';
@@ -11,15 +11,16 @@ import { PlayerPage } from './sections/PlayerPage';
 import { useLocalLabel } from './common';
 import { AuditSection } from './sections/AuditSection';
 import { RolesSection } from './roles/RolesSection';
+import { DepartmentsSection } from './sections/DepartmentsSection';
 
-export type DashboardSectionId = 'overview' | 'staff' | 'citizens' | 'roles' | 'audit';
+export type DashboardSectionId = 'overview' | 'staff' | 'citizens' | 'departments' | 'roles' | 'audit';
 
 interface SectionDef {
   id: DashboardSectionId;
   title: TranslationKey;
   icon: ComponentType<{ className?: string }>;
-  /** Shown only with this key; the server refuses the data anyway. */
-  permission: string;
+  /** Shown only with this key (or any of these keys); the server refuses the data anyway. */
+  permission: string | readonly string[];
 }
 
 /**
@@ -30,13 +31,21 @@ export const DASHBOARD_SECTIONS: readonly SectionDef[] = [
   { id: 'overview', title: 'admin.section_overview', icon: LayoutDashboard, permission: 'admin.dashboard' },
   { id: 'staff', title: 'admin.section_staff', icon: Shield, permission: 'admin.players.view' },
   { id: 'citizens', title: 'admin.section_citizens', icon: Users, permission: 'admin.players.view' },
+  {
+    id: 'departments',
+    title: 'admin.section_departments',
+    icon: Briefcase,
+    permission: ['jobs.assign.any', 'jobs.assign.law_enforcement'],
+  },
   { id: 'roles', title: 'admin.section_roles', icon: KeyRound, permission: 'admin.roles.edit' },
   { id: 'audit', title: 'admin.section_audit', icon: ClipboardList, permission: 'admin.audit.view' },
 ];
 
 /** Sections the given keys may see, in menu order. */
 export function visibleSections(can: (key: string) => boolean): SectionDef[] {
-  return DASHBOARD_SECTIONS.filter((s) => can(s.permission));
+  // No dashboard at all without admin.dashboard (a deny such as vacation removes it).
+  if (!can('admin.dashboard')) return [];
+  return DASHBOARD_SECTIONS.filter((s) => (typeof s.permission === 'string' ? [s.permission] : s.permission).some(can));
 }
 
 export function OwnerDashboard({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
@@ -123,6 +132,7 @@ export function OwnerDashboard({ isOpen, onClose }: { isOpen: boolean; onClose: 
                 {active === 'overview' && <OverviewSection />}
                 {active === 'staff' && <StaffSection onOpenPlayer={openPlayer} />}
                 {active === 'citizens' && <CitizensSection onOpenPlayer={openPlayer} />}
+                {active === 'departments' && <DepartmentsSection />}
                 {active === 'roles' && <RolesSection />}
                 {active === 'audit' && <AuditSection />}
               </>

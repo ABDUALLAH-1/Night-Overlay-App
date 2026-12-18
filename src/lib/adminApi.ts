@@ -357,6 +357,17 @@ export const dashboardApi = {
       reason: input.reason,
     }),
 
+  /** A job's members (boss of the job, jobs.assign.any, or jobs.assign.law_enforcement for police). */
+  jobMembers: async (jobId: string) =>
+    map(await apiRequest<Json>('GET', `/api/jobs/${enc(jobId)}/members`), (b) => ({
+      grades: asArray<Json>(((b.job ?? {}) as Json).grades).map(readGrade).sort((a, z) => a.grade - z.grade),
+      members: asArray<Json>(b.items).map((c) => readCharacter(c)),
+    })),
+
+  /** Hire, promote or demote (grade), or fire (grade null). */
+  setJobMember: (jobId: string, citizenId: string, input: { grade: number | null; reason: string }) =>
+    apiRequest<Json>('POST', `/api/jobs/${enc(jobId)}/members/${enc(citizenId)}`, input),
+
   /** money.adjust: whole amount, negative takes money (never below zero). */
   adjustMoney: (citizenId: string, input: { account: 'cash' | 'bank'; amount: number; reason: string }) =>
     apiRequest<{ cash: number; bank: number }>('POST', `/api/admin/characters/${enc(citizenId)}/money`, input),

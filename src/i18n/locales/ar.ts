@@ -548,6 +548,11 @@ export const ar: TranslationSchema = {
     priority_request: 'طلب أولوية',
   },
   admin: {
+    dept_member: 'العضو',
+    dept_units: 'الوحدات',
+    dept_citizen_id: 'رقم المواطن',
+    dept_fire: 'فصل (بدون وظيفة)',
+    error_boss_required: 'بس مدير الوظيفة دي يقدر يعمل كده.',
     ban_days: 'أيام (فارغ = دائم)',
     char_set_job: 'تعيين وظيفة',
     char_set_gang: 'تعيين عصابة',

@@ -17,6 +17,7 @@ import { hasPermission, readPermissionFields, permissionStore } from '../src/lib
 import { OwnerDashboard, visibleSections, DASHBOARD_SECTIONS } from '../src/components/admin/OwnerDashboard';
 import { RolesSection } from '../src/components/admin/roles/RolesSection';
 import { PlayerPage } from '../src/components/admin/sections/PlayerPage';
+import { DepartmentsSection } from '../src/components/admin/sections/DepartmentsSection';
 import { RoleCharacterPicker } from '../src/components/characters/RoleCharacterPicker';
 import { staffColumns, jobColumns, applyToJob, canChangeKey, toggleKey, type Editor } from '../src/components/admin/roles/matrix';
 import { gameStore, BLANK_CHARACTER_TEMPLATE } from '../src/lib/gameStore';
@@ -626,6 +627,59 @@ await test('job picker: lists Discord-given jobs and moves one to the chosen cha
   await act(async () => r2.render(<RoleCharacterPicker characters={[]} />));
   assert.equal(empty.innerHTML, '', 'nothing shows without a Discord job');
   await act(async () => r2.unmount());
+});
+
+// ─── Departments roster ─────────────────────────────────────────────────────
+await test('departments: law-enforcement staff see police jobs only and set a grade with a reason', async () => {
+  assert.ok(visibleSections((k) => k === 'admin.dashboard' || k === 'jobs.assign.law_enforcement').some((x) => x.id === 'departments'));
+  permissionStore.setFromAccount({ permissions: ['admin.dashboard', 'jobs.assign.law_enforcement'] });
+  const realFetch = globalThis.fetch;
+  const posts: { url: string; body: unknown }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === 'POST') {
+      posts.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ success: false, error: 'discord_floor' }), { status: 403 });
+    }
+    if (url.endsWith('/api/admin/permissions')) {
+      return new Response(JSON.stringify({ success: true, keys: [], staffRanks: [], gangs: [], jobs: [
+        { jobId: 'police', label: 'LSPD', category: 'police', grades: [{ grade: 0, id: 'cadet', label: 'Cadet' }, { grade: 1, id: 'officer', label: 'Officer' }] },
+        { jobId: 'mechanic', label: 'Mechanic', category: 'civil', grades: [] },
+      ] }));
+    }
+    if (url.endsWith('/api/jobs/police/members')) {
+      return new Response(JSON.stringify({ success: true, job: { jobId: 'police', grades: [{ grade: 0, id: 'cadet', label: 'Cadet' }, { grade: 1, id: 'officer', label: 'Officer' }] }, items: [{ citizenId: '1001', name: 'Sam Cole', job: { name: 'police', grade: 1, gradeName: 'Officer', units: [], source: 'app' } }] }));
+    }
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  const setValue = async (el: HTMLInputElement | HTMLSelectElement, value: string) =>
+    act(async () => {
+      const proto = el instanceof window.HTMLSelectElement ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+      el.dispatchEvent(new window.Event(el instanceof window.HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+    });
+  try {
+    await act(async () => r.render(<DepartmentsSection />));
+    await act(async () => new Promise((res) => setTimeout(res, 10)));
+    const text = box.textContent ?? '';
+    assert.ok(text.includes('Sam Cole') && text.includes('Officer'), 'roster shows');
+    assert.ok(!text.includes('Mechanic'), 'a non-police job is hidden');
+    const [cid, reason] = [...box.querySelectorAll('form input')] as HTMLInputElement[];
+    await setValue(cid, '1002');
+    await setValue(box.querySelector('form select') as HTMLSelectElement, 'fire');
+    await setValue(reason, 'Left the department');
+    await act(async () => box.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
+    await act(async () => new Promise((res) => setTimeout(res, 10)));
+    assert.deepEqual(posts, [{ url: '/api/jobs/police/members/1002', body: { grade: null, reason: 'Left the department' } }]);
+    assert.ok((box.textContent ?? '').includes('Discord role'), 'the Discord floor refusal is explained');
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => r.unmount());
+    permissionStore.clear();
+  }
 });
 
 console.log(`panel behaviour: ${passed} passed`);
