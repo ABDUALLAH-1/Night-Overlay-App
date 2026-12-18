@@ -13,6 +13,7 @@ import { runOverlaySystem, type KeybindHandlers } from '../src/hooks/useOverlayK
 import { usePanels, type PanelControls, type PanelOpenState } from '../src/modules/usePanels';
 import { ModuleErrorBoundary } from '../src/modules/ModuleErrorBoundary';
 import { isRearrange, sameKind } from '../src/lib/inventoryRules';
+import { hasPermission, readPermissionFields } from '../src/lib/permissions';
 import { gameStore, BLANK_CHARACTER_TEMPLATE } from '../src/lib/gameStore';
 import type { InventoryItem } from '../src/types';
 
@@ -305,6 +306,37 @@ await test('inventory store: a refused save puts back what the server holds and 
   assert.equal(gameStore.getActiveCharacter().inventory?.[0]?.name, 'water', 'not reverted to the server copy');
   assert.deepEqual(refusals, ['inventory_items_changed']);
   saveAnswer = { success: true };
+});
+
+// ─── Permissions (roles & permissions, section 6) ──────────────────────────
+await test('permission keys: exact, domain wildcard and * match; nothing else does', () => {
+  assert.ok(hasPermission(['admin.dashboard'], 'admin.dashboard'));
+  assert.ok(hasPermission(['admin.*'], 'admin.players.view'));
+  assert.ok(hasPermission(['items.grant.*'], 'items.grant.medical'));
+  assert.ok(hasPermission(['*'], 'money.adjust'));
+  assert.ok(!hasPermission(['admin.players'], 'admin.players.view'), 'a prefix without * is not a wildcard');
+  assert.ok(!hasPermission(['admin.dashboard'], 'admin.ban'));
+  assert.ok(!hasPermission(['police.*'], 'mdt.read'));
+  assert.ok(!hasPermission([], 'admin.dashboard'));
+});
+
+await test('account answer: permission fields are read safely', () => {
+  const read = readPermissionFields({ permissions: ['admin.dashboard', 3, ''], staffRank: { rankId: 'admin', label: 'Admin', level: 60 } });
+  assert.deepEqual(read.permissions, ['admin.dashboard']);
+  assert.equal(read.staffRank?.level, 60);
+  assert.deepEqual(readPermissionFields(undefined).permissions, []);
+});
+
+await test('a module that needs a permission key is refused without it, with its toast', () => {
+  const staffOnly: ModuleManifest = {
+    id: 'x', kind: 'page', title: 'modules.settings',
+    requires: { permission: 'admin.dashboard' },
+    denied: { permission: { title: 'systems.access_denied', description: 'systems.mdt_only' } },
+  };
+  const base = { hasItem: () => true, isPolice: () => true };
+  assert.deepEqual(checkModuleAccess(staffOnly, base)?.title, 'systems.access_denied', 'no keys at all');
+  assert.ok(checkModuleAccess(staffOnly, { ...base, can: (k) => hasPermission(['police.*'], k) }));
+  assert.equal(checkModuleAccess(staffOnly, { ...base, can: (k) => hasPermission(['admin.*'], k) }), null);
 });
 
 console.log(`panel behaviour: ${passed} passed`);

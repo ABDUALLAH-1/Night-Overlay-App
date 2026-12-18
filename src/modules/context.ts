@@ -18,6 +18,8 @@ export interface ModuleContext {
   language: Language;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
   notify: typeof notify;
+  /** Permission keys from the server (display only; the server checks again). */
+  can: (key: string) => boolean;
   panels: PanelControls;
   isOpen: (id: ModuleId) => boolean;
   set: (id: ModuleId) => PanelSetter;

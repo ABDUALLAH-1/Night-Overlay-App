@@ -14,6 +14,7 @@ export interface KeybindHandlers {
   appState: AppState;
   hasItem: (name: string) => boolean;
   isPolice: () => boolean;
+  can?: (key: string) => boolean;
   nearbyInteractive: InteractivePoint | null;
   panels: PanelControls;
   /** The overlay currently takes the mouse and keyboard. */
