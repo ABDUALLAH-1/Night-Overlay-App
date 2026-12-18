@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { motion } from 'framer-motion';
-import { Activity, ClipboardList, LayoutDashboard, Shield, Users, X } from 'lucide-react';
+import { Activity, ClipboardList, KeyRound, LayoutDashboard, Shield, Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { usePermissions } from '@/lib/permissions';
@@ -10,8 +10,9 @@ import { CitizensSection } from './sections/CitizensSection';
 import { PlayerPage } from './sections/PlayerPage';
 import { useLocalLabel } from './common';
 import { AuditSection } from './sections/AuditSection';
+import { RolesSection } from './roles/RolesSection';
 
-export type DashboardSectionId = 'overview' | 'staff' | 'citizens' | 'audit';
+export type DashboardSectionId = 'overview' | 'staff' | 'citizens' | 'roles' | 'audit';
 
 interface SectionDef {
   id: DashboardSectionId;
@@ -29,6 +30,7 @@ export const DASHBOARD_SECTIONS: readonly SectionDef[] = [
   { id: 'overview', title: 'admin.section_overview', icon: LayoutDashboard, permission: 'admin.dashboard' },
   { id: 'staff', title: 'admin.section_staff', icon: Shield, permission: 'admin.players.view' },
   { id: 'citizens', title: 'admin.section_citizens', icon: Users, permission: 'admin.players.view' },
+  { id: 'roles', title: 'admin.section_roles', icon: KeyRound, permission: 'admin.roles.edit' },
   { id: 'audit', title: 'admin.section_audit', icon: ClipboardList, permission: 'admin.audit.view' },
 ];
 
@@ -121,6 +123,7 @@ export function OwnerDashboard({ isOpen, onClose }: { isOpen: boolean; onClose: 
                 {active === 'overview' && <OverviewSection />}
                 {active === 'staff' && <StaffSection onOpenPlayer={openPlayer} />}
                 {active === 'citizens' && <CitizensSection onOpenPlayer={openPlayer} />}
+                {active === 'roles' && <RolesSection />}
                 {active === 'audit' && <AuditSection />}
               </>
             )}

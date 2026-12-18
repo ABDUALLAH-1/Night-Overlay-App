@@ -275,3 +275,124 @@ export const dashboardApi = {
     }));
   },
 };
+
+// ─── Roles & permissions (section 10.6) ─────────────────────────────────────
+
+export interface StaffRankDef {
+  rankId: string;
+  label: string;
+  labelAr?: string;
+  level: number;
+  color?: string;
+  /** The rank's own keys; a rank also holds every key of the ranks below it. */
+  permissions: string[];
+}
+
+export interface GradeDef {
+  grade: number;
+  id: string;
+  label: string;
+  labelAr?: string;
+  salary?: number;
+  isBoss?: boolean;
+  permissions: string[];
+}
+
+export interface UnitDef {
+  unitId: string;
+  label: string;
+  labelAr?: string;
+  permissions: string[];
+  leadPermissions: string[];
+}
+
+export interface JobDef {
+  jobId: string;
+  label: string;
+  labelAr?: string;
+  category?: string;
+  grades: GradeDef[];
+  units: UnitDef[];
+}
+
+export interface GangDef {
+  gangId: string;
+  label: string;
+  labelAr?: string;
+  grades: GradeDef[];
+}
+
+const strs = (v: unknown) => asArray<unknown>(v).filter((x): x is string => typeof x === 'string');
+const readGrade = (g: Json): GradeDef => ({
+  grade: num(g.grade),
+  id: String(g.id ?? g.grade ?? ''),
+  label: String(g.label ?? g.id ?? g.grade ?? ''),
+  labelAr: typeof g.labelAr === 'string' ? g.labelAr : undefined,
+  salary: typeof g.salary === 'number' ? g.salary : undefined,
+  isBoss: Boolean(g.isBoss),
+  permissions: strs(g.permissions),
+});
+
+export interface PermissionCatalogue {
+  /** Every key the server knows (commands and per-category item keys included). */
+  keys: string[];
+  staffRanks: StaffRankDef[];
+  jobs: JobDef[];
+  gangs: GangDef[];
+  /** The caller: ranks at or above `level` are read only unless `owner`. */
+  me: { rankId: string | null; level: number; owner: boolean };
+}
+
+const readRank = (r: Json): StaffRankDef => ({
+  rankId: String(r.rankId ?? ''),
+  label: String(r.label ?? r.rankId ?? ''),
+  labelAr: typeof r.labelAr === 'string' ? r.labelAr : undefined,
+  level: num(r.level),
+  color: typeof r.color === 'string' ? r.color : undefined,
+  permissions: strs(r.permissions),
+});
+const readJob = (j: Json): JobDef => ({
+  jobId: String(j.jobId ?? ''),
+  label: String(j.label ?? j.jobId ?? ''),
+  labelAr: typeof j.labelAr === 'string' ? j.labelAr : undefined,
+  category: typeof j.category === 'string' ? j.category : undefined,
+  grades: asArray<Json>(j.grades).map(readGrade).sort((a, b) => a.grade - b.grade),
+  units: asArray<Json>(j.units).map((u) => ({
+    unitId: String(u.unitId ?? ''),
+    label: String(u.label ?? u.unitId ?? ''),
+    labelAr: typeof u.labelAr === 'string' ? u.labelAr : undefined,
+    permissions: strs(u.permissions),
+    leadPermissions: strs(u.leadPermissions),
+  })),
+});
+const readGang = (g: Json): GangDef => ({
+  gangId: String(g.gangId ?? ''),
+  label: String(g.label ?? g.gangId ?? ''),
+  labelAr: typeof g.labelAr === 'string' ? g.labelAr : undefined,
+  grades: asArray<Json>(g.grades).map(readGrade).sort((a, b) => a.grade - b.grade),
+});
+
+export const rolesApi = {
+  /** GET /api/admin/permissions: the whole matrix in one answer (Backend PR 29). */
+  catalogue: async () =>
+    map(await apiRequest<Json>('GET', '/api/admin/permissions'), (b): PermissionCatalogue => {
+      const me = (b.me ?? {}) as Json;
+      return {
+        keys: asArray<unknown>(b.keys)
+          .map((x) => (typeof x === 'string' ? x : x && typeof x === 'object' ? (x as Json).key : null))
+          .filter((x): x is string => typeof x === 'string'),
+        staffRanks: asArray<Json>(b.staffRanks).map(readRank),
+        jobs: asArray<Json>(b.jobs).map(readJob),
+        gangs: asArray<Json>(b.gangs).map(readGang),
+        me: { rankId: typeof me.rankId === 'string' ? me.rankId : null, level: num(me.level), owner: Boolean(me.owner) },
+      };
+    }),
+  saveStaffRank: (rankId: string, permissions: string[], reason: string) =>
+    apiRequest<Json>('PUT', `/api/admin/staff-ranks/${enc(rankId)}`, { permissions, reason }),
+
+  saveJob: (job: JobDef, reason: string) =>
+    apiRequest<Json>('PUT', `/api/admin/jobs/${enc(job.jobId)}`, { grades: job.grades, units: job.units, reason }),
+
+  saveGang: (gang: GangDef, reason: string) =>
+    apiRequest<Json>('PUT', `/api/admin/gangs/${enc(gang.gangId)}`, { grades: gang.grades, reason }),
+};

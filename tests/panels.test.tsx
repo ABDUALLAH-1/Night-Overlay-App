@@ -15,6 +15,8 @@ import { ModuleErrorBoundary } from '../src/modules/ModuleErrorBoundary';
 import { isRearrange, sameKind } from '../src/lib/inventoryRules';
 import { hasPermission, readPermissionFields, permissionStore } from '../src/lib/permissions';
 import { OwnerDashboard, visibleSections, DASHBOARD_SECTIONS } from '../src/components/admin/OwnerDashboard';
+import { RolesSection } from '../src/components/admin/roles/RolesSection';
+import { staffColumns, jobColumns, applyToJob, canChangeKey, toggleKey, type Editor } from '../src/components/admin/roles/matrix';
 import { gameStore, BLANK_CHARACTER_TEMPLATE } from '../src/lib/gameStore';
 import type { InventoryItem } from '../src/types';
 
@@ -410,6 +412,99 @@ await test('dashboard: overview renders the server numbers; a refusal shows a re
   } finally {
     globalThis.fetch = realFetch;
     await act(async () => dashRoot.unmount());
+    permissionStore.clear();
+  }
+});
+
+// ─── Roles & permissions page ───────────────────────────────────────────────
+const RANKS = [
+  { rankId: 'owner', label: 'Owner', level: 100, permissions: ['*'] },
+  { rankId: 'head_management', label: 'Head Management', level: 90, permissions: ['admin.roles.edit', 'money.adjust'] },
+  { rankId: 'admin', label: 'Admin', level: 60, permissions: ['admin.warn'] },
+  { rankId: 'helper', label: 'Helper', level: 30, permissions: ['admin.dashboard'] },
+];
+
+await test('roles matrix: ranks inherit from below; the Owner column and ranks at or above mine are locked', () => {
+  const head: Editor = { level: 90, all: false, can: (k) => hasPermission(['admin.roles.edit', 'money.adjust', 'admin.warn', 'admin.dashboard'], k) };
+  const cols = staffColumns(RANKS, head);
+  assert.deepEqual(cols.map((c) => c.id), ['helper', 'admin', 'head_management', 'owner'], 'lowest first');
+  const admin = cols.find((c) => c.id === 'admin')!;
+  assert.ok(admin.inherited?.has('admin.dashboard') && !admin.keys.has('admin.dashboard'), 'helper keys show as inherited');
+  assert.equal(cols.find((c) => c.id === 'owner')!.locked, true);
+  assert.equal(cols.find((c) => c.id === 'head_management')!.locked, true, 'my own rank');
+  assert.equal(admin.locked, false);
+  assert.ok(!canChangeKey(head, 'admin.ban'), 'cannot grant a key I do not hold');
+  assert.ok(canChangeKey(head, 'money.adjust'));
+  const owner: Editor = { level: 100, all: true, can: () => true };
+  const ownerCols = staffColumns(RANKS, owner);
+  assert.equal(ownerCols.find((c) => c.id === 'head_management')!.locked, false, 'the Owner edits every rank');
+  assert.equal(ownerCols.find((c) => c.id === 'owner')!.locked, true, 'but never its own *');
+});
+
+await test('roles matrix: job grades, units and leads map back to the job when saved', () => {
+  const job = {
+    jobId: 'police', label: 'LSPD',
+    grades: [{ grade: 0, id: 'cadet', label: 'Cadet', permissions: ['mdt.read'] }, { grade: 1, id: 'officer', label: 'Officer', permissions: [] }],
+    units: [{ unitId: 'swat', label: 'SWAT', permissions: [], leadPermissions: [] }],
+  };
+  const owner: Editor = { level: 100, all: true, can: () => true };
+  assert.deepEqual(jobColumns(job, owner).map((c) => c.id), ['grade:cadet', 'grade:officer', 'unit:swat', 'lead:swat']);
+  const next = applyToJob(applyToJob(job, 'grade:officer', ['mdt.read', 'mdt.write']), 'lead:swat', ['items.grant.swat_equipment']);
+  assert.deepEqual(next.grades[1].permissions, ['mdt.read', 'mdt.write']);
+  assert.deepEqual(next.units[0].leadPermissions, ['items.grant.swat_equipment']);
+  assert.deepEqual(next.grades[0].permissions, ['mdt.read'], 'other grades untouched');
+  assert.deepEqual(toggleKey(new Set(['b']), 'a'), ['a', 'b']);
+});
+
+await test('roles page: the Owner ticks a key for a rank and saves it with a reason', async () => {
+  permissionStore.setFromAccount({ permissions: ['*'], staffRank: { rankId: 'owner', label: 'Owner', level: 100 } });
+  const realFetch = globalThis.fetch;
+  const puts: { url: string; body: unknown }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === 'PUT') {
+      puts.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ success: true }));
+    }
+    if (url.endsWith('/api/admin/permissions')) {
+      return new Response(
+        JSON.stringify({ success: true, keys: ['admin.kick', 'items.grant.weapon'], staffRanks: RANKS, jobs: [], gangs: [], me: { rankId: 'owner', level: 100, owner: true } })
+      );
+    }
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  try {
+    await act(async () => r.render(<RolesSection />));
+    await act(async () => new Promise((res) => setTimeout(res, 10)));
+    const cell = box.querySelector('[aria-label="admin.kick · Admin"]') as HTMLButtonElement;
+    assert.ok(cell && !cell.disabled, 'the Admin column is editable for the Owner');
+    assert.equal(cell.getAttribute('aria-checked'), 'false');
+    await act(async () => cell.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+    assert.equal(cell.getAttribute('aria-checked'), 'true');
+    const ownerCell = box.querySelector('[aria-label="admin.kick · Owner"]') as HTMLButtonElement;
+    assert.ok(ownerCell.disabled, 'the Owner column is locked');
+    assert.ok(box.querySelector('[aria-label="items.grant.weapon · Admin"]'), 'a key only the server lists still gets a row');
+
+    const save = [...box.querySelectorAll('button')].find((b) => b.textContent === 'Save changes') as HTMLButtonElement;
+    assert.ok(save.disabled, 'Save needs a reason');
+    const input = box.querySelector('input') as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input, 'Admins may kick from now on');
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    assert.equal(save.disabled, false, 'Save stays disabled after a reason');
+    await act(async () => save.closest('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
+    await act(async () => new Promise((res) => setTimeout(res, 10)));
+    assert.equal(puts.length, 1, 'one rank changed, one save');
+    assert.match(puts[0].url, /\/api\/admin\/staff-ranks\/admin$/);
+    assert.deepEqual(puts[0].body, { permissions: ['admin.kick', 'admin.warn'], reason: 'Admins may kick from now on' });
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => r.unmount());
     permissionStore.clear();
   }
 });
