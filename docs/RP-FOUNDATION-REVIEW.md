@@ -172,6 +172,6 @@ A single file, e.g. `src/systems/registry.ts`:
 ---
 
 ## 8. What I could not check
-- Anything that needs the game window running (the in-game checklist in `docs/REVIVAL-REPORT.md` §5 still applies).
+- Anything that needs the game window running (the in-game checklist from the revival report, now in the git history, still applies).
 - Git history: I read branch pointers only, so "main is behind" is based on its last-update time, not a commit comparison.
 - The live NightUi server and database (this review read only the local folder).
