@@ -320,9 +320,22 @@ await test('permission keys: exact, domain wildcard and * match; nothing else do
   assert.ok(!hasPermission([], 'admin.dashboard'));
 });
 
+await test('permission keys: an explicit deny always wins, wildcards included', () => {
+  assert.ok(!hasPermission(['police.*', 'mdt.read'], 'police.powers', ['police.*']), 'suspended officer');
+  assert.ok(hasPermission(['police.*', 'mdt.read'], 'mdt.read', ['police.*']));
+  assert.ok(!hasPermission(['*'], 'admin.ban', ['admin.*']), 'staff on vacation');
+});
+
 await test('account answer: permission fields are read safely', () => {
-  const read = readPermissionFields({ permissions: ['admin.dashboard', 3, ''], staffRank: { rankId: 'admin', label: 'Admin', level: 60 } });
+  const read = readPermissionFields({
+    permissions: ['admin.dashboard', 3, ''],
+    deny: ['police.*'],
+    records: { pdWarn: 1, bad: 'x' },
+    staffRank: { rankId: 'admin', label: 'Admin', level: 60 },
+  });
   assert.deepEqual(read.permissions, ['admin.dashboard']);
+  assert.deepEqual(read.deny, ['police.*']);
+  assert.deepEqual(read.records, { pdWarn: 1 });
   assert.equal(read.staffRank?.level, 60);
   assert.deepEqual(readPermissionFields(undefined).permissions, []);
 });

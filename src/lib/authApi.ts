@@ -20,6 +20,9 @@ export interface Account {
   createdAt: string;
   /** Effective permission keys (docs/ROLES-PERMISSIONS.md). Display only. */
   permissions?: string[];
+  deny?: string[];
+  licences?: string[];
+  records?: Record<string, number>;
   staffRank?: { rankId: string; label: string; labelAr?: string; level: number } | string | null;
   badges?: string[];
 }

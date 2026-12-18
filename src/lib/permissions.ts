@@ -18,34 +18,51 @@ export interface StaffRank {
 export interface PermissionState {
   /** Keys as the server sent them, e.g. `admin.dashboard`, `police.*`, `*`. */
   permissions: readonly string[];
+  /** Keys the server says are denied (suspension, vacation, fired). A deny always wins. */
+  deny: readonly string[];
   staffRank: StaffRank | null;
   badges: readonly string[];
+  licences: readonly string[];
+  records: Readonly<Record<string, number>>;
   /** The character the keys were computed for, if any. */
   citizenId: string | null;
 }
 
-const EMPTY: PermissionState = { permissions: [], staffRank: null, badges: [], citizenId: null };
+const EMPTY: PermissionState = { permissions: [], deny: [], staffRank: null, badges: [], licences: [], records: {}, citizenId: null };
 
 /**
- * True when `granted` holds `key` itself, `*`, or a wildcard over one of its
+ * True when `keys` holds `key` itself, `*`, or a wildcard over one of its
  * prefixes (`admin.*` covers `admin.players.view`).
  */
-export function hasPermission(granted: readonly string[], key: string): boolean {
-  if (granted.includes('*') || granted.includes(key)) return true;
+export function matchesKey(keys: readonly string[], key: string): boolean {
+  if (keys.includes('*') || keys.includes(key)) return true;
   const parts = key.split('.');
   for (let i = parts.length - 1; i > 0; i--) {
-    if (granted.includes(`${parts.slice(0, i).join('.')}.*`)) return true;
+    if (keys.includes(`${parts.slice(0, i).join('.')}.*`)) return true;
   }
   return false;
+}
+
+/** Granted and not denied (an explicit deny always wins, as on the server). */
+export function hasPermission(granted: readonly string[], key: string, deny: readonly string[] = []): boolean {
+  return matchesKey(granted, key) && !matchesKey(deny, key);
 }
 
 /** Reads the permission fields of an account answer, ignoring anything malformed. */
 export function readPermissionFields(source: unknown): Omit<PermissionState, 'citizenId'> {
   const src = (source ?? {}) as Record<string, unknown>;
-  const permissions = Array.isArray(src.permissions)
-    ? src.permissions.filter((k): k is string => typeof k === 'string' && k.length > 0)
-    : [];
-  const badges = Array.isArray(src.badges) ? src.badges.filter((b): b is string => typeof b === 'string') : [];
+  const strings = (v: unknown) =>
+    Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string' && k.length > 0) : [];
+  const permissions = strings(src.permissions);
+  const deny = strings(src.deny);
+  const badges = strings(src.badges);
+  const licences = strings(src.licences);
+  const records: Record<string, number> = {};
+  if (src.records && typeof src.records === 'object') {
+    for (const [k, v] of Object.entries(src.records as Record<string, unknown>)) {
+      if (typeof v === 'number' && Number.isFinite(v)) records[k] = v;
+    }
+  }
   const rank = src.staffRank as Record<string, unknown> | string | null | undefined;
   let staffRank: StaffRank | null = null;
   if (typeof rank === 'string' && rank) staffRank = { rankId: rank, label: rank, level: 0 };
@@ -57,7 +74,7 @@ export function readPermissionFields(source: unknown): Omit<PermissionState, 'ci
       level: typeof rank.level === 'number' ? rank.level : 0,
     };
   }
-  return { permissions, staffRank, badges };
+  return { permissions, deny, staffRank, badges, licences, records };
 }
 
 let state: PermissionState = EMPTY;
@@ -71,7 +88,7 @@ export const permissionStore = {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
-  can: (key: string) => hasPermission(state.permissions, key),
+  can: (key: string) => hasPermission(state.permissions, key, state.deny),
 
   /** From the account answer at sign-in (account-level keys). */
   setFromAccount(account: unknown, citizenId: string | null = null) {
@@ -104,6 +121,9 @@ export const permissionStore = {
 /** The current keys, re-rendering when they change. */
 export function usePermissions() {
   const current = useSyncExternalStore(permissionStore.subscribe, permissionStore.get, permissionStore.get);
-  const can = useMemo(() => (key: string) => hasPermission(current.permissions, key), [current.permissions]);
+  const can = useMemo(
+    () => (key: string) => hasPermission(current.permissions, key, current.deny),
+    [current.permissions, current.deny]
+  );
   return { ...current, can };
 }
