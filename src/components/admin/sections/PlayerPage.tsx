@@ -28,7 +28,10 @@ export function PlayerPage({ accountId, onBack }: { accountId: string; onBack: (
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const actions: Action[] = (['warn', 'kick', 'ban', 'unban', 'notes'] as Action[]).filter((a) => can(ACTION_KEY[a]));
+  // Ban or unban, never both: whichever matches the account's state.
+  const actions: Action[] = (['warn', 'kick', 'ban', 'unban', 'notes'] as Action[])
+    .filter((a) => (a === 'ban' ? !p?.ban && !p?.banned : a === 'unban' ? Boolean(p?.ban || p?.banned) : true))
+    .filter((a) => can(ACTION_KEY[a]));
   const money = (n: number | undefined) => `$${(n ?? 0).toLocaleString()}`;
 
   const submit = async () => {
