@@ -29,8 +29,8 @@ function backupConfig(env = process.env) {
   return {
     enabled: String(env.DB_BACKUP_ENABLED || '').toLowerCase() === 'true',
     dir: path.resolve(env.DB_BACKUP_DIR || path.join(process.cwd(), 'backups-db')),
-    keep: Number.isInteger(keep) && keep >= 1 && keep <= 30 ? keep : 5,
-    maxBytes: (Number.isInteger(maxMb) && maxMb >= 10 ? maxMb : 100) * 1024 * 1024,
+    keep: Number.isInteger(keep) && keep >= 1 && keep <= 30 ? keep : 3,
+    maxBytes: (Number.isInteger(maxMb) && maxMb >= 10 ? maxMb : 50) * 1024 * 1024,
   };
 }
 

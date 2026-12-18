@@ -154,8 +154,8 @@ start/stop/restart, so the API backs itself up (`src/services/dbBackup.js`).
 With `DB_BACKUP_ENABLED=true`, it checks every hour and, when the newest file
 is a day old, streams every collection of `MONGODB_DB` into
 `backups-db/nightos-<db>-<UTC stamp>.jsonl.gz` (canonical Extended JSON, one
-document per line), keeping the newest `DB_BACKUP_KEEP` (5) files. A file past
-`DB_BACKUP_MAX_MB` (100) is dropped and the failure logged. It only reads.
+document per line), keeping the newest `DB_BACKUP_KEEP` (3) files. A file past
+`DB_BACKUP_MAX_MB` (50) is dropped and the failure logged. It only reads.
 
 Restore: `node scripts/db-restore.js <file>` prints the counts;
 `--apply --db <new database>` inserts into empty collections of a new

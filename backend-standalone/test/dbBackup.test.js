@@ -40,7 +40,7 @@ async function runTests() {
     assert.strictEqual(backupConfig({}).enabled, false);
     const cfg = backupConfig({ DB_BACKUP_ENABLED: 'true', DB_BACKUP_KEEP: '3', DB_BACKUP_MAX_MB: '50' });
     assert.deepStrictEqual([cfg.enabled, cfg.keep, cfg.maxBytes], [true, 3, 50 * 1024 * 1024]);
-    assert.strictEqual(backupConfig({ DB_BACKUP_KEEP: '999' }).keep, 5);
+    assert.strictEqual(backupConfig({ DB_BACKUP_KEEP: '999' }).keep, 3);
     console.log('✓ Off by default; keep and size limits are bounded');
   }
 
