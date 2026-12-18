@@ -2,8 +2,8 @@
 // Night Town API - Discord roles -> account
 // Runs at sign-in and at each member re-check with the member's role ids.
 // Stores what the roles give on the account (`discordSync`, `staffRank`).
-// Writing jobs and gangs onto characters, and granting entitlements, are
-// separate steps (docs/ROLES-PERMISSIONS.md, section 13).
+// Characters picked to hold a Discord-given job or gang (PUT
+// /api/me/job-character) follow the roles; entitlements come later.
 // ============================================================
 
 const logger = require('../../logger');
@@ -46,6 +46,12 @@ async function syncDiscordRoles(db, ctx, account, roleIds) {
     }
     account.discordSync = discordSync;
     account.staffRank = discordSync.staffRank;
+    // The characters picked to hold Discord-given jobs and gangs follow the roles.
+    try {
+      await require('../adminPlayers').applyRoleCharacters(db, config, account, discordSync);
+    } catch (err) {
+      logger.warn('[Permissions] Could not update the job characters:', { accountId: account.accountId, error: err.message });
+    }
     return discordSync;
   } catch (err) {
     logger.warn('[Permissions] Discord role sync failed:', { accountId: account.accountId, error: err.message });

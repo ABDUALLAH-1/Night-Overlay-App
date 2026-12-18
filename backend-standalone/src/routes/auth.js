@@ -33,6 +33,12 @@ const CITIZEN_ID = /^[A-Za-z0-9_-]{1,40}$/;
  * permissions (for ?citizenId= when the account owns it), badges and licences.
  * Display only: every route checks permissions itself.
  */
+function groupLabel(defs, kind, id, grade) {
+  const def = (defs || []).find((d) => (d.jobId || d.gangId) === id);
+  const row = def?.grades?.find((g) => g.grade === grade);
+  return { kind, id, label: def?.label ?? id, labelAr: def?.labelAr ?? null, grade, gradeLabel: row?.label ?? null, gradeLabelAr: row?.labelAr ?? null };
+}
+
 async function accessOf(db, account, citizenId) {
   const config = await getPermissionConfig(db);
   let character = null;
@@ -49,6 +55,16 @@ async function accessOf(db, account, citizenId) {
     badges: synced.badges || [],
     licences: synced.licences || [],
     records: synced.records || {},
+    // Jobs and gangs Discord gives ({ jobId: grade }) and which character holds each
+    // ('job:police' -> citizenId), for the job-character picker.
+    discordJobs: synced.jobs || {},
+    discordGangs: synced.gangs || {},
+    roleCharacters: account.roleCharacters || {},
+    // The same jobs and gangs with display names, for the picker.
+    discordGroups: [
+      ...Object.entries(synced.jobs || {}).map(([id, grade]) => groupLabel(config.jobs, 'job', id, grade)),
+      ...Object.entries(synced.gangs || {}).map(([id, grade]) => groupLabel(config.gangs, 'gang', id, grade)),
+    ],
     citizenId: character ? character.citizenId : null,
   };
 }

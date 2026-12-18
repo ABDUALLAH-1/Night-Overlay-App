@@ -15,6 +15,14 @@
 // PUT  /api/admin/role-mappings/:discordRoleId admin.mappings.edit
 // POST /api/admin/role-mappings/resync         admin.mappings.edit
 // GET  /api/admin/audit                        admin.audit.view
+// GET  /api/admin/players?q= | ?staff=1        admin.players.view
+// GET  /api/admin/players/:accountId           admin.players.view
+// POST /api/admin/players/:accountId/warn|kick|ban|unban|notes   admin.<action>
+// POST /api/admin/characters/:citizenId/job|gang                 jobs.assign.any
+// POST /api/admin/characters/:citizenId/money                    money.adjust
+// GET  /api/jobs/:jobId/members                boss of the job (or jobs.assign.*)
+// POST /api/jobs/:jobId/members/:citizenId     boss of the job (or jobs.assign.*)
+// PUT  /api/me/job-character                   session
 // ============================================================
 
 const express = require('express');
@@ -27,6 +35,7 @@ const { getPermissionConfig, serverRoles } = require('../services/permissions/st
 const { getCatalogue } = require('../services/items');
 const { getGate } = require('../services/discordGate');
 const admin = require('../services/adminConfig');
+const players = require('../services/adminPlayers');
 const logger = require('../logger');
 
 const router = express.Router();
@@ -53,7 +62,15 @@ function adminRoute(key, label, run) {
       const db = getDb();
       if (!db) return res.status(503).json({ error: 'database_unavailable' });
       try {
-        const ctx = { db, req, perms: await permissionsOf(req), actor: req.account, body: req.body || {} };
+        const ctx = {
+          db,
+          req,
+          perms: await permissionsOf(req),
+          actor: req.account,
+          character: req.citizen || null,
+          ownerDiscordIds: getAuthConfig().ownerDiscordIds,
+          body: req.body || {},
+        };
         const result = await run(ctx);
         res.status(result.status).json(result.body);
       } catch (err) {
@@ -138,5 +155,76 @@ router.put(
 );
 
 router.get('/api/admin/audit', adminRoute('admin.audit.view', 'Audit list', ({ db, req }) => admin.listAudit(db, req.query || {})));
+
+// ---------- players and moderation ----------
+
+// ?staff=1 lists every staff member (the dashboard's Staff tab); ?q= searches.
+router.get(
+  '/api/admin/players',
+  adminRoute('admin.players.view', 'Player search', async ({ db, req, ownerDiscordIds }) =>
+    req.query?.staff === '1' ? players.listStaff(db, await config(db), ownerDiscordIds) : players.searchPlayers(db, req.query?.q)
+  )
+);
+
+router.get('/api/admin/players/:accountId', adminRoute('admin.players.view', 'Player page', ({ db, req }) => players.playerPage(db, req.params.accountId)));
+
+const MODERATION_KEYS = { warn: 'admin.warn', kick: 'admin.kick', ban: 'admin.ban', unban: 'admin.unban', notes: 'admin.notes' };
+for (const [action, key] of Object.entries(MODERATION_KEYS)) {
+  router.post(
+    `/api/admin/players/:accountId/${action}`,
+    adminRoute(key, `Player ${action}`, async (ctx) =>
+      players.moderate(ctx.db, { ...ctx, config: await config(ctx.db) }, { accountId: ctx.req.params.accountId, action, body: ctx.body })
+    )
+  );
+}
+
+for (const kind of ['job', 'gang']) {
+  router.post(
+    `/api/admin/characters/:citizenId/${kind}`,
+    adminRoute('jobs.assign.any', `Assign ${kind}`, async (ctx) =>
+      players.assignGroup(ctx.db, { ...ctx, config: await config(ctx.db) }, { citizenId: ctx.req.params.citizenId, kind, body: ctx.body })
+    )
+  );
+}
+
+router.post(
+  '/api/admin/characters/:citizenId/money',
+  adminRoute('money.adjust', 'Money adjust', (ctx) => players.adjustMoney(ctx.db, ctx, { citizenId: ctx.req.params.citizenId, body: ctx.body }))
+);
+
+// ---------- job bosses (the job's own permission check is in the service) ----------
+
+function sessionRoute(label, run) {
+  return [
+    protectedLimiter,
+    requireAuth,
+    async (req, res) => {
+      const db = getDb();
+      if (!db) return res.status(503).json({ error: 'database_unavailable' });
+      if (!req.account) return res.status(403).json({ error: 'account_required', message: 'Sign in with Discord and Roblox first.' });
+      try {
+        const result = await run({ db, req, perms: await permissionsOf(req), actor: req.account, character: req.citizen || null, config: await config(db), body: req.body || {} });
+        res.status(result.status).json(result.body);
+      } catch (err) {
+        logger.error(`[Admin] ${label} failed:`, { error: err.message }, req.id);
+        res.status(500).json({ error: 'internal_error' });
+      }
+    },
+  ];
+}
+
+router.get('/api/jobs/:jobId/members', sessionRoute('Job roster', (ctx) => players.jobRoster(ctx.db, ctx, ctx.req.params.jobId)));
+
+router.post(
+  '/api/jobs/:jobId/members/:citizenId',
+  sessionRoute('Job member', (ctx) => players.setMember(ctx.db, ctx, { jobId: ctx.req.params.jobId, citizenId: ctx.req.params.citizenId, body: ctx.body }))
+);
+
+router.put(
+  '/api/me/job-character',
+  sessionRoute('Job character', ({ db, req, config: cfg, body }) =>
+    players.pickRoleCharacter(db, { config: cfg, account: req.account, robloxId: req.robloxUser.id, body })
+  )
+);
 
 module.exports = router;
