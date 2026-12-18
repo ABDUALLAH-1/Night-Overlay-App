@@ -1,5 +1,5 @@
 use crate::state::AppState;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Emitter};
 
@@ -24,6 +24,16 @@ static PRESSED_KEYS: [AtomicU64; 4] = [
     AtomicU64::new(0),
 ];
 
+/// True while push-to-talk is on, so the release always ends it even if the
+/// player switched windows while holding the key.
+static PTT_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Push-to-talk starts only while the game or the overlay itself is in front,
+/// so typing CapsLock in a browser or chat never keys the radio.
+fn ptt_may_start(game_in_front: bool, overlay_in_front: bool) -> bool {
+    game_in_front || overlay_in_front
+}
+
 /// Marks `vk` pressed or released and returns its previous state.
 fn swap_pressed(vk: u32, pressed: bool) -> bool {
     let word = &PRESSED_KEYS[(vk as usize >> 6) & 3];
@@ -41,15 +51,19 @@ fn swap_pressed(vk: u32, pressed: bool) -> bool {
 #[cfg(target_os = "windows")]
 fn on_key_down(context: &HookContext, vk: u32) {
     let state = &context.state;
+    let foreground = unsafe { GetForegroundWindow() };
+    let game_in_front = crate::overlay::roblox::is_roblox_window(foreground.0 as isize);
 
-    if vk == state.ptt_vk.load(Ordering::Relaxed) {
+    if vk == state.ptt_vk.load(Ordering::Relaxed)
+        && ptt_may_start(game_in_front, is_own_window(foreground))
+        && !PTT_ACTIVE.swap(true, Ordering::Relaxed)
+    {
         let _ = context.app_handle.emit("radio-ptt-state", true);
     }
 
-    // Only while the game itself is in front: the overlay handles its own
-    // keys when focused, and other apps (browser, chat) must keep theirs.
-    let foreground = unsafe { GetForegroundWindow() };
-    if !crate::overlay::roblox::is_roblox_window(foreground.0 as isize) {
+    // Hotkeys only while the game itself is in front: the overlay handles its
+    // own keys when focused, and other apps (browser, chat) must keep theirs.
+    if !game_in_front {
         return;
     }
 
@@ -75,9 +89,20 @@ fn on_key_down(context: &HookContext, vk: u32) {
 
 #[cfg(target_os = "windows")]
 fn on_key_up(context: &HookContext, vk: u32) {
-    if vk == context.state.ptt_vk.load(Ordering::Relaxed) {
+    if vk == context.state.ptt_vk.load(Ordering::Relaxed) && PTT_ACTIVE.swap(false, Ordering::Relaxed) {
         let _ = context.app_handle.emit("radio-ptt-state", false);
     }
+}
+
+/// The overlay's own window (this process), e.g. while the phone is in use.
+#[cfg(target_os = "windows")]
+fn is_own_window(hwnd: HWND) -> bool {
+    if hwnd.0.is_null() {
+        return false;
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    pid != 0 && pid == std::process::id()
 }
 
 #[cfg(target_os = "windows")]
@@ -130,4 +155,16 @@ pub fn start_global_input_hook(app_handle: AppHandle, state: Arc<AppState>) {
             let _ = UnhookWindowsHookEx(hook_handle);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn push_to_talk_needs_the_game_or_the_overlay_in_front() {
+        assert!(ptt_may_start(true, false));
+        assert!(ptt_may_start(false, true));
+        assert!(!ptt_may_start(false, false));
+    }
 }

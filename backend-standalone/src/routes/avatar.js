@@ -19,42 +19,43 @@ async function getAvatarServices() {
   return { normalize, verify, store };
 }
 
-/**
- * GET /api/avatar/oauth/status
- */
-router.get('/api/avatar/oauth/status', (req, res) => {
-  res.json({
-    status: {
-      configured: true,
-      connected: false,
-      robloxId: null,
-      robloxUsername: null,
-      scopes: ['openid', 'profile'],
-    },
-  });
-});
+function requestedCitizenId(req) {
+  return String(req.body?.citizenId || req.query?.citizenId || '').trim();
+}
 
-/**
- * POST /api/avatar/oauth/start
- */
-router.post('/api/avatar/oauth/start', (req, res) => {
-  res.json({
-    authUrl: 'https://apis.roblox.com/oauth/v1/authorize?client_id=nightos',
-    state: 'nightos_state_' + Date.now(),
-  });
-});
+// Only the account that owns a character may read or change its avatar lock.
+// Handlers use req.ownedCitizenId, the id that was checked here.
+async function requireOwnedCitizen(req, res, next) {
+  const citizenId = requestedCitizenId(req);
+  if (!citizenId) return res.status(400).json({ error: 'missing_citizen_id' });
 
-/**
- * POST /api/avatar/oauth/disconnect
- */
-router.post('/api/avatar/oauth/disconnect', (req, res) => {
-  res.json({ success: true });
-});
+  const db = getDb();
+  if (!db) return res.status(503).json({ error: 'database_unavailable' });
+
+  try {
+    const owned = await db.collection('characters').findOne(
+      { citizenId, robloxId: req.robloxUser.id },
+      { projection: { _id: 1 } }
+    );
+    if (!owned) return res.status(403).json({ error: 'citizen_not_owned' });
+    req.ownedCitizenId = citizenId;
+    next();
+  } catch (err) {
+    logger.error('[AvatarRoute] ownership check failed:', { error: err.message });
+    res.status(500).json({ error: 'internal_error' });
+  }
+}
+
+// Every avatar route needs a signed-in account. Routes about one character
+// also need that character to belong to the account.
+const signedIn = [protectedLimiter, requireAuth];
+const ownCitizen = [protectedLimiter, requireAuth, requireOwnedCitizen];
+const baselineGuards = ownCitizen;
 
 /**
  * POST /api/avatar/resolve-user
  */
-router.post('/api/avatar/resolve-user', async (req, res) => {
+router.post('/api/avatar/resolve-user', ...signedIn, async (req, res) => {
   const { query } = req.body || {};
   const trimmed = String(query || '').trim();
   if (!trimmed) {
@@ -112,9 +113,12 @@ router.post('/api/avatar/resolve-user', async (req, res) => {
 /**
  * POST /api/avatar/import
  */
-router.post('/api/avatar/import', async (req, res) => {
+router.post('/api/avatar/import', ...signedIn, async (req, res) => {
   const { userId } = req.body || {};
-  const targetId = String(userId || '2823312235');
+  const targetId = String(userId || '2823312235').trim();
+  if (!/^\d{1,20}$/.test(targetId)) {
+    return res.status(400).json({ error: 'invalid_user_id', message: 'A numeric Roblox user id is required.' });
+  }
 
   try {
     const { normalize } = await getAvatarServices();
@@ -148,9 +152,8 @@ router.post('/api/avatar/import', async (req, res) => {
 /**
  * GET /api/avatar/summary
  */
-router.get('/api/avatar/summary', async (req, res) => {
-  const citizenId = String(req.query.citizenId || '').trim();
-  if (!citizenId) return res.status(400).json({ error: 'missing_citizen_id' });
+router.get('/api/avatar/summary', ...ownCitizen, async (req, res) => {
+  const citizenId = req.ownedCitizenId;
 
   try {
     const { store } = await getAvatarServices();
@@ -184,9 +187,8 @@ router.get('/api/avatar/summary', async (req, res) => {
 /**
  * GET /api/avatar/profile
  */
-router.get('/api/avatar/profile', async (req, res) => {
-  const citizenId = String(req.query.citizenId || '').trim();
-  if (!citizenId) return res.status(400).json({ error: 'missing_citizen_id' });
+router.get('/api/avatar/profile', ...ownCitizen, async (req, res) => {
+  const citizenId = req.ownedCitizenId;
 
   try {
     const { store } = await getAvatarServices();
@@ -198,39 +200,14 @@ router.get('/api/avatar/profile', async (req, res) => {
   }
 });
 
-function requestedCitizenId(req) {
-  return String(req.body?.citizenId || req.query?.citizenId || '').trim();
-}
 
-// The baseline is the identity lock for a character, so only the account that
-// owns the character may create, change or reset it.
-async function requireOwnedCitizen(req, res, next) {
-  const citizenId = requestedCitizenId(req);
-  if (!citizenId) return res.status(400).json({ error: 'missing_citizen_id' });
-
-  const db = getDb();
-  if (!db) return res.status(503).json({ error: 'database_unavailable' });
-
-  try {
-    const owned = await db.collection('characters').findOne(
-      { citizenId, robloxId: req.robloxUser.id },
-      { projection: { _id: 1 } }
-    );
-    if (!owned) return res.status(403).json({ error: 'citizen_not_owned' });
-    next();
-  } catch (err) {
-    logger.error('[AvatarRoute] ownership check failed:', { error: err.message });
-    res.status(500).json({ error: 'internal_error' });
-  }
-}
-
-const baselineGuards = [protectedLimiter, requireAuth, requireOwnedCitizen];
 
 /**
  * POST /api/avatar/baseline
  */
 router.post('/api/avatar/baseline', ...baselineGuards, async (req, res) => {
-  const { citizenId, draft, characterName } = req.body || {};
+  const { draft, characterName } = req.body || {};
+  const citizenId = req.ownedCitizenId;
   if (!citizenId || !draft) {
     return res.status(400).json({ error: 'missing_parameters' });
   }
@@ -265,7 +242,8 @@ router.post('/api/avatar/baseline', ...baselineGuards, async (req, res) => {
  * PUT /api/avatar/baseline
  */
 router.put('/api/avatar/baseline', ...baselineGuards, async (req, res) => {
-  const { citizenId, draft } = req.body || {};
+  const { draft } = req.body || {};
+  const citizenId = req.ownedCitizenId;
   if (!citizenId || !draft) return res.status(400).json({ error: 'missing_parameters' });
 
   try {
@@ -297,8 +275,7 @@ router.put('/api/avatar/baseline', ...baselineGuards, async (req, res) => {
  * DELETE /api/avatar/baseline
  */
 router.delete('/api/avatar/baseline', ...baselineGuards, async (req, res) => {
-  // The client sends the id in the JSON body; older callers used the query.
-  const citizenId = requestedCitizenId(req);
+  const citizenId = req.ownedCitizenId;
 
   try {
     const { store } = await getAvatarServices();
@@ -312,9 +289,8 @@ router.delete('/api/avatar/baseline', ...baselineGuards, async (req, res) => {
 /**
  * POST /api/avatar/verify
  */
-router.post('/api/avatar/verify', async (req, res) => {
-  const { citizenId } = req.body || {};
-  if (!citizenId) return res.status(400).json({ error: 'missing_citizen_id' });
+router.post('/api/avatar/verify', ...ownCitizen, async (req, res) => {
+  const citizenId = req.ownedCitizenId;
 
   try {
     const { normalize, verify, store } = await getAvatarServices();
@@ -360,8 +336,8 @@ router.post('/api/avatar/verify', async (req, res) => {
 /**
  * GET /api/avatar/audit
  */
-router.get('/api/avatar/audit', async (req, res) => {
-  const citizenId = String(req.query.citizenId || '').trim();
+router.get('/api/avatar/audit', ...ownCitizen, async (req, res) => {
+  const citizenId = req.ownedCitizenId;
   const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
 
   try {

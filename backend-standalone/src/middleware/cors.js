@@ -6,23 +6,33 @@
 const cors = require('cors');
 const { config } = require('../config');
 
+// Browsers may call this API only from the NightUi site itself and from the
+// desktop app's local origins. CORS_ORIGIN can add more origins (comma list);
+// "*" is ignored, so it can never open the API to every site.
 const DEFAULT_ALLOWED_ORIGINS = [
   'https://nightui.awtadlabs.com',
-  'https://nightrp.awtadlabs.com',
+  // Tauri v2 webview origins (Windows uses http(s)://tauri.localhost).
+  'tauri://localhost',
+  'http://tauri.localhost',
+  'https://tauri.localhost',
 ];
 
-const LOCAL_ORIGIN_REGEX = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+// The desktop shell serves the UI from http://127.0.0.1:<port>; Vite dev uses localhost.
+const LOCAL_ORIGIN_REGEX = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
+
+function extraOrigins() {
+  return String(config.cors.origin || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase().replace(/\/+$/, ''))
+    .filter((s) => s && s !== '*');
+}
 
 function isOriginAllowed(origin) {
-  if (!origin) return true; // Server-to-server or non-browser request
-  if (config.cors.origin === '*') return true;
-  if (config.cors.origin && config.cors.origin !== '*') {
-    const list = config.cors.origin.split(',').map((s) => s.trim().toLowerCase());
-    if (list.includes(origin.toLowerCase())) return true;
-  }
-  if (DEFAULT_ALLOWED_ORIGINS.includes(origin)) return true;
-  if (LOCAL_ORIGIN_REGEX.test(origin)) return true;
-  return false;
+  if (!origin) return true; // Server-to-server or non-browser request: CORS does not apply
+  const normalized = String(origin).toLowerCase();
+  if (DEFAULT_ALLOWED_ORIGINS.includes(normalized)) return true;
+  if (LOCAL_ORIGIN_REGEX.test(normalized)) return true;
+  return extraOrigins().includes(normalized);
 }
 
 const corsMiddleware = cors({
@@ -46,3 +56,5 @@ const corsMiddleware = cors({
 });
 
 module.exports = corsMiddleware;
+module.exports.isOriginAllowed = isOriginAllowed;
+module.exports.DEFAULT_ALLOWED_ORIGINS = DEFAULT_ALLOWED_ORIGINS;

@@ -7,8 +7,12 @@ const express = require('express');
 const { fetchLiveServerData, runServerCommand } = require('../services/erlcService');
 const { erlcShiftEngine } = require('../services/erlcShiftEngine');
 const { erlcEventWorker } = require('../services/erlcEventWorker');
-const { publicLimiter, protectedLimiter } = require('../middleware/rateLimiter');
-const { requireAuth, requirePolice } = require('../middleware/auth');
+const { protectedLimiter } = require('../middleware/rateLimiter');
+const { requireAuth } = require('../middleware/auth');
+const { getDb } = require('../db');
+const { isStaff, checkCommand, auditCommand } = require('../services/serverCommands');
+const { findPoliceCharacter } = require('../services/policeRoster');
+const logger = require('../logger');
 
 const router = express.Router();
 
@@ -17,6 +21,33 @@ function splitPlayerTag(tag) {
   const idx = raw.lastIndexOf(':');
   if (idx < 0) return { name: raw.trim(), id: '' };
   return { name: raw.slice(0, idx).trim(), id: raw.slice(idx + 1).trim() };
+}
+
+/**
+ * True for staff accounts and accounts with a police character. They see the
+ * whole live server (every player's position, vehicles, mod calls, kill logs);
+ * everyone else sees only themselves.
+ */
+async function seesWholeServer(req) {
+  if (isStaff(req.account)) return true;
+  const db = getDb();
+  if (!db) return false;
+  const police = await findPoliceCharacter(db, req.robloxUser.id, req.citizen?.citizenId);
+  return Boolean(police);
+}
+
+async function requireStaffOrPolice(req, res, next) {
+  try {
+    if (await seesWholeServer(req)) return next();
+  } catch (err) {
+    logger.error('[ERLC] Access check failed:', { error: err.message }, req.id);
+    return res.status(500).json({ error: 'internal_error' });
+  }
+  return res.status(403).json({ error: 'police_or_staff_required', message: 'Only police and staff can see the whole server.' });
+}
+
+function involves(entry, field, robloxId, username) {
+  return matchPlayer({ Player: entry?.[field] }, robloxId, username);
 }
 
 function matchPlayer(entry, robloxId, username) {
@@ -33,17 +64,23 @@ function matchPlayer(entry, robloxId, username) {
 /**
  * GET /api/erlc/player - Player lookup & coordinate telemetry for coordinateEngine
  */
-router.get('/api/erlc/player', publicLimiter, async (req, res) => {
-  const robloxId = req.query.robloxId;
-  const username = req.query.username;
-  if (!robloxId && !username) {
-    return res.status(400).json({ success: false, error: 'missing_identity' });
-  }
-
+router.get('/api/erlc/player', protectedLimiter, requireAuth, async (req, res) => {
   try {
+    // Players look up themselves only; police and staff may look up anyone.
+    const wholeServer = await seesWholeServer(req);
+    const robloxId = wholeServer ? req.query.robloxId : req.robloxUser.id;
+    const username = wholeServer ? req.query.username : req.robloxUser.username;
+    if (!robloxId && !username) {
+      return res.status(400).json({ success: false, error: 'missing_identity' });
+    }
+
     const data = await fetchLiveServerData();
     const players = Array.isArray(data.players) ? data.players : [];
     const player = players.find((p) => matchPlayer(p, robloxId, username)) || null;
+    const allKills = Array.isArray(data.killLogs) ? data.killLogs : [];
+    const killLogs = wholeServer
+      ? allKills
+      : allKills.filter((k) => involves(k, 'Killed', robloxId, username) || involves(k, 'Killer', robloxId, username));
 
     res.json({
       success: true,
@@ -51,7 +88,7 @@ router.get('/api/erlc/player', publicLimiter, async (req, res) => {
       player,
       currentPlayers: data.currentPlayers || 0,
       maxPlayers: data.maxPlayers || 50,
-      killLogs: Array.isArray(data.killLogs) ? data.killLogs : [],
+      killLogs,
     });
   } catch (err) {
     res.status(503).json({ success: false, error: err.message });
@@ -61,7 +98,7 @@ router.get('/api/erlc/player', publicLimiter, async (req, res) => {
 /**
  * GET /api/erlc/server - Full server telemetry payload for overlay compatibility
  */
-router.get('/api/erlc/server', publicLimiter, async (req, res) => {
+router.get('/api/erlc/server', protectedLimiter, requireAuth, requireStaffOrPolice, async (req, res) => {
   try {
     const data = await fetchLiveServerData();
     res.json({
@@ -82,7 +119,7 @@ router.get('/api/erlc/server', publicLimiter, async (req, res) => {
 /**
  * GET /api/server/live - Returns cached live server telemetry (players, vehicles, counts)
  */
-router.get('/api/server/live', publicLimiter, async (req, res) => {
+router.get('/api/server/live', protectedLimiter, requireAuth, requireStaffOrPolice, async (req, res) => {
   try {
     const data = await fetchLiveServerData();
     res.json(data);
@@ -94,7 +131,7 @@ router.get('/api/server/live', publicLimiter, async (req, res) => {
 /**
  * GET /api/server/shifts - Returns currently active auto-shifts (Police/EMS)
  */
-router.get('/api/server/shifts', publicLimiter, (req, res) => {
+router.get('/api/server/shifts', protectedLimiter, requireAuth, (req, res) => {
   res.json({
     shifts: erlcShiftEngine.getActiveShifts(),
     count: erlcShiftEngine.getActiveShifts().length,
@@ -104,23 +141,38 @@ router.get('/api/server/shifts', publicLimiter, (req, res) => {
 /**
  * GET /api/server/events - Returns statistics from State Diffing engine
  */
-router.get('/api/server/events', publicLimiter, (req, res) => {
+router.get('/api/server/events', protectedLimiter, requireAuth, (req, res) => {
   res.json(erlcEventWorker.getStats());
 });
 
 /**
- * POST /api/server/command - Executes a command via the Mutex queue (Protected)
+ * POST /api/server/command - Sends one allowlisted ER:LC command (staff only).
+ * Every refusal and every command sent is written to account_audit.
  */
-router.post('/api/server/command', protectedLimiter, requireAuth, requirePolice, async (req, res) => {
-  const { command } = req.body || {};
-  if (!command || typeof command !== 'string') {
-    return res.status(400).json({ error: 'missing_command', message: 'Command string is required' });
+router.post('/api/server/command', protectedLimiter, requireAuth, async (req, res) => {
+  const db = getDb();
+  const raw = req.body?.command;
+
+  if (!isStaff(req.account)) {
+    await auditCommand(db, req, { type: 'server_command_refused', reason: 'not_staff', command: String(raw ?? '').slice(0, 200) });
+    return res.status(403).json({ error: 'staff_required', message: 'Only Night Town staff may send server commands.' });
+  }
+
+  const check = checkCommand(raw);
+  if (!check.ok) {
+    await auditCommand(db, req, { type: 'server_command_refused', reason: check.reason, command: String(raw ?? '').slice(0, 200) });
+    if (check.reason === 'missing_command') {
+      return res.status(400).json({ error: 'missing_command', message: 'Command string is required' });
+    }
+    return res.status(403).json({ error: 'command_not_allowed', reason: check.reason, message: 'This command is not allowed from the overlay.' });
   }
 
   try {
-    const result = await runServerCommand(command);
-    res.json({ success: true, command, result });
+    const result = await runServerCommand(check.command);
+    await auditCommand(db, req, { type: 'server_command_run', command: check.command });
+    res.json({ success: true, command: check.command, result });
   } catch (err) {
+    await auditCommand(db, req, { type: 'server_command_failed', command: check.command, error: err.message });
     res.status(500).json({ error: 'command_failed', message: err.message });
   }
 });

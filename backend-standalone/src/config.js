@@ -17,7 +17,8 @@ const erlcKey = (process.env.ERLC_SERVER_KEY || process.env.ERLC_API_KEY || '').
 
 const redisUrl = (process.env.REDIS_URL || '').trim();
 
-const corsOrigin = (process.env.CORS_ORIGIN || '*').trim();
+// Extra browser origins on top of the built-in list (see middleware/cors.js).
+const corsOrigin = (process.env.CORS_ORIGIN || '').trim();
 const nodeEnv = (process.env.NODE_ENV || 'production').trim();
 
 const rateLimitPublicRpm = Math.max(10, Number(process.env.RATE_LIMIT_PUBLIC_RPM) || 120);

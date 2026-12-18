@@ -137,20 +137,23 @@ async function verifyRobloxAccessToken(token) {
   }
 }
 
+// Job ids (job.name, assigned in the database) that grant police powers.
+// Matched exactly, case-insensitive; the label is display text and never counts.
+// POLICE_JOB_IDS (comma list) replaces the list when set.
+const DEFAULT_POLICE_JOB_IDS = ['police', 'sheriff', 'state_police', 'highway_patrol', 'swat'];
+
+function policeJobIds() {
+  const fromEnv = String(process.env.POLICE_JOB_IDS || '')
+    .split(',')
+    .map((id) => id.trim().toLowerCase())
+    .filter(Boolean);
+  return fromEnv.length ? fromEnv : DEFAULT_POLICE_JOB_IDS;
+}
+
 function isPoliceJob(job) {
   if (!job) return false;
-  const name = typeof job === 'string' ? job : String(job.name ?? '');
-  const label = typeof job === 'string' ? '' : String(job.label ?? '');
-  const haystack = `${name} ${label}`.toLowerCase();
-
-  return (
-    haystack.includes('police') ||
-    haystack.includes('sheriff') ||
-    haystack.includes('lspd') ||
-    haystack.includes('law enforcement') ||
-    haystack.includes('leo') ||
-    haystack.includes('cop')
-  );
+  const id = String(typeof job === 'string' ? job : job.name ?? '').trim().toLowerCase();
+  return Boolean(id) && policeJobIds().includes(id);
 }
 
 function extractBearerToken(req) {
@@ -378,6 +381,7 @@ module.exports = {
   DEVICE_TOKEN_PREFIX,
   AUTH_DEVICE_COLLECTION,
   isPoliceJob,
+  DEFAULT_POLICE_JOB_IDS,
   extractBearerToken,
   extractSessionToken,
   optionalAuth,

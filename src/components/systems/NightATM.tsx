@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { useTranslation } from '@/i18n';
+import { atmPinApi, type PinFailure } from '@/lib/atmPinApi';
 import { CreditCard, Shield, ArrowDown, Lock, Download, Upload, ArrowRightLeft, Key, LogOut } from 'lucide-react';
 import './atm.css';
 
@@ -11,17 +12,18 @@ interface NightATMProps {
   characterName?: string;
   citizenId?: string;
   iban?: string;
-  pin?: string;
   onClose: () => void;
   onTransaction: (
     type: 'withdraw' | 'deposit' | 'transfer',
     amount: number,
     targetCitizenId?: string
   ) => void;
-  onPinChange?: (newPin: string) => void;
+  /** The server stored a new PIN (first set or change); revision is the inventory's. */
+  onPinSaved?: (result: { first: boolean; revision?: string | null }) => void;
 }
 
-type AtmPhase = 'INSERT_CARD' | 'ENTER_PIN' | 'BANKING';
+/** CHECKING: asking the server whether a PIN is set. SET_PIN/CONFIRM_PIN: first PIN. */
+type AtmPhase = 'INSERT_CARD' | 'CHECKING' | 'ENTER_PIN' | 'SET_PIN' | 'CONFIRM_PIN' | 'LOCKED' | 'BANKING';
 type BankingTab = 'overview' | 'withdraw' | 'deposit' | 'transfer' | 'pin';
 
 /**
@@ -41,10 +43,9 @@ export function NightATM({
   characterName = 'Citizen',
   citizenId = '101',
   iban,
-  pin = '1234',
   onClose,
   onTransaction,
-  onPinChange,
+  onPinSaved,
 }: NightATMProps) {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -61,6 +62,11 @@ export function NightATM({
   const [amountInput, setAmountInput] = useState<string>('');
   const [transferTarget, setTransferTarget] = useState<string>('');
   const [newPinInput, setNewPinInput] = useState<string>('');
+  const [currentPinInput, setCurrentPinInput] = useState<string>('');
+  const [pinChangeFeedback, setPinChangeFeedback] = useState<string>('');
+  const [pinBusy, setPinBusy] = useState<boolean>(false);
+  // The first PIN typed while setting one, until it is confirmed.
+  const firstPinRef = useRef<string>('');
   const [dispensingMoney, setDispensingMoney] = useState<boolean>(false);
 
   // Register interactive rect so mouse clicks are cleanly captured in Tauri overlay
@@ -91,48 +97,156 @@ export function NightATM({
     playSound('insert');
     setCardInserted(true);
 
-    setTimeout(() => {
-      setPhase('ENTER_PIN');
-      playSound('popup');
-    }, 700);
-  }, [cardInserted, phase, playSound]);
-
-  // Validate given PIN string
-  const validatePin = useCallback((candidate: string) => {
-    const expectedPin = pin || '1234';
-    if (candidate === expectedPin) {
-      playSound('correct');
-      setPinStatus('correct');
-      setPinFeedback(t('ui.a_t_m.pin_accepted_access_granted'));
+    setPhase('CHECKING');
+    const started = Date.now();
+    void atmPinApi.state(citizenId).then((res) => {
+      // Keep the card animation's 700 ms even when the server answers sooner.
       setTimeout(() => {
-        setPhase('BANKING');
         playSound('popup');
-      }, 600);
-    } else {
-      playSound('wrong');
-      setPinStatus('wrong');
-      setPinFeedback(t('ui.a_t_m.incorrect_pin_access_denied'));
-      setTimeout(() => {
         setPinInput('');
         setPinStatus('idle');
-      }, 1000);
-    }
-  }, [pin, playSound, t]);
+        if (res.ok && res.locked) {
+          setPinFeedback(t('atm_pin.locked'));
+          setPhase('LOCKED');
+        } else if (res.ok && !res.pinSet) {
+          firstPinRef.current = '';
+          setPinFeedback('');
+          setPhase('SET_PIN');
+        } else if (res.ok) {
+          setPinFeedback('');
+          setPhase('ENTER_PIN');
+        } else {
+          setPinFeedback(t('atm_pin.offline'));
+          setPhase('LOCKED');
+        }
+      }, Math.max(0, 700 - (Date.now() - started)));
+    });
+  }, [cardInserted, phase, playSound, citizenId, t]);
+
+  /** Text for a refusal from the PIN routes. */
+  const pinFailureText = useCallback(
+    (failure: PinFailure): string => {
+      switch (failure.error) {
+        case 'pin_incorrect':
+          return failure.attemptsLeft != null
+            ? t('atm_pin.incorrect_attempts', { attempts: failure.attemptsLeft })
+            : t('atm_pin.incorrect');
+        case 'pin_locked':
+          return t('atm_pin.locked');
+        case 'invalid_pin':
+          return t('atm_pin.invalid');
+        case 'pin_not_set':
+          return t('atm_pin.not_set');
+        case 'offline':
+          return t('atm_pin.offline');
+        default:
+          return failure.message || t('atm_pin.failed');
+      }
+    },
+    [t]
+  );
+
+  const showWrong = useCallback(
+    (text: string, clearAfter = true) => {
+      playSound('wrong');
+      setPinStatus('wrong');
+      setPinFeedback(text);
+      if (clearAfter) {
+        setTimeout(() => {
+          setPinInput('');
+          setPinStatus('idle');
+        }, 1000);
+      }
+    },
+    [playSound]
+  );
+
+  const enterBanking = useCallback(() => {
+    playSound('correct');
+    setPinStatus('correct');
+    setPinFeedback(t('atm_pin.accepted'));
+    setTimeout(() => {
+      setPhase('BANKING');
+      playSound('popup');
+    }, 600);
+  }, [playSound, t]);
+
+  // A full 4-digit entry: checked or stored by the server, never compared here.
+  const submitPin = useCallback(
+    async (candidate: string) => {
+      if (pinBusy) return;
+
+      if (phase === 'SET_PIN') {
+        firstPinRef.current = candidate;
+        playSound('popup');
+        setPinInput('');
+        setPinFeedback('');
+        setPhase('CONFIRM_PIN');
+        return;
+      }
+
+      setPinBusy(true);
+      try {
+        if (phase === 'CONFIRM_PIN') {
+          if (candidate !== firstPinRef.current) {
+            firstPinRef.current = '';
+            showWrong(t('atm_pin.mismatch'));
+            setPhase('SET_PIN');
+            return;
+          }
+          const saved = await atmPinApi.set(citizenId, candidate);
+          firstPinRef.current = '';
+          if (!saved.ok) {
+            showWrong(pinFailureText(saved));
+            setPhase(saved.error === 'pin_locked' ? 'LOCKED' : 'SET_PIN');
+            return;
+          }
+          onPinSaved?.({ first: true, revision: saved.revision });
+          // Opens the ATM session with the PIN just set.
+          const opened = await atmPinApi.verify(citizenId, candidate);
+          if (opened.ok) enterBanking();
+          else {
+            showWrong(pinFailureText(opened));
+            setPhase(opened.error === 'pin_locked' ? 'LOCKED' : 'ENTER_PIN');
+          }
+          return;
+        }
+
+        if (phase === 'ENTER_PIN') {
+          const res = await atmPinApi.verify(citizenId, candidate);
+          if (res.ok) {
+            enterBanking();
+          } else if (res.error === 'pin_not_set') {
+            setPinInput('');
+            setPinFeedback('');
+            setPhase('SET_PIN');
+          } else {
+            showWrong(pinFailureText(res));
+            if (res.error === 'pin_locked') setPhase('LOCKED');
+          }
+        }
+      } finally {
+        setPinBusy(false);
+      }
+    },
+    [phase, pinBusy, citizenId, playSound, showWrong, enterBanking, pinFailureText, onPinSaved, t]
+  );
+
+  const isPinEntry = phase === 'ENTER_PIN' || phase === 'SET_PIN' || phase === 'CONFIRM_PIN';
 
   // Keypad button click
   const handleKeypadPress = useCallback((digit: string) => {
     playSound('click');
-    if (phase !== 'ENTER_PIN') return;
+    if (!isPinEntry || pinBusy || pinInput.length >= 4) return;
 
-    setPinInput((prev) => {
-      if (prev.length >= 4) return prev;
-      const next = prev + digit;
-      if (next.length === 4) {
-        setTimeout(() => validatePin(next), 50);
-      }
-      return next;
-    });
-  }, [phase, playSound, validatePin]);
+    // The submit stays outside the state updater: React may run updaters twice,
+    // which would send the PIN to the server twice.
+    const next = pinInput + digit;
+    setPinInput(next);
+    if (next.length === 4) {
+      setTimeout(() => void submitPin(next), 50);
+    }
+  }, [isPinEntry, pinBusy, pinInput, playSound, submitPin]);
 
   // Keypad action (Cancel, Clear, Done)
   const handleKeypadAction = useCallback((action: 'cancel' | 'wrong' | 'done') => {
@@ -158,10 +272,10 @@ export function NightATM({
       return;
     }
 
-    if (action === 'done') {
-      validatePin(pinInput);
+    if (action === 'done' && pinInput.length === 4) {
+      void submitPin(pinInput);
     }
-  }, [phase, pinInput, playSound, onClose, validatePin]);
+  }, [phase, pinInput, playSound, onClose, submitPin]);
 
   // Keyboard navigation & numpad listeners
   useEffect(() => {
@@ -177,7 +291,7 @@ export function NightATM({
         return;
       }
 
-      if (phase === 'ENTER_PIN' && !isInputActive) {
+      if (isPinEntry && !isInputActive) {
         if (/^[0-9]$/.test(e.key)) {
           handleKeypadPress(e.key);
         } else if (e.key === 'Backspace') {
@@ -190,7 +304,7 @@ export function NightATM({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [phase, onClose, handleKeypadPress, handleKeypadAction]);
+  }, [isPinEntry, onClose, handleKeypadPress, handleKeypadAction]);
 
   // Submit transactions
   const handleExecuteTransaction = () => {
@@ -227,16 +341,30 @@ export function NightATM({
     }
   };
 
-  const handleExecutePinChange = () => {
-    if (newPinInput.length === 4 && /^\d{4}$/.test(newPinInput)) {
+  const handleExecutePinChange = async () => {
+    if (pinBusy || !/^\d{4}$/.test(currentPinInput) || !/^\d{4}$/.test(newPinInput)) {
+      playSound('wrong');
+      return;
+    }
+    setPinBusy(true);
+    try {
+      const saved = await atmPinApi.set(citizenId, newPinInput, currentPinInput);
+      if (!saved.ok) {
+        playSound('wrong');
+        setPinChangeFeedback(pinFailureText(saved));
+        return;
+      }
       playSound('correct');
-      onPinChange?.(newPinInput);
+      onPinSaved?.({ first: false, revision: saved.revision });
+      setPinChangeFeedback('');
+      setCurrentPinInput('');
       setNewPinInput('');
       setActiveTab('overview');
-    } else {
-      playSound('wrong');
+    } finally {
+      setPinBusy(false);
     }
   };
+
 
   const playerIban = iban || `OK${citizenId.padStart(6, '0')}`;
 
@@ -263,7 +391,7 @@ export function NightATM({
           </button>
 
           {/* Mechanical PIN Pad */}
-          <div className="atm-code-pad" style={{ display: phase === 'ENTER_PIN' ? 'block' : 'none' }}>
+          <div className="atm-code-pad" style={{ display: isPinEntry ? 'block' : 'none' }}>
             <h1>{'*'.repeat(pinInput.length)}</h1>
             <ul className="atm-keypad-small">
               {['1', '2', '3', '4', '5', '6', '7', '8', '9', '-', '0', '+'].map((val, idx) => (
@@ -332,7 +460,7 @@ export function NightATM({
             )}
 
             {/* View 2: Security PIN Entry Screen */}
-            {phase === 'ENTER_PIN' && (
+            {(isPinEntry || phase === 'CHECKING' || phase === 'LOCKED') && (
               <div className="atm-view-screen-pin">
                 <div className="atm-pin-screen-header">
                   <img src="./atm/logo.png" className="atm-insert-logo" alt="Bank Logo" />
@@ -345,8 +473,24 @@ export function NightATM({
                   <div className="atm-pin-lock-icon">
                     <Lock className="size-5" />
                   </div>
-                  <h3 className="atm-pin-screen-title">{t('ui.a_t_m.enter_card_pin')}</h3>
-                  <p className="atm-pin-screen-sub">{t('ui.a_t_m.n_4_digit_security_code_required')}</p>
+                  <h3 className="atm-pin-screen-title">
+                    {phase === 'SET_PIN'
+                      ? t('atm_pin.set_title')
+                      : phase === 'CONFIRM_PIN'
+                        ? t('atm_pin.confirm_title')
+                        : phase === 'LOCKED'
+                          ? t('atm_pin.locked_title')
+                          : phase === 'CHECKING'
+                            ? t('atm_pin.checking')
+                            : t('ui.a_t_m.enter_card_pin')}
+                  </h3>
+                  <p className="atm-pin-screen-sub">
+                    {phase === 'SET_PIN'
+                      ? t('atm_pin.set_sub')
+                      : phase === 'CONFIRM_PIN'
+                        ? t('atm_pin.confirm_sub')
+                        : t('ui.a_t_m.n_4_digit_security_code_required')}
+                  </p>
 
                   <div className="atm-screen-dots">
                     {[0, 1, 2, 3].map((i) => (
@@ -488,17 +632,28 @@ export function NightATM({
                           type="password"
                           maxLength={4}
                           className="atm-amount-input"
+                          placeholder={t('atm_pin.current_placeholder')}
+                          value={currentPinInput}
+                          onChange={(e) => setCurrentPinInput(e.target.value.replace(/\D/g, ''))}
+                        />
+                        <input
+                          type="password"
+                          maxLength={4}
+                          className="atm-amount-input"
                           placeholder={t('ui.a_t_m.new_pin_4_digits')}
                           value={newPinInput}
                           onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, ''))}
                         />
                         <button
                           className="atm-submit-btn"
-                          disabled={newPinInput.length !== 4}
-                          onClick={handleExecutePinChange}
+                          disabled={pinBusy || newPinInput.length !== 4 || currentPinInput.length !== 4}
+                          onClick={() => void handleExecutePinChange()}
                         >
                           {t('ui.a_t_m.confirm_update_pin')}
                         </button>
+                        {pinChangeFeedback && (
+                          <p className="text-[11px] text-red-400">{pinChangeFeedback}</p>
+                        )}
                       </div>
                     ) : (
                       <div className="flex flex-col gap-2">

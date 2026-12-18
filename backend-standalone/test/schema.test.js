@@ -59,6 +59,13 @@ async function runTests() {
     console.log('✓ A failing index does not stop the others');
   }
 
+  {
+    const has = (name, key) => (INDEXES[name] || []).some(([k]) => JSON.stringify(k) === JSON.stringify(key));
+    assert.ok(has('auth_devices', { tokenHash: 1 }), 'auth_devices.tokenHash is looked up on every legacy token');
+    assert.ok(has('radio_channels', { owner: 1 }), 'radio_channels.owner is counted on channel create');
+    console.log('✓ Token and radio owner lookups have indexes');
+  }
+
   console.log('--- All schema tests passed ---');
 }
 

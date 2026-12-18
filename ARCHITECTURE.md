@@ -46,14 +46,13 @@
 
 ### Running & Developing the Desktop App
 ```bash
-# Dev: starts the local backend on :20025 if needed, then `npm run tauri:dev`
-start-dev.bat
-# Or only the app (PowerShell execution policy workaround):
+# Dev: start the backend (port 20025), then the app
+cd backend-standalone && node index.js
 cmd /c "npm run tauri:dev"
 
 # Front-end build (tsc + vite into dist/):
 cmd /c "npm run build"
-# Installer (NSIS):
+# Installer (NSIS); releases are built on GitHub instead (README, "Release"):
 cmd /c "npm run tauri:build"
 ```
 
@@ -158,8 +157,8 @@ NightOS Overlay/
 │       └── utils.ts            # clsx / twMerge utility
 │
 ├── public/                     # Static assets and prebuilt iframe apps (see public/VENDOR.md)
-├── build-resources/            # Application icons, Windows packaging resources & BrandKit
-├── scripts/                    # Development, branding, database and test scripts
+├── build-resources/            # Logo source art and icons (`npm run brand` regenerates the icons)
+├── scripts/                    # Test runners, translation check, branding
 ├── tests/                      # Avatar self-tests (helpers in tests/helpers/avatar)
 ├── backend-standalone/         # Standalone Express API backend for remote VPS deployment
 ├── package.json                # Dependencies & build scripts
@@ -238,7 +237,7 @@ Tailored specifically for **Roblox ER:LC (Emergency Response: Liberty County)** 
 
 ### 3.4 Low-Level Global Hotkeys (Rust keyboard hook)
 A `WH_KEYBOARD_LL` hook in `src-tauri/src/input/hook.rs` observes keys without blocking in-game input (it always calls `CallNextHookEx`):
-- **Radio PTT:** emits `radio-ptt-state` (`true`/`false`) for the push-to-talk key sent with `set_keybinds` (`pttVk`, default `CapsLock`).
+- **Radio PTT:** emits `radio-ptt-state` (`true`/`false`) for the push-to-talk key sent with `set_keybinds` (`pttVk`, default `CapsLock`). It starts only while Roblox or the overlay is in front; the release always ends it.
 - **Panel toggles:** emits `hotkey-toggle` with the bound system name (see section 5).
 - Proximity PTT (`V`) and voice range (`H`) are settings keybinds; the Rust hook does not handle them.
 
@@ -249,7 +248,7 @@ A `WH_KEYBOARD_LL` hook in `src-tauri/src/input/hook.rs` observes keys without b
 ### 4.1 Game Detection & Start-up
 1. **Silent Background Process:**
    - App starts with a Windows system tray icon (Force Overlay / Quit) and a passive overlay window. A small hint shows which key opens NightOS.
-   - The Rust log watcher (`src-tauri/src/watcher/`) continuously reads local Roblox logs (`%LOCALAPPDATA%\Roblox\logs`) to detect Universe / Place ID `#2534724415` (ER:LC Main) or `#3295831924` (ER:LC Testing) without memory injection.
+   - The Rust log watcher (`src-tauri/src/watcher/`) continuously reads local Roblox logs (`%LOCALAPPDATA%\Roblox\logs`) to detect Universe / Place ID `#2534724415` (ER:LC Main) or `#3295831924` (ER:LC Testing) without memory injection. It follows only the game client's log (`..._Player_...log`), so newer Studio, installer or launcher logs never end the session, and it waits for the logs folder if Roblox is not installed yet.
 2. **Sign-in Sequence (opens when the player presses F8 or Force Overlay):**
    - **Loading Screen:** App preloads assets and initializes services.
    - **Character Selection / Creation:** Player selects or creates a character. Limit is **max 2 characters** (Main and Secondary).
@@ -304,7 +303,7 @@ Checks (also run by `.github/workflows/ci.yml` on Windows for every PR and every
 - **Rust:** `cargo check` in `src-tauri`.
 - **Avatar Self-Tests (`npm run test:avatar`):** 33/33 passing.
 - **Backend tests:** `npm test` in `backend-standalone` (mocked, no database).
-- **Installer Build:** `start-build.bat` (NSIS setup `.exe` in `release\`). It builds outside the project folder because `windres` fails on the space in its path, and with `CARGO_BUILD_JOBS=1` because the build PC has 4 GB RAM. Release steps are in the README.
+- **Installer Build:** the Release workflow (`.github/workflows/release.yml`) builds and publishes the NSIS installer when a `vX.Y.Z` tag is pushed. Release steps are in the README.
 
 ---
 
@@ -406,7 +405,7 @@ The desktop application employs a secure BFF pattern:
 
 ### 8.5 Backend Availability
 - The Electron-era embedded backend and direct MongoDB fallback were removed. The local shell proxies to exactly one backend; if it is unreachable, `/api` calls return `502 backend_unreachable`, and backend errors are returned to the caller unchanged.
-- For development, `start-dev.bat` starts `backend-standalone` locally on port `20025`.
+- For development, run `backend-standalone` locally (`node index.js`, port `20025`); debug builds proxy to it.
 
 ### 8.6 Operational Endpoints
 | Endpoint | Method | Auth | Description |
@@ -440,6 +439,7 @@ Tauri v2 maps camelCase invoke arguments to snake_case Rust parameters. The fron
 | `set_overlay_mode` | `setOverlayMode(interactive)` | `false` = passive (`WS_EX_TRANSPARENT \| WS_EX_NOACTIVATE`), `true` = interactive. Entering interactive stores the foreground window if it is the Roblox player and focuses the overlay; leaving it restores the passive flags and, if the stored window still exists, gives it focus again. Rust is the only code that writes the window's extended styles (`state.window_flags` serialises writers). |
 | `set_widget_rects` | `useRegisterWidgetRect(id, isOpen, ref)` | Client rects of widgets that may take clicks while passive, only while Alt is held over them. |
 | `set_keybinds` | `invoke('set_keybinds', { bindings, pttVk })` | Replaces the global bindings (`KeyBinding = { vk: u32, system: String }`) and the push-to-talk virtual key. Sent on start and whenever keybinds change. |
+| `set_player_identity` | `setPlayerIdentity(username, robloxId)` | Rust sends the stored session token to `GET /api/auth/me` and takes the Roblox id and username from that answer, not from the arguments. A different `robloxId` is refused and the identity is unchanged. `session_token_clear` also clears it. |
 | `get_diagnostics` | `invoke<Diagnostics>('get_diagnostics')` | `{ version, logDir, displays }` (camelCase). |
 | `force_overlay` | tray **Force Overlay** | Marks the session active, emits `game-session-update` and `night:force-overlay`, and shows the window without taking focus. The front end then opens the sign-in flow interactively. |
 
@@ -448,7 +448,7 @@ Tauri v2 maps camelCase invoke arguments to snake_case Rust parameters. The fron
 | Event | Payload | When |
 |---|---|---|
 | `hotkey-toggle` | `string`, the `system` of the matching binding | Low-level keyboard hook, key-down only, no auto-repeat, only while `session.is_target_active` is true and the Roblox player (`RobloxPlayerBeta.exe`) is in front. The hook never swallows keys (it always calls `CallNextHookEx`). |
-| `radio-ptt-state` | `boolean` | Push-to-talk key from `set_keybinds` (default `0x14` CapsLock), regardless of the foreground window. |
+| `radio-ptt-state` | `boolean` | Push-to-talk key from `set_keybinds` (default `0x14` CapsLock). `true` only while Roblox or the overlay is in front; `false` on release. |
 | `displays-changed` | `DisplayConfig` | Monitor count, bounds or scale changed (checked about every 2 s). |
 
 ### System names (`KeyBinding.system`)

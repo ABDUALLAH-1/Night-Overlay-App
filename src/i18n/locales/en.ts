@@ -271,7 +271,6 @@ export const en: TranslationSchema = {
       you_have_been_revived_and: 'You have been revived and transferred to the Medical Center.',
     },
     atm_module: {
-      card_pin_updated_successfully_new: 'Card PIN updated successfully ({new_pin})',
       withdrew_amount_successfully: 'Withdrew ${amount} successfully',
       atm_cash_withdrawal: 'ATM Cash Withdrawal',
       withdrew_amount_from_atm_card: 'Withdrew ${amount} from ATM card',
@@ -379,8 +378,6 @@ export const en: TranslationSchema = {
       press_x_or_esc_to: 'Press [X] or Esc to close',
     },
     a_t_m: {
-      pin_accepted_access_granted: 'PIN Accepted • Access Granted',
-      incorrect_pin_access_denied: 'Incorrect PIN • Access Denied',
       online: 'ONLINE',
       insert_your_debit_card: 'INSERT YOUR DEBIT CARD',
       night_town_national_bank: 'NIGHT TOWN NATIONAL BANK',
@@ -422,9 +419,6 @@ export const en: TranslationSchema = {
       security_clearance: 'Security Clearance',
       police_badge_is_reserved_for: 'Police badge is reserved for law enforcement officers only!',
       displaying_national_id_card: 'Displaying National ID Card...',
-    },
-    avatar_profile_panel: {
-      account_verified_and_linked_successfully: 'Account verified and linked successfully: @{name} ({id})',
     },
     avatar_verification_dialog: {
       temporary_bypass_proceed: 'Temporary Bypass (Proceed)',
@@ -475,5 +469,25 @@ export const en: TranslationSchema = {
       alternative: 'Alternative',
       confirm_spawn_with_custom_outfit: 'Confirm & Spawn With Custom Outfit',
     },
+  },
+  atm_pin: {
+    checking: 'CHECKING CARD…',
+    set_title: 'SET YOUR CARD PIN',
+    set_sub: 'CHOOSE A NEW 4-DIGIT PIN',
+    confirm_title: 'CONFIRM YOUR PIN',
+    confirm_sub: 'ENTER THE SAME 4 DIGITS AGAIN',
+    locked_title: 'CARD LOCKED',
+    accepted: 'PIN Accepted • Access Granted',
+    incorrect: 'Incorrect PIN • Access Denied',
+    incorrect_attempts: 'Incorrect PIN • {attempts} attempts left',
+    locked: 'Too many wrong PINs. The card is locked for 15 minutes.',
+    invalid: 'The PIN must be 4 digits.',
+    not_set: 'No PIN is set for this card yet.',
+    mismatch: 'The PINs do not match. Start again.',
+    offline: 'The bank is not reachable. Try again in a moment.',
+    failed: 'The bank refused the request.',
+    current_placeholder: 'Current PIN (4 digits)',
+    saved: 'Card PIN saved.',
+    first_saved: 'Card PIN set. Keep it private.',
   },
 };

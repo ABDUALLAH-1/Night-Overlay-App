@@ -12,7 +12,9 @@ Repo: `ABDUALLAH-1/Night-Overlay-App` (private).
 | Backend | `backend-standalone/` | Node/Express on the Awtad server NightUi (`https://nightui.awtadlabs.com`) |
 | Database | MongoDB | Collections and indexes in `docs/DATA-PLAN.md` and `docs/ACCOUNTS.md` |
 
-Start with [README.md](README.md), then [ARCHITECTURE.md](ARCHITECTURE.md). There is no phase plan: work comes as tasks from the Lead.
+Start with [README.md](README.md), then [docs/DECISIONS.md](docs/DECISIONS.md) and [ARCHITECTURE.md](ARCHITECTURE.md). There is no phase plan: work comes as tasks from the Lead.
+
+**GitHub is the single source of truth.** The project lives in two places only: this repo (code, docs, decisions, PR reviews) and the NightUi server on Awtad (running backend, secrets, database backups). Anything another agent or person needs to know goes into the repo: a doc, the PR description, or a review on the PR. Nothing depends on anyone's PC.
 
 ## How the team works
 
@@ -37,7 +39,8 @@ Start with [README.md](README.md), then [ARCHITECTURE.md](ARCHITECTURE.md). Ther
 - **Never delete files** without the owner approving the exact list.
 - **Production** database writes and production deploys only on the owner's own words, with a backup first.
 - **Secrets** live only in the NightUi environment, set by the owner in the Awtad panel. Never in chat or git (`.env` is ignored; only `.env.example` is committed).
-- **Owner's PC has 4 GB RAM:** one Rust build at a time, with `-j1` (`CARGO_BUILD_JOBS=1`). C: is nearly full, so build output and temp go on D:.
+- **Builds run on GitHub Actions** (CI on every PR, the installer on a version tag). The owner's PC is only for testing released builds in Roblox, never for builds.
+- **New owner decisions** go into `docs/DECISIONS.md` in the PR that acts on them.
 - **Hotkeys:** F-keys only. Never F9, F11 or F12 (Roblox uses them). F8 toggles overlay interaction.
 - **Sign-in:** Discord OAuth (guild member, whitelist role, no banned or not-whitelisted role) and Roblox OAuth (name, ID, avatar). Both are required. Details: [docs/ACCOUNTS.md](docs/ACCOUNTS.md).
 - **New features plug in** as modules (`src/modules/manifest.ts` + a renderer in `src/modules/registry.tsx`; see README "Adding a panel"), and pre-game screens through `src/screens/PreGameRouter.tsx`. Never break existing panels.
@@ -55,7 +58,7 @@ npm run test:avatar
 npm run test:modules                    # module contract
 npm run test:panels                     # panel gating, close-all, error isolation
 cd backend-standalone && npm test       # backend, mocked, no DB
-cd src-tauri && cargo clippy -j1 --all-targets -- -D warnings   # Rust (one build at a time)
+cd src-tauri && cargo clippy --all-targets -- -D warnings   # Rust
 npm run test:rust
 ```
 

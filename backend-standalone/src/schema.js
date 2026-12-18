@@ -36,7 +36,8 @@ const INDEXES = {
     [{ citizenId: 1, status: 1, createdAt: -1 }],
     [{ 'issuedBy.robloxId': 1, createdAt: -1 }],
   ],
-  radio_channels: [[{ channelId: 1 }, { sparse: true }], [{ frequency: 1 }]],
+  // Creating a channel counts the caller's own channels by owner.
+  radio_channels: [[{ channelId: 1 }, { sparse: true }], [{ frequency: 1 }], [{ owner: 1 }]],
   police_shifts: [[{ robloxId: 1, status: 1 }], [{ citizenId: 1 }], [{ clockIn: -1 }]],
   police_officers: [[{ robloxId: 1, citizenId: 1 }, { unique: true }], [{ duty: 1 }], [{ updatedAt: -1 }]],
   mdt_incidents: [[{ incidentId: 1 }, { unique: true, sparse: true }], [{ createdAt: -1 }], [{ source: 1 }]],
@@ -66,6 +67,9 @@ const INDEXES = {
   phone_data: [[{ deviceId: 1, namespace: 1 }, { unique: true }], [{ citizenId: 1 }]],
   map_regions: [[{ regionId: 1 }, { unique: true }]],
   map_interactives: [[{ pointId: 1 }, { unique: true }]],
+  // Old Electron device tokens, still checked by hash when the
+  // LEGACY_DEVICE_TOKENS switch is on. Not unique: old data may repeat a hash.
+  auth_devices: [[{ tokenHash: 1 }]],
   avatar_baselines: [[{ citizenId: 1 }, { unique: true }], [{ robloxId: 1 }]],
   // The avatar store writes avatar_audits; avatar_audit_logs was indexed by
   // mistake and is left as it is.

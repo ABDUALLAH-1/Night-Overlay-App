@@ -6,7 +6,7 @@ import type { ModuleRendererProps } from './context';
 /** Banking ATM, opened only near an ATM. */
 export function AtmModule({ ctx }: ModuleRendererProps) {
   const { t, notify, game } = ctx;
-  const { activeCharacter: character, updatePin, withdrawMoney, depositMoney, transferMoney } = game;
+  const { activeCharacter: character, pinSaved, withdrawMoney, depositMoney, transferMoney } = game;
   const atmOpen = ctx.isOpen('atm');
   const setAtmOpen = ctx.set('atm');
   return (
@@ -20,13 +20,12 @@ export function AtmModule({ ctx }: ModuleRendererProps) {
             characterName={character?.name ?? 'Citizen'}
             citizenId={character?.citizenId ?? '000'}
             iban={character?.iban}
-            pin={character?.pin || '1234'}
             onClose={() => setAtmOpen(false)}
-            onPinChange={(newPin) => {
-              updatePin(newPin);
+            onPinSaved={({ first, revision }) => {
+              if (character?.citizenId) pinSaved(character.citizenId, revision);
               notify({
                 title: 'NightATM',
-                description: t('ui.atm_module.card_pin_updated_successfully_new', { new_pin: newPin }),
+                description: t(first ? 'atm_pin.first_saved' : 'atm_pin.saved'),
                 type: 'success',
               });
             }}

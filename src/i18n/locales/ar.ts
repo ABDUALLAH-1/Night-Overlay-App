@@ -271,7 +271,6 @@ export const ar: TranslationSchema = {
       you_have_been_revived_and: 'تم إنعاشك ونقلك إلى المركز الطبي.',
     },
     atm_module: {
-      card_pin_updated_successfully_new: 'تم حفظ وتحديث الرقم السري للبطاقة بنجاح ({new_pin})',
       withdrew_amount_successfully: 'تم سحب ${amount} بنجاح',
       atm_cash_withdrawal: 'سحب نقدي من الصراف',
       withdrew_amount_from_atm_card: 'تم سحب ${amount} من بطاقة الصراف الآلي',
@@ -379,8 +378,6 @@ export const ar: TranslationSchema = {
       press_x_or_esc_to: 'اضغط [X] للإغلاق · تغلق تلقائياً',
     },
     a_t_m: {
-      pin_accepted_access_granted: 'تم التحقق بنجاح • PIN Accepted',
-      incorrect_pin_access_denied: 'رقم سري غير صحيح • Incorrect PIN',
       online: 'متصل ONLINE',
       insert_your_debit_card: 'أدخل بطاقتك البنكية',
       night_town_national_bank: 'PLEASE INSERT YOUR DEBIT CARD',
@@ -422,9 +419,6 @@ export const ar: TranslationSchema = {
       security_clearance: 'تصريح أمني',
       police_badge_is_reserved_for: 'شارة الشرطة مخصصة لقوات الشرطة فقط!',
       displaying_national_id_card: 'إبراز بطاقة الهوية الوطنية...',
-    },
-    avatar_profile_panel: {
-      account_verified_and_linked_successfully: 'تم ربط الحساب وتأكيده بنجاح: @{name} ({id})',
     },
     avatar_verification_dialog: {
       temporary_bypass_proceed: 'الدخول المؤقت (تخطي التحذير)',
@@ -475,5 +469,25 @@ export const ar: TranslationSchema = {
       alternative: 'خيار بديل',
       confirm_spawn_with_custom_outfit: 'تأكيد وبدء اللعب بالملابس المخصصة',
     },
+  },
+  atm_pin: {
+    checking: 'جارٍ فحص البطاقة…',
+    set_title: 'عيّن الرقم السري للبطاقة',
+    set_sub: 'اختر رقمًا سريًا جديدًا من 4 أرقام',
+    confirm_title: 'أكّد الرقم السري',
+    confirm_sub: 'أدخل نفس الأرقام الأربعة مرة أخرى',
+    locked_title: 'البطاقة مقفلة',
+    accepted: 'تم التحقق بنجاح • PIN Accepted',
+    incorrect: 'رقم سري غير صحيح • Incorrect PIN',
+    incorrect_attempts: 'رقم سري غير صحيح • متبقٍ {attempts} محاولات',
+    locked: 'محاولات خاطئة كثيرة. البطاقة مقفلة لمدة 15 دقيقة.',
+    invalid: 'يجب أن يتكون الرقم السري من 4 أرقام.',
+    not_set: 'لم يتم تعيين رقم سري لهذه البطاقة بعد.',
+    mismatch: 'الرقمان غير متطابقين. ابدأ من جديد.',
+    offline: 'تعذر الاتصال بالبنك. حاول مرة أخرى بعد قليل.',
+    failed: 'رفض البنك الطلب.',
+    current_placeholder: 'الرقم السري الحالي (4 أرقام)',
+    saved: 'تم حفظ الرقم السري للبطاقة.',
+    first_saved: 'تم تعيين الرقم السري للبطاقة. احتفظ به سرًا.',
   },
 };

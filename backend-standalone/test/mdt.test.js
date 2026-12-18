@@ -28,13 +28,14 @@ const CIVILIAN = {
   job: { name: 'unemployed', label: 'Civilian' },
   pin: '1234',
   bankPin: '1234',
+  pinHash: 'scrypt$c2FsdA==$aGFzaA==',
   iban: 'OK000200',
   cash: 500,
   bank: 5000,
   crypto: 3,
   inventory: [{ name: 'phone' }],
 };
-const SECRET_FIELDS = ['pin', 'bankPin', 'iban', 'robloxId', 'cash', 'bank', 'crypto', 'inventory'];
+const SECRET_FIELDS = ['pin', 'bankPin', 'pinHash', 'iban', 'robloxId', 'cash', 'bank', 'crypto', 'inventory'];
 
 async function createDb() {
   const db = createMemoryDb({

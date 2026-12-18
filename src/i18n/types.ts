@@ -271,7 +271,6 @@ export interface TranslationSchema {
       you_have_been_revived_and: string;
     };
     atm_module: {
-      card_pin_updated_successfully_new: string;
       withdrew_amount_successfully: string;
       atm_cash_withdrawal: string;
       withdrew_amount_from_atm_card: string;
@@ -379,8 +378,6 @@ export interface TranslationSchema {
       press_x_or_esc_to: string;
     };
     a_t_m: {
-      pin_accepted_access_granted: string;
-      incorrect_pin_access_denied: string;
       online: string;
       insert_your_debit_card: string;
       night_town_national_bank: string;
@@ -422,9 +419,6 @@ export interface TranslationSchema {
       security_clearance: string;
       police_badge_is_reserved_for: string;
       displaying_national_id_card: string;
-    };
-    avatar_profile_panel: {
-      account_verified_and_linked_successfully: string;
     };
     avatar_verification_dialog: {
       temporary_bypass_proceed: string;
@@ -475,6 +469,26 @@ export interface TranslationSchema {
       alternative: string;
       confirm_spawn_with_custom_outfit: string;
     };
+  };
+  atm_pin: {
+    checking: string;
+    set_title: string;
+    set_sub: string;
+    confirm_title: string;
+    confirm_sub: string;
+    locked_title: string;
+    accepted: string;
+    incorrect: string;
+    incorrect_attempts: string;
+    locked: string;
+    invalid: string;
+    not_set: string;
+    mismatch: string;
+    offline: string;
+    failed: string;
+    current_placeholder: string;
+    saved: string;
+    first_saved: string;
   };
 }
 
