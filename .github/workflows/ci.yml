@@ -49,8 +49,7 @@ jobs:
           workspaces: src-tauri
 
       # tauri-winres needs rc.exe (Windows SDK) to embed the app icon and
-      # manifest. src-tauri/.cargo/config.toml points RC at the build PC's
-      # copy, which does not exist here; an RC set in the environment wins.
+      # manifest. Pointing RC at the newest SDK copy keeps that explicit.
       - name: Point RC at the Windows SDK resource compiler
         shell: pwsh
         run: |

@@ -49,19 +49,23 @@ pub fn get_game_session(state: State<'_, Arc<AppState>>) -> GameSessionInfo {
     state.session.read().clone()
 }
 
+/// Sets the player identity from the signed-in account, checked with the
+/// backend (`identity`). The arguments are what the UI believes; a different
+/// Roblox id is refused and the identity stays as it was.
 #[tauri::command]
-pub fn set_player_identity(
+pub async fn set_player_identity(
     roblox_username: Option<String>,
     roblox_id: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
+    let _ = roblox_username;
+    let verified =
+        crate::identity::fetch_signed_in(&crate::server::resolve_backend_url()).await?;
+    crate::identity::check_claim(roblox_id.as_deref(), &verified)?;
+
     let mut session = state.session.write();
-    if let Some(u) = roblox_username {
-        session.roblox_username = u;
-    }
-    if let Some(id) = roblox_id {
-        session.roblox_id = id;
-    }
+    session.roblox_id = verified.roblox_id;
+    session.roblox_username = verified.roblox_username;
     Ok(())
 }
 
