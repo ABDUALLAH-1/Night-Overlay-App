@@ -377,18 +377,20 @@ await test('dashboard: overview renders the server numbers; a refusal shows a re
     status: 200,
     body: {
       success: true,
-      overview: {
-        staff: [{ rankId: 'admin', label: 'Admin', level: 60, count: 4 }],
-        departments: [{ jobId: 'police', label: 'LSPD', category: 'police', members: 12, grades: [] }],
-        gangs: [{ gangId: 'familia', label: 'Familia', members: 5 }],
-        citizens: 140,
-        characters: 210,
-        onlineNow: 33,
-      },
+      overview: { accounts: 140, characters: 210, staff: { admin: 4, player: 130 }, jobs: { police: 12, unemployed: 90 }, gangs: { familia: 5 } },
     },
   };
-  globalThis.fetch = (async () =>
-    new Response(JSON.stringify(answer.body), { status: answer.status })) as typeof fetch;
+  const catalogue = {
+    success: true,
+    keys: [],
+    staffRanks: [{ rankId: 'admin', label: 'Admin', level: 60 }, { rankId: 'player', label: 'Player', level: 0 }],
+    jobs: [{ jobId: 'police', label: 'LSPD' }],
+    gangs: [{ gangId: 'familia', label: 'Familia' }],
+  };
+  globalThis.fetch = (async (input: RequestInfo | URL) =>
+    String(input).endsWith('/api/admin/permissions')
+      ? new Response(JSON.stringify(catalogue))
+      : new Response(JSON.stringify(answer.body), { status: answer.status })) as typeof fetch;
   const box = document.createElement('div');
   document.body.appendChild(box);
   const dashRoot = createRoot(box);
@@ -396,7 +398,8 @@ await test('dashboard: overview renders the server numbers; a refusal shows a re
     await act(async () => dashRoot.render(<OwnerDashboard isOpen onClose={() => {}} />));
     await act(async () => new Promise((r) => setTimeout(r, 10)));
     const text = box.textContent ?? '';
-    for (const expected of ['140', '210', '33', 'LSPD', 'Familia']) assert.ok(text.includes(expected), `missing ${expected}`);
+    for (const expected of ['140', '210', 'LSPD', 'Familia', 'Admin · 4']) assert.ok(text.includes(expected), `missing ${expected}`);
+    assert.ok(!text.includes('unemployed'), 'civilians are not a department');
     assert.ok(!text.includes('Audit'), 'a trial member saw the audit log');
 
     answer = { status: 403, body: { success: false, error: 'forbidden' } };

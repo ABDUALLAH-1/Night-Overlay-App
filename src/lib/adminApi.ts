@@ -73,7 +73,7 @@ export interface Overview {
     members: number;
     grades: { grade: number; label: string; labelAr?: string; count: number }[];
   }[];
-  gangs: { gangId: string; label: string; members: number }[];
+  gangs: { gangId: string; label: string; labelAr?: string; members: number }[];
   citizens: number;
   characters: number;
   onlineNow: number | null;
@@ -134,23 +134,79 @@ type Json = Record<string, unknown>;
 const asArray = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 const num = (v: unknown, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
-function readOverview(body: Json): Overview {
+/** Lists or `{ id: count }` maps, both accepted (Backend PR 29 sends maps). */
+function countRows(value: unknown, idField: string): Json[] {
+  if (Array.isArray(value)) return value as Json[];
+  if (value && typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>).map(([id, n]) => ({ [idField]: id, count: n }));
+  }
+  return [];
+}
+
+export interface Labels {
+  staffRanks: Map<string, { label: string; labelAr?: string; level: number; color?: string }>;
+  jobs: Map<string, { label: string; labelAr?: string; category?: string }>;
+  gangs: Map<string, { label: string; labelAr?: string }>;
+}
+
+function readLabels(body: Json): Labels {
+  const out: Labels = { staffRanks: new Map(), jobs: new Map(), gangs: new Map() };
+  for (const r of asArray<Json>(body.staffRanks)) {
+    out.staffRanks.set(String(r.rankId), {
+      label: String(r.label ?? r.rankId),
+      labelAr: typeof r.labelAr === 'string' ? r.labelAr : undefined,
+      level: num(r.level),
+      color: typeof r.color === 'string' ? r.color : undefined,
+    });
+  }
+  for (const j of asArray<Json>(body.jobs)) {
+    out.jobs.set(String(j.jobId), {
+      label: String(j.label ?? j.jobId),
+      labelAr: typeof j.labelAr === 'string' ? j.labelAr : undefined,
+      category: typeof j.category === 'string' ? j.category : undefined,
+    });
+  }
+  for (const g of asArray<Json>(body.gangs)) {
+    out.gangs.set(String(g.gangId), { label: String(g.label ?? g.gangId), labelAr: typeof g.labelAr === 'string' ? g.labelAr : undefined });
+  }
+  return out;
+}
+
+function readOverview(body: Json, labels?: Labels): Overview {
   const o = ((body.overview ?? body) as Json) || {};
   return {
-    staff: asArray<Overview['staff'][number]>(o.staff),
-    departments: asArray<Json>(o.departments).map((d) => ({
-      jobId: String(d.jobId ?? ''),
-      label: String(d.label ?? d.jobId ?? ''),
-      labelAr: typeof d.labelAr === 'string' ? d.labelAr : undefined,
-      category: String(d.category ?? ''),
-      members: num(d.members ?? d.count),
-      grades: asArray<Overview['departments'][number]['grades'][number]>(d.grades),
-    })),
-    gangs: asArray<Json>(o.gangs).map((g) => ({
-      gangId: String(g.gangId ?? ''),
-      label: String(g.label ?? g.gangId ?? ''),
-      members: num(g.members ?? g.count),
-    })),
+    staff: countRows(o.staff, 'rankId').map((r) => {
+      const l = labels?.staffRanks.get(String(r.rankId));
+      return {
+        rankId: String(r.rankId ?? ''),
+        label: String(r.label ?? l?.label ?? r.rankId ?? ''),
+        labelAr: typeof r.labelAr === 'string' ? r.labelAr : l?.labelAr,
+        level: typeof r.level === 'number' ? r.level : (l?.level ?? (r.rankId === 'player' ? 0 : 1)),
+        count: num(r.count),
+      };
+    }),
+    departments: countRows(o.departments ?? o.jobs, 'jobId')
+      .filter((d) => d.jobId !== 'unemployed')
+      .map((d) => {
+        const l = labels?.jobs.get(String(d.jobId));
+        return {
+          jobId: String(d.jobId ?? ''),
+          label: String(d.label ?? l?.label ?? d.jobId ?? ''),
+          labelAr: typeof d.labelAr === 'string' ? d.labelAr : l?.labelAr,
+          category: String(d.category ?? l?.category ?? ''),
+          members: num(d.members ?? d.count),
+          grades: asArray<Overview['departments'][number]['grades'][number]>(d.grades),
+        };
+      }),
+    gangs: countRows(o.gangs, 'gangId').map((g) => {
+      const l = labels?.gangs.get(String(g.gangId));
+      return {
+        gangId: String(g.gangId ?? ''),
+        label: String(g.label ?? l?.label ?? g.gangId ?? ''),
+        labelAr: typeof g.labelAr === 'string' ? g.labelAr : l?.labelAr,
+        members: num(g.members ?? g.count),
+      };
+    }),
     citizens: num(o.citizens ?? o.accounts),
     characters: num(o.characters),
     onlineNow: typeof o.onlineNow === 'number' ? o.onlineNow : null,
@@ -174,7 +230,15 @@ function readPlayerDetail(body: Json): PlayerDetail {
 const map = <A, B>(r: ApiResult<A>, f: (a: A) => B): ApiResult<B> => (r.ok ? { ok: true, data: f(r.data) } : r);
 
 export const dashboardApi = {
-  overview: async () => map(await apiRequest<Json>('GET', '/api/admin/overview'), readOverview),
+  /** Counts, with names from the permissions catalogue (the overview sends ids only). */
+  overview: async () => {
+    const [counts, catalogue] = await Promise.all([
+      apiRequest<Json>('GET', '/api/admin/overview'),
+      apiRequest<Json>('GET', '/api/admin/permissions'),
+    ]);
+    const labels = catalogue.ok ? readLabels(catalogue.data) : undefined;
+    return map(counts, (b) => readOverview(b, labels));
+  },
 
   /** Search accounts. `staffOnly` lists every staff member (Staff section). */
   players: async (query: { q?: string; staffOnly?: boolean } = {}) => {
@@ -197,13 +261,17 @@ export const dashboardApi = {
     input: { reason: string; durationHours?: number | null; text?: string }
   ) => apiRequest<Json>('POST', `/api/admin/players/${enc(accountId)}/${action}`, input),
 
+  /** Newest first; `cursor` is the previous page's nextCursor (sent as `before`). */
   audit: async (filter: { actor?: string; target?: string; action?: string; cursor?: string } = {}) => {
     const params = new URLSearchParams();
-    for (const [k, v] of Object.entries(filter)) if (v) params.set(k, v);
+    const { cursor, ...rest } = filter;
+    for (const [k, v] of Object.entries(rest)) if (v) params.set(k, v);
+    if (cursor) params.set('before', cursor);
+    params.set('limit', '50');
     const qs = params.toString();
     return map(await apiRequest<Json>('GET', `/api/admin/audit${qs ? `?${qs}` : ''}`), (b) => ({
       entries: asArray<AuditEntry>(b.entries ?? b.items),
-      nextCursor: typeof b.nextCursor === 'string' ? b.nextCursor : null,
+      nextCursor: typeof b.nextCursor === 'string' || typeof b.nextCursor === 'number' ? String(b.nextCursor) : null,
     }));
   },
 };

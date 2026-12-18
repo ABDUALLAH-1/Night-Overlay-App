@@ -36,6 +36,10 @@ export function useApi<T>(load: () => Promise<ApiResult<T>>, deps: unknown[]) {
 /** The server's refusal in plain words. */
 export function failureText(t: (k: TranslationKey, p?: Record<string, string | number>) => string, f: Failure): string {
   if (f.status === 0) return t('admin.error_offline');
+  // Escalation guards (Backend PR 29): say why in plain words.
+  if (f.error === 'rank_too_high') return t('admin.error_rank_too_high');
+  if (f.error === 'permission_not_held') return t('admin.error_permission_not_held');
+  if (f.error === 'rank_locked') return t('admin.error_rank_locked');
   if (f.status === 401 || f.status === 403) return t('admin.error_forbidden');
   if (f.status === 404) return t('admin.error_not_ready');
   return t('admin.error_generic', { error: f.message || f.error });

@@ -548,6 +548,9 @@ export interface TranslationSchema {
     filter: string;
     not_allowed: string;
     coming_next: string;
+    error_rank_too_high: string;
+    error_permission_not_held: string;
+    error_rank_locked: string;
   };
   atm_pin: {
     checking: string;

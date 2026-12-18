@@ -548,6 +548,9 @@ export const en: TranslationSchema = {
     filter: 'Filter',
     not_allowed: 'Staff only: your rank cannot open the dashboard.',
     coming_next: 'This section arrives in the next update.',
+    error_rank_too_high: 'That rank is at or above your own, so you can\'t change it.',
+    error_permission_not_held: 'You can only give permissions you hold yourself.',
+    error_rank_locked: 'The Owner rank can\'t be changed.',
   },
   atm_pin: {
     checking: 'CHECKING CARD…',

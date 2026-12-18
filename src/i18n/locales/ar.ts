@@ -548,6 +548,9 @@ export const ar: TranslationSchema = {
     filter: 'تصفية',
     not_allowed: 'للطاقم فقط: رتبتك لا تسمح بفتح اللوحة.',
     coming_next: 'هذا القسم سيصل في التحديث القادم.',
+    error_rank_too_high: 'هذه الرتبة مساوية لرتبتك أو أعلى منها، فلا يمكنك تغييرها.',
+    error_permission_not_held: 'يمكنك فقط إعطاء الصلاحيات التي تملكها بنفسك.',
+    error_rank_locked: 'لا يمكن تغيير رتبة المالك.',
   },
   atm_pin: {
     checking: 'جارٍ فحص البطاقة…',
