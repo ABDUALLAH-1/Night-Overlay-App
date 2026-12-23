@@ -32,10 +32,20 @@ async function runTests() {
   }
   console.log('✓ Notes are saved and only the profile shows them');
 
+  // An officer's own characters, the unemployed one included.
+  await db.collection('characters').insertOne(person('2', 'cop', { name: 'unemployed' }));
+  for (const id of ['1', '2']) {
+    await db.collection('characters').updateOne({ citizenId: id }, { $set: { mdtNotes: { text: 'about you' } } });
+    assert.strictEqual((await profile(db, id)).notes, '', `own ${id}`);
+    assert.strictEqual((await act(db, 'updateCitizen', { citizenid: id, notes: '' })).body.error, 'self_notes');
+  }
+  assert.strictEqual(db.docs('characters').find((c) => c.citizenId === '2').mdtNotes.text, 'about you');
+  console.log('✓ Officers cannot read or erase notes about themselves');
+
   assert.strictEqual((await act(db, 'updateCitizenLicense', { citizenid: '3', license: 'driver', enabled: false })).status, 200);
   p = await profile(db);
   assert.strictEqual(p.licenses.driver, false);
-  assert.strictEqual(db.docs('characters')[1].licences.driver.updatedBy.citizenId, '1');
+  assert.strictEqual(db.docs('characters').find((c) => c.citizenId === '3').licences.driver.updatedBy.citizenId, '1');
   await act(db, 'updateCitizenLicense', { citizenid: '3', license: 'driver', enabled: true });
   assert.strictEqual((await profile(db)).licenses.driver, true);
   const refused = async (data) => (await act(db, 'updateCitizenLicense', { citizenid: '3', license: 'driver', enabled: false, ...data })).body.error;

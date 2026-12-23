@@ -266,7 +266,8 @@ async function getCitizen(db, officer, data) {
     success: true,
     profile: {
       ...withRecords(citizenSummary(character), records),
-      notes: extra.mdtNotes?.text || '',
+      // Notes are about the citizen, not for them: never shown on your own.
+      notes: isOwn(officer, extra) ? '' : extra.mdtNotes?.text || '',
       // A character with no record holds a valid driver licence. The weapon
       // licence is a Discord role, so the MDT only reads it.
       licenses: {
@@ -287,10 +288,12 @@ async function getCitizen(db, officer, data) {
   });
 }
 
-/** Writes one MDT-owned field on a citizen; false when there is no such citizen. */
+/** True when the citizen is one of the officer's own characters. */
+const isOwn = (officer, character) => String(character.robloxId) === String(officer.robloxId);
+
+/** Writes one MDT-owned field on a citizen. */
 async function setCitizenField(db, citizenId, set) {
-  const result = await db.collection('characters').updateOne({ citizenId }, { $set: set });
-  return result.matchedCount > 0;
+  await db.collection('characters').updateOne({ citizenId }, { $set: set });
 }
 
 const noCitizen = () => fail(404, 'citizen_not_found', 'No citizen has that ID.');
@@ -302,7 +305,10 @@ async function updateCitizen(db, officer, data) {
   const text = cleanMultiline(data.notes).trim();
   if (text.length > MAX_NOTES) return badInput(`Notes must be at most ${MAX_NOTES} characters.`);
   const mdtNotes = { text, updatedBy: officerSummary(officer), updatedAt: new Date() };
-  if (!(await setCitizenField(db, citizenId, { mdtNotes }))) return noCitizen();
+  const citizen = await db.collection('characters').findOne({ citizenId }, { projection: { robloxId: 1 } });
+  if (!citizen) return noCitizen();
+  if (isOwn(officer, citizen)) return fail(400, 'self_notes', 'Officers cannot edit notes about themselves.');
+  await setCitizenField(db, citizenId, { mdtNotes });
   return ok({ success: true, message: 'Notes saved.' });
 }
 
@@ -313,7 +319,7 @@ async function updateCitizenLicense(db, officer, data) {
   if (typeof data.enabled !== 'boolean') return badInput('Choose on or off.');
   const citizen = await db.collection('characters').findOne({ citizenId }, { projection: { robloxId: 1 } });
   if (!citizen) return noCitizen();
-  if (String(citizen.robloxId) === String(officer.robloxId)) {
+  if (isOwn(officer, citizen)) {
     return fail(400, 'self_licence', 'Officers cannot change their own licence.');
   }
   const driver = { valid: data.enabled, updatedBy: officerSummary(officer), updatedAt: new Date() };
