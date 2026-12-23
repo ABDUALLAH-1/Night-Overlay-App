@@ -132,7 +132,7 @@ async function guildMember(url, init, what) {
   const { ok, status, body } = await requestJson(url, init, what);
   if (status === 404) return null;
   if (!ok || !body || !Array.isArray(body.roles)) throw new ProviderError('unavailable', `${what} failed (${status})`);
-  return { roles: body.roles.map(String) };
+  return { roles: body.roles.map(String), joinedAt: body.joined_at ? new Date(body.joined_at) : null };
 }
 
 /**
@@ -187,7 +187,7 @@ async function setMemberRole(botToken, guildId, discordId, roleId, on) {
     { method: on ? 'PUT' : 'DELETE', ...botHeaders(botToken) },
     'Discord role change'
   );
-  if (!ok) throw new ProviderError('unavailable', `Discord role change failed (${status})`);
+  if (!ok) throw Object.assign(new ProviderError('unavailable', `Discord role change failed (${status})`), { status });
 }
 
 /** The server's roles as [{ id, name }]. */

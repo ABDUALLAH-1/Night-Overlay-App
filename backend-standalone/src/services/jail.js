@@ -40,11 +40,11 @@ function botDiscord(db) {
   }
 
   return {
-    /** true / false, or null when they are not in the server. */
-    async hasRole(userId) {
+    /** { hasRole, joinedAt }, or null when they are not in the server. */
+    async member(userId) {
       const { token, guildId, roleId } = await target();
       const member = await memberByBot(token, guildId, userId);
-      return member ? member.roles.includes(roleId) : null;
+      return member ? { hasRole: member.roles.includes(roleId), joinedAt: member.joinedAt } : null;
     },
     async setRole(userId, on) {
       const { token, guildId, roleId } = await target();
@@ -85,10 +85,14 @@ async function settle(db, record, now = new Date()) {
   try {
     if (active) {
       if (!userId) return save(db, record, { roleStatus: 'failed' });
-      const has = await discord.hasRole(userId);
-      if (record.roleStatus === 'added') {
+      const member = await discord.member(userId);
+      // Gone from the server: the role is owed again when they come back.
+      if (!member) return save(db, record, { roleStatus: 'failed' });
+      // Leaving and rejoining drops roles, so that is not staff removing it.
+      const rejoined = record.roleAddedAt && member.joinedAt > record.roleAddedAt;
+      if (record.roleStatus === 'added' && !rejoined) {
         // Staff took the role off: the account's role-backed sentences end now.
-        if (has === false) {
+        if (!member.hasRole) {
           await db.collection(RECORDS).updateMany(
             { ...openSentence(record.robloxId, now), roleStatus: 'added' },
             { $set: { releasedAt: now, roleStatus: 'removed', updatedAt: now } }
@@ -97,21 +101,21 @@ async function settle(db, record, now = new Date()) {
         }
         return null;
       }
-      if (has === null) return save(db, record, { roleStatus: 'failed' });
-      if (has) {
+      if (member.hasRole) {
         const ours = record.roleAdded
           || Boolean(await db.collection(RECORDS).findOne({ robloxId: record.robloxId, roleAdded: true, roleStatus: { $ne: 'removed' } }));
-        return save(db, record, { roleStatus: 'added', roleAdded: ours });
+        return save(db, record, { roleStatus: 'added', roleAdded: ours, roleAddedAt: now });
       }
-      // Written first, so a crash after Discord accepts still takes the role off.
+      // Written first, so a crash or a lost reply still takes the role off.
       await save(db, record, { roleAdded: true });
       try {
         await discord.setRole(userId, true);
       } catch (err) {
-        await save(db, record, { roleAdded: false });
+        // Only a clear refusal proves the role was not put on.
+        if (err.status >= 400 && err.status < 500) await save(db, record, { roleAdded: false });
         throw err;
       }
-      return save(db, record, { roleStatus: 'added' });
+      return save(db, record, { roleStatus: 'added', roleAddedAt: now });
     }
 
     const releasedAt = record.releasedAt || record.releaseAt;
@@ -123,49 +127,66 @@ async function settle(db, record, now = new Date()) {
     // The sentence is over even if Discord won't take the role off yet.
     await save(db, record, { releasedAt });
     if (record.roleAdded && userId) {
-      if ((await discord.hasRole(userId)) !== null) await discord.setRole(userId, false);
-      await discord.resync(account);
+      if ((await discord.member(userId))?.hasRole) await discord.setRole(userId, false);
+      // Off now: a retry must not take off a role given by hand afterwards.
+      await save(db, record, { roleAdded: false, resyncDue: true });
     }
+    if (record.resyncDue && account) await discord.resync(account);
     return save(db, record, { roleStatus: 'removed' });
   } catch (err) {
     logger.warn('[Jail] Discord role not updated; retrying later:', { recordId: record.recordId, error: err.message });
+    // A role already on stays "added", so staff removing it during an outage still counts.
+    if (active && record.roleStatus === 'added') return null;
     return save(db, record, { roleStatus: 'failed' });
   }
 }
 
+/** Settles the latest copy of one record, in turn. */
+const settleInTurn = (db, recordId, now) => inTurn(async () => {
+  const record = await db.collection(RECORDS).findOne({ recordId });
+  if (record && record.roleStatus !== 'removed') await settle(db, record, now || new Date());
+});
+
+// How long a sentence waits for Discord before answering without it.
+const ROLE_WAIT_MS = 3000;
+const sentenceListeners = new Set();
+/** Called with the Roblox ID as soon as an account is jailed. */
+const onSentence = (listener) => sentenceListeners.add(listener);
+
 /** Records a sentence and puts the role on. Returns the stored record. */
-function sentence(db, { citizen, months, reportId, officer }) {
-  return inTurn(async () => {
-    const now = new Date();
-    const record = {
-      recordId: `jail_${crypto.randomBytes(6).toString('hex')}`,
-      citizenId: String(citizen.citizenId),
-      ...(citizen.robloxId ? { robloxId: String(citizen.robloxId) } : {}),
-      months,
-      reportId,
-      source: 'mdt',
-      releaseAt: new Date(now.getTime() + months * monthMs()),
-      roleStatus: 'pending',
-      roleAdded: false,
-      createdBy: officer,
-      createdAt: now,
-      updatedAt: now,
-    };
-    await db.collection(RECORDS).insertOne(record);
-    await settle(db, record, now);
-    return record;
-  });
+async function sentence(db, { citizen, months, reportId, officer }) {
+  const now = new Date();
+  const record = {
+    recordId: `jail_${crypto.randomBytes(6).toString('hex')}`,
+    citizenId: String(citizen.citizenId),
+    ...(citizen.robloxId ? { robloxId: String(citizen.robloxId) } : {}),
+    months,
+    reportId,
+    source: 'mdt',
+    releaseAt: new Date(now.getTime() + months * monthMs()),
+    roleStatus: 'pending',
+    roleAdded: false,
+    createdBy: officer,
+    createdAt: now,
+    updatedAt: now,
+  };
+  // Stored before queueing: the app block must not wait for Discord.
+  await db.collection(RECORDS).insertOne(record);
+  if (record.robloxId) for (const listener of sentenceListeners) listener(record.robloxId);
+  let timer;
+  await Promise.race([
+    settleInTurn(db, record.recordId, now).catch((err) => logger.warn('[Jail] Sentence not settled:', { error: err.message })),
+    new Promise((resolve) => { timer = setTimeout(resolve, ROLE_WAIT_MS); }),
+  ]);
+  clearTimeout(timer);
+  return db.collection(RECORDS).findOne({ recordId: record.recordId });
 }
 
-function sweep(db, now = new Date()) {
-  return inTurn(async () => {
-    const records = await db.collection(RECORDS).find({ roleStatus: { $in: ['pending', 'added', 'failed'] } }).limit(500).toArray();
-    for (const record of records) {
-      // Re-read: an earlier record of the same account may have ended this one.
-      const fresh = await db.collection(RECORDS).findOne({ recordId: record.recordId });
-      if (fresh && fresh.roleStatus !== 'removed') await settle(db, fresh, now);
-    }
-  });
+/** One turn per record, so a new sentence never waits for the whole sweep. */
+async function sweep(db, now = new Date()) {
+  const records = await db.collection(RECORDS).find({ roleStatus: { $in: ['pending', 'added', 'failed'] } }).limit(500).toArray();
+  // Each is re-read: an earlier record of the same account may have ended it.
+  for (const record of records) await settleInTurn(db, record.recordId, now);
 }
 
 /** Runs the sweep at start, then every minute. Returns a stop function. */
@@ -189,4 +210,4 @@ function startJailSweep(getDb) {
   return () => clearInterval(timer);
 }
 
-module.exports = { isJailed, sentence, sweep, startJailSweep, setDiscord, monthMs };
+module.exports = { isJailed, sentence, sweep, startJailSweep, onSentence, setDiscord, monthMs };

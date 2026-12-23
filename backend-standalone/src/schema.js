@@ -220,6 +220,8 @@ const VALIDATORS = {
       releasedAt: date,
       roleStatus: { enum: ['pending', 'added', 'failed', 'removed'] },
       roleAdded: { bsonType: 'bool' },
+      roleAddedAt: date,
+      resyncDue: { bsonType: 'bool' },
       createdAt: date,
     },
   },

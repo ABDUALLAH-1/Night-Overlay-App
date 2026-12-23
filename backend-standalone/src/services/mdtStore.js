@@ -810,7 +810,7 @@ async function sendToJail(db, officer, data) {
 
   const record = await jail.sentence(db, { citizen, months, reportId, officer: officerSummary(officer) });
   const minutes = Math.round((months * jail.monthMs()) / 60000);
-  const note = record.roleStatus === 'added' ? '' : ' The Discord Jail role was not added; it will be retried.';
+  const note = record.roleStatus === 'added' ? '' : ' The Discord Jail role is not added yet; it will be retried.';
   return ok({ success: true, recordId: record.recordId, message: `Jailed for ${months} months (${minutes} min).${note}` });
 }
 
