@@ -169,6 +169,73 @@ Design: `docs/ROLES-PERMISSIONS.md` (section 8). Collections `staff_ranks`,
 - Each grade lists all of its own keys; staff ranks list only their extra
   keys and the engine adds the ranks below.
 
+## 6c. MDT charges, impound, notes and licences
+
+All additive: no existing document changes and there is no migration. The
+indexes and warn-only validators are in `src/schema.js`, so the next deploy
+creates them. `officer` below is `{ robloxId, citizenId, name }`.
+
+### `mdt_charges` (penal code)
+
+| Field | Rule |
+|---|---|
+| `code` | unique, 1–20 characters |
+| `label` | 1–120 (the length a report's charge line allows) |
+| `type` | `felony`, `misdemeanor` or `infraction` |
+| `category` | free text up to 60; the category list is the distinct values |
+| `fine` | whole number 0–1,000,000 |
+| `time` | whole number 0–1000, same unit as a jail sentence |
+| `color` | `#rrggbb` |
+| `description` | up to 500 |
+| `active` | `false` is "deleted"; adding the same code again reactivates it |
+| `createdBy`, `updatedBy`, `createdAt`, `updatedAt` | officer and dates |
+
+The list starts empty and staff fill it. A report copies the charge's label,
+fine and time into its own line, so editing the penal code never rewrites old
+reports. A citizen's charges are read from `mdt_reports.charges`.
+
+### `vehicle_impounds` (one document per impound)
+
+The history is its own collection so it never grows inside the vehicle
+document, and so `GET characters`, which returns vehicle documents whole,
+does not send officer data to the owner. `vehicles.state = 'impounded'` stays
+the flag; `vehicles` gets no new field.
+
+| Field | Rule |
+|---|---|
+| `impoundId` | unique, `imp_` + 12 hex |
+| `plate`, `ownerCitizenId` | copied from the vehicle |
+| `status` | `held` or `released`; one `held` record per plate |
+| `reason`, `lot` | required, up to 200 and 40 |
+| `fee` | whole number 0–1,000,000 |
+| `fineId` | set when `fee > 0`: the fee is an ordinary `fines` record, paid with `fine_payment`. Paid or not is read from the fine, never stored here |
+| `holdType`, `holdUntil` | `immediate`, `timed` (with `holdUntil`) or `indefinite` |
+| `notes`, `photo`, `reportId` | optional; `photo` is a URL |
+| `impoundedBy`, `createdAt` | officer and date |
+| `releasedBy`, `releasedAt`, `releaseReason`, `override` | set on release |
+
+Records are kept; there is no TTL. There are no storage fees.
+
+Rules for the routes:
+- Impound inserts the record first (the unique index refuses a second one),
+  then creates the fine and sets the vehicle state.
+- The owner's `POST /api/player/vehicle/:plate/state` must refuse to move an
+  impounded vehicle, with the state in the update filter, not only a read.
+- A vehicle that reads `impounded` with no `held` record can still be released.
+- Deleting a character releases its `held` records and keeps the history.
+- Only vehicles in the `vehicles` collection can be impounded, not the copies
+  embedded in old character documents.
+
+### `characters.mdtNotes` and `characters.licences.driver`
+
+- `mdtNotes`: `{ text (up to 2000), updatedBy, updatedAt }`. Only the MDT
+  reads or writes it.
+- `licences.driver`: `{ valid, updatedBy, updatedAt }`. **A missing field
+  means a valid licence**, so existing characters need no backfill. On the
+  wire the MDT calls it `licenses.driver`.
+- Both are top-level fields on purpose: the player can replace `metadata`.
+- Weapon and bar licences still come from Discord roles and are not stored here.
+
 ## 7. Backups
 
 Atlas's free tier keeps no backups, and the Awtad panel can only schedule
