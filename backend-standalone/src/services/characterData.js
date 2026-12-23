@@ -226,7 +226,7 @@ async function retry(write) {
  * Moves `amount` of the item in the sender's `slot` to another citizen. The
  * item is read from the stored inventory, never from the request.
  */
-async function giveItem(db, { citizenId, robloxId, slot, amount, targetCitizenId }) {
+async function giveItem(db, { citizenId, robloxId, slot, amount, targetCitizenId, canGive }) {
   if (!(await ownedCharacter(db, citizenId, robloxId))) return NOT_OWNED;
   const target = typeof targetCitizenId === 'string' ? targetCitizenId.trim() : '';
   if (!/^\d{1,9}$/.test(target)) return fail(400, 'invalid_target', 'A citizen ID is required.');
@@ -241,11 +241,17 @@ async function giveItem(db, { citizenId, robloxId, slot, amount, targetCitizenId
   }
 
   let moved = null;
+  let blocked = false;
   const taken = await retry(async () => {
     const { doc, items, usable } = await loadInventory(db, citizenId);
     if (!usable) return true;
     const item = items[slot];
     if (!item) return true;
+    // Checked on the item actually read, not on what an earlier read saw.
+    if (canGive && !canGive(item)) {
+      blocked = true;
+      return true;
+    }
     const count = Number.isInteger(amount) ? Math.max(1, Math.min(amount, item.count)) : 1;
     const next = [...items];
     next[slot] = item.count > count ? { ...item, count: item.count - count } : null;
@@ -254,6 +260,7 @@ async function giveItem(db, { citizenId, robloxId, slot, amount, targetCitizenId
     return true;
   });
   if (!taken) return fail(409, 'inventory_busy', 'The inventory changed; try again.');
+  if (blocked) return fail(400, 'not_giveable', 'Job equipment cannot be given away.');
   if (!moved) return fail(400, 'empty_slot', 'That slot is empty.');
 
   let full = false;
