@@ -556,6 +556,7 @@ export interface TranslationSchema {
     team_open: string;
     team_none: string;
     gang_remove: string;
+    error_own_character: string;
     char_set_items: string;
     char_item_op: string;
     char_item_give: string;

@@ -556,6 +556,7 @@ export const en: TranslationSchema = {
     team_open: "My team",
     team_none: "You don't manage any department or gang.",
     gang_remove: "Remove (no gang)",
+    error_own_character: "You can't give items to your own characters.",
     char_set_items: 'Items',
     char_item_op: 'Give or take',
     char_item_give: 'Give',

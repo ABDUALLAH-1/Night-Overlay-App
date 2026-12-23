@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { isPanelKeybind } from '@/lib/settingsStore';
 import { usePermissions } from '@/lib/permissions';
 import { useTranslation } from '@/i18n';
+import { useGameStore } from '@/lib/gameStore';
 
 /** The keys the terminal's changes can need (see public/mdt/api-shim.js). */
 const MDT_WRITE_KEYS = ['mdt.write', 'mdt.warrant.issue', 'fines.issue'];
@@ -79,6 +80,7 @@ export function NightMDT({ isOpen, onClose, onFineIssued }: NightMDTProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const { t } = useTranslation();
   const { permissions, can } = usePermissions();
+  const citizenId = useGameStore().activeCharacter.citizenId;
   // Without keys from the server (older backend, offline) nothing is limited
   // here; the server still refuses what the officer may not do.
   const heldKeys = permissions.length ? MDT_WRITE_KEYS.filter(can) : null;
@@ -175,6 +177,7 @@ export function NightMDT({ isOpen, onClose, onFineIssued }: NightMDTProps) {
           <div className="relative w-full flex-1 min-h-0 bg-[#080a0e] overflow-hidden">
             <iframe
               ref={iframeRef}
+              data-mdt-citizen={citizenId || undefined}
               data-mdt-keys={heldKeys?.join(' ')}
               data-mdt-refusal={t('ui.mdt_module.not_allowed')}
               src="./mdt/index.html#/mdt"

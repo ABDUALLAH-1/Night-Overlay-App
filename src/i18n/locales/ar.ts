@@ -556,6 +556,7 @@ export const ar: TranslationSchema = {
     team_open: "فريقي",
     team_none: "مش بتدير أي قسم أو عصابة.",
     gang_remove: "طرد (بدون عصابة)",
+    error_own_character: 'ماينفعش تدي آيتمز لشخصياتك.',
     char_set_items: 'الآيتمز',
     char_item_op: 'إدي أو اسحب',
     char_item_give: 'إدي',

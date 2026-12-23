@@ -865,11 +865,13 @@ await test('phone: a jailed player cannot dial or call a vehicle; others can', a
 // ─── MDT: actions follow the officer's keys ─────────────────────────────────
 await test('mdt shim: a change needing a key the officer lacks is refused before it is sent', async () => {
   const sent: string[] = [];
+  let citizen: string | null = null;
   const attrs: Record<string, string> = {};
   const fake = {
     frameElement: { getAttribute: (n: string) => attrs[n] ?? null },
     fetch: async (_u: string, init: RequestInit) => {
       sent.push(JSON.parse(String(init.body)).event);
+      citizen = new Headers(init.headers).get('X-NightOS-Citizen');
       return new Response(JSON.stringify({ success: true }));
     },
     EventSource: Object.assign(function () {}, { prototype: {} }),
@@ -881,11 +883,13 @@ await test('mdt shim: a change needing a key the officer lacks is refused before
   const act_ = async (event: string) =>
     (await (await fake.fetch('http://127.0.0.1:8787/api/action', { method: 'POST', body: JSON.stringify({ event }) })).json()).success;
 
+  attrs['data-mdt-citizen'] = '1001';
   attrs['data-mdt-keys'] = '';
   attrs['data-mdt-refusal'] = 'no';
   assert.equal(await act_('getReports'), true, 'a cadet reads');
   for (const e of ['saveReport', 'createBolo', 'giveCitation', 'issueWarrant', 'sendToJail']) assert.equal(await act_(e), false, e);
   assert.deepEqual(sent, ['getReports']);
+  assert.equal(citizen, '1001', 'the active character is named');
   attrs['data-mdt-keys'] = 'mdt.write fines.issue';
   assert.equal(await act_('saveReport'), true);
   assert.equal(await act_('giveCitation'), true);
