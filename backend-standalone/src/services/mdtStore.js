@@ -11,6 +11,7 @@ const { effectivePermissions, hasPermission, covers, jobOf } = require('./permis
 const crypto = require('node:crypto');
 const { isPoliceJob } = require('../middleware/auth');
 const { issueFine } = require('./fines');
+const roster = require('./mdtRoster');
 
 const REPORTS = 'mdt_reports';
 const BOLOS = 'mdt_bolos';
@@ -868,6 +869,13 @@ const HANDLERS = {
 
   giveCitation,
   sendToJail,
+
+  getRoster: roster.getRoster,
+  searchOfficers: roster.searchOfficers,
+  getJobGrades: roster.getJobGrades,
+  promoteOfficer: roster.promoteOfficer,
+  fireOfficer: roster.fireOfficer,
+  updateOfficerCallsign: roster.updateOfficerCallsign,
 };
 
 // The permission each event needs; every other handled event reads (mdt.read).
@@ -883,6 +891,10 @@ const EVENT_KEYS = {
   issueWarrant: 'mdt.warrant.issue',
   closeWarrant: 'mdt.warrant.issue',
   giveCitation: 'fines.issue',
+  // The boss rules of "My team" apply on top of this.
+  promoteOfficer: 'mdt.write',
+  fireOfficer: 'mdt.write',
+  updateOfficerCallsign: 'mdt.write',
 };
 
 /**
@@ -932,14 +944,19 @@ async function handleMdtAction(db, robloxId, event, data, { account = null, owne
 
   const allowed = (key) => acting.every((c) => officerAllowed(c, key, account, ownerDiscordIds));
   const needed = EVENT_KEYS[event] || 'mdt.read';
+  const session = { account, ownerDiscordIds };
   if (!allowed(needed)) return fail(403, 'permission_required', 'Your rank does not allow this.');
 
   try {
     // The terminal shows its "close warrant" button only with this entry.
     if (handler === HANDLERS.checkAuth || handler === HANDLERS.getMyPermissions) {
-      return ok({ ...authState(officer), permissions: allowed('mdt.warrant.issue') ? ['warrants_close'] : [] });
+      // The terminal shows a button only when its name is listed here.
+      const permissions = [];
+      if (allowed('mdt.warrant.issue')) permissions.push('warrants_close');
+      if (allowed('mdt.write') && roster.bossedJobs(officer, session).size) permissions.push('roster_manage_officers');
+      return ok({ ...authState(officer), permissions });
     }
-    return await handler(db, officer, input);
+    return await handler(db, officer, input, session);
   } catch (err) {
     if (err instanceof InputError) return badInput(err.message);
     throw err;
