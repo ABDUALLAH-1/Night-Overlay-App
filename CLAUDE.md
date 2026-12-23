@@ -78,4 +78,4 @@ The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready
 
 ### Domain docs
 
-Single-context: `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Single-context: `CONTEXT.md` and `docs/adr/` at the repo root, neither of which exists yet; they are created when first needed. Owner decisions stay in `docs/DECISIONS.md`. See `docs/agents/domain.md`.
