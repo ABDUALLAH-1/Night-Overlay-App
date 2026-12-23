@@ -6,6 +6,7 @@ process.env.NODE_ENV = 'test';
 
 const assert = require('node:assert');
 const { newCitizenId } = require('../src/services/citizenId');
+const { createDevice } = require('../src/services/phoneStore');
 const { createMemoryDb } = require('./helpers/memoryDb');
 
 const random = Math.random;
@@ -40,6 +41,21 @@ async function runTests() {
   await db.collection('fines').insertOne({ citizenId: '1000' });
   assert.strictEqual(await newCitizenId(db), null);
   console.log('✓ No free ID gives null, and the 4-digit fallback is checked too');
+
+  // New phones never take a number made from the ID, and retry a taken one.
+  const phones = createMemoryDb({});
+  const insert = phones.collection('devices').insertOne.bind(phones.collection('devices'));
+  let refusals = 1;
+  const devices = phones.collection('devices');
+  devices.insertOne = async (doc) => {
+    if (refusals-- > 0) throw Object.assign(new Error('duplicate key'), { code: 11000 });
+    return insert(doc);
+  };
+  phones.collection = () => devices;
+  const sim = await createDevice(phones, '109');
+  assert.match(sim.phoneNumber, /^555-1\d{5}$/);
+  assert.strictEqual(refusals, -1, 'inserted again after the duplicate');
+  console.log('✓ New phones get a random number and retry a duplicate');
 
   Math.random = random;
   assert.match(await newCitizenId(db), /^\d{3}$/);

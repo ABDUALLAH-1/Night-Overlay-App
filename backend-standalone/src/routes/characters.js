@@ -27,6 +27,7 @@ const {
   setVehicleState,
 } = require('../services/characterData');
 const { newCitizenId } = require('../services/citizenId');
+const { createDevice } = require('../services/phoneStore');
 const { hashPin, isValidPin } = require('../services/pinHash');
 const { useItem } = require('../services/items');
 const { refuseDenied } = require('../middleware/permissions');
@@ -283,9 +284,8 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
     // No default PIN: without a valid one the character must set it before using an ATM.
     const pinHash = isValidPin(requestedPin) ? await hashPin(requestedPin) : null;
     const iban = `OK${citizenId.padStart(6, '0')}`;
-    const deviceId = `dev_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-    const imei = `35${Math.floor(1000000000000 + Math.random() * 9000000000000)}`;
-    const phoneNumber = `555-0${citizenId}`;
+    // The record is stored here; its number is random, never made from the ID.
+    const { deviceId, imei, phoneNumber } = await createDevice(db, citizenId);
 
     const job = clientMaySetJob ? requestedJob : undefined;
     const isPolice = isPoliceJob(job);
@@ -354,23 +354,6 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
           characterCitizenId: citizenId,
           items: starterInventory,
           updatedAt: new Date(),
-        },
-      },
-      { upsert: true }
-    );
-
-    // 3. Initialize phone record in devices
-    await db.collection('devices').updateOne(
-      { _id: deviceId },
-      {
-        $setOnInsert: {
-          _id: deviceId,
-          deviceId,
-          imei,
-          phoneNumber,
-          originalOwnerCitizenId: citizenId,
-          passcode: null,
-          createdAt: new Date(),
         },
       },
       { upsert: true }

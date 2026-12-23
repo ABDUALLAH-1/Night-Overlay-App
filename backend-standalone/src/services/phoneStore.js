@@ -58,6 +58,36 @@ function textField(value, max) {
 // Ownership
 // ------------------------------------------------------------
 
+/** A number no phone has yet. Citizen IDs are reused, so it never comes from one. */
+async function freeNumber(db) {
+  for (let attempt = 0; attempt < MAX_LIST_RETRIES; attempt += 1) {
+    const number = `555-1${crypto.randomInt(10_000, 100_000)}`;
+    if (!(await db.collection(DEVICES).findOne({ phoneNumber: number }))) return number;
+  }
+  throw new Error('no free phone number');
+}
+
+/** Stores a new phone's `devices` record; returns { deviceId, imei, phoneNumber }. */
+async function createDevice(db, citizenId) {
+  for (let attempt = 0; attempt < MAX_LIST_RETRIES; attempt += 1) {
+    const sim = {
+      deviceId: newId('dev'),
+      imei: `35${crypto.randomInt(1e12, 1e13 - 1)}`,
+      phoneNumber: await freeNumber(db),
+    };
+    try {
+      await db
+        .collection(DEVICES)
+        .insertOne({ _id: sim.deviceId, ...sim, originalOwnerCitizenId: citizenId, passcode: null, createdAt: new Date() });
+      return sim;
+    } catch (err) {
+      // Another request took the number between the check and the insert.
+      if (err.code !== 11000) throw err;
+    }
+  }
+  throw new Error('could not create a phone record');
+}
+
 async function phoneFromInventory(db, citizenId) {
   const inventory = await db.collection('inventories').findOne({
     $or: [{ citizenId }, { characterCitizenId: citizenId }],
@@ -495,6 +525,7 @@ async function lookupNumber(db, number) {
 }
 
 module.exports = {
+  createDevice,
   PHONE_DATA,
   NAMESPACES,
   MAX_PAYLOAD_BYTES,
