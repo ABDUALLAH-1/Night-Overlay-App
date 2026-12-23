@@ -9,7 +9,6 @@ const logger = require('../logger');
 const { claimFine, releaseFine, completeFine } = require('./fines');
 
 const MAX_AMOUNT = 1_000_000_000;
-const VALET_FEE = 250;
 
 // What GET /characters shows for documents stored without these fields.
 const DEFAULT_BALANCES = { cash: 500, bank: 5000 };
@@ -21,7 +20,6 @@ const OPERATIONS = {
   transfer: { from: 'bank' },
   // The amount comes from the stored fine, never from the client.
   fine_payment: { from: 'bank', fromFine: true },
-  valet_fee: { from: 'bank', fixedAmount: VALET_FEE },
   // Credits money from nowhere, so only development servers accept it.
   dev_grant: { to: 'cash', devOnly: true },
 };
@@ -73,7 +71,7 @@ async function applyMoneyTransaction(db, { citizenId, robloxId, type, amount, ta
   if (!op) return fail(400, 'invalid_type', 'Unknown transaction type.');
   if (op.devOnly && !allowDevGrant) return fail(403, 'not_allowed', 'This transaction is not allowed on this server.');
 
-  const value = op.fromFine ? null : op.fixedAmount ?? parseAmount(amount);
+  const value = op.fromFine ? null : parseAmount(amount);
   if (!op.fromFine && !value) {
     return fail(400, 'invalid_amount', `Amount must be a whole number from 1 to ${MAX_AMOUNT}.`);
   }
@@ -235,7 +233,6 @@ async function refundTransfer(characters, owner, value, cause) {
 
 module.exports = {
   MAX_AMOUNT,
-  VALET_FEE,
   applyMoneyTransaction,
   creditBank,
 };

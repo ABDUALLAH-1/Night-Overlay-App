@@ -151,16 +151,6 @@ async function test(name, fn) {
     assert.strictEqual((await post('free', '/api/player/vehicle/FREE1/state', { state: 'out' })).status, 200);
   });
 
-  await test('A jailed player is not charged the valet fee for a vehicle they cannot take', async () => {
-    db = drivers();
-    const refused = await post('jailed', '/api/player/character/802/money/transaction', { type: 'valet_fee' });
-    assert.strictEqual(refused.status, 403);
-    assert.strictEqual(db.docs('characters')[1].bank, 1000);
-    // Other money moves still work from jail.
-    assert.strictEqual((await post('jailed', '/api/player/character/802/money/transaction', { type: 'deposit', amount: 0 })).status, 400);
-    assert.strictEqual((await post('free', '/api/player/character/801/money/transaction', { type: 'valet_fee' })).status, 200);
-  });
-
   await test('A fired officer does not see the whole live server', async () => {
     db = createMemoryDb({ characters: [{ citizenId: '803', robloxId: '8003', job: { name: 'police', grade: 5 } }] });
     const app = express();
