@@ -143,11 +143,12 @@ class MemoryCollection {
   }
 
   checkUnique(candidate, ignore) {
-    for (const key of this.uniqueKeys) {
-      const value = getPath(candidate, key);
-      if (value === undefined) continue;
-      if (this.docs.some((d) => d !== ignore && equals(getPath(d, key), value))) {
-        const err = new Error(`E11000 duplicate key error collection: ${this.name} index: ${key}`);
+    // Each entry is one index; a compound index is unique over all its fields together.
+    for (const keys of this.uniqueKeys) {
+      const values = keys.map((key) => getPath(candidate, key));
+      if (values.every((value) => value === undefined)) continue;
+      if (this.docs.some((d) => d !== ignore && keys.every((key, i) => equals(getPath(d, key), values[i])))) {
+        const err = new Error(`E11000 duplicate key error collection: ${this.name} index: ${keys.join(',')}`);
         err.code = 11000;
         throw err;
       }
@@ -162,7 +163,7 @@ class MemoryCollection {
   }
 
   async createIndex(spec, options = {}) {
-    if (options.unique) this.uniqueKeys.push(...Object.keys(spec));
+    if (options.unique) this.uniqueKeys.push(Object.keys(spec));
     return Object.keys(spec).join('_');
   }
 
