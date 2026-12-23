@@ -17,6 +17,7 @@ import { isRearrange, sameKind } from '../src/lib/inventoryRules';
 import { hasPermission, readPermissionFields, permissionStore } from '../src/lib/permissions';
 import { OwnerDashboard, visibleSections, DASHBOARD_SECTIONS } from '../src/components/admin/OwnerDashboard';
 import { RolesSection } from '../src/components/admin/roles/RolesSection';
+import { CharacterActions } from '../src/components/admin/sections/CharacterActions';
 import { PlayerPage } from '../src/components/admin/sections/PlayerPage';
 import { DepartmentsSection } from '../src/components/admin/sections/DepartmentsSection';
 import { MappingsSection, describeTarget } from '../src/components/admin/sections/MappingsSection';
@@ -890,6 +891,40 @@ await test('mdt shim: a change needing a key the officer lacks is refused before
   assert.equal(await act_('closeWarrant'), false, 'an officer cannot close warrants');
   delete attrs['data-mdt-keys'];
   assert.equal(await act_('issueWarrant'), true, 'without keys the server decides');
+});
+
+// ─── Player page: give and take items ───────────────────────────────────────
+await test('player items: shows the slots and gives an item with a reason; only granted categories are listed', async () => {
+  permissionStore.setFromAccount({ permissions: ['items.grant.basic'] });
+  const realFetch = globalThis.fetch;
+  const posts: { url: string; body: unknown }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === 'POST') {
+      posts.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ success: true, items: [] }));
+    }
+    if (url === '/api/items') return new Response(JSON.stringify({ success: true, items: [{ itemId: 'radio', label: 'NightRadio', category: 'basic' }, { itemId: 'gun', label: 'Pistol', category: 'weapon' }] }));
+    return new Response(JSON.stringify({ success: true, items: [{ label: 'NightPhone', count: 1 }, null] }));
+  }) as typeof fetch;
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  try {
+    await act(async () => r.render(<CharacterActions c={{ citizenId: '1001', name: 'Sam' }} onDone={() => {}} />));
+    await press(box, 'Items');
+    await settle();
+    assert.ok((box.textContent ?? '').includes('NightPhone ×1'));
+    assert.ok((box.textContent ?? '').includes('NightRadio') && !(box.textContent ?? '').includes('Pistol'));
+    await fill(box.querySelector('input[placeholder="Reason (required)"]') as HTMLInputElement, 'Lost radio');
+    await act(async () => box.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
+    await settle();
+    assert.deepEqual(posts, [{ url: '/api/admin/characters/1001/items/grant', body: { itemId: 'radio', amount: 1, reason: 'Lost radio' } }]);
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => r.unmount());
+    permissionStore.clear();
+  }
 });
 
 console.log(`panel behaviour: ${passed} passed`);
