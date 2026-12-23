@@ -26,3 +26,7 @@ A number whose phone cannot be reached: no holder is running the overlay, or the
 
 **Missed call**:
 A call that was not answered, including one made to an unavailable number.
+
+**Give**:
+A holder handing an item, including a phone, to a player standing near them, chosen by ID.
+_Avoid_: transfer (that is money)
