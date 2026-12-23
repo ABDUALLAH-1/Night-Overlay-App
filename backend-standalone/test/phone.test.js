@@ -370,6 +370,23 @@ async function runTests() {
     console.log('✓ Deleting a character clears its unlocks');
   }
 
+  // A granted phone can be named by the app straight away
+  {
+    const db = freshDb();
+    const { grantItem } = require('../src/services/items');
+    const granted = await grantItem(db, {
+      citizenId: '101',
+      body: { itemId: 'phone', amount: 1, reason: 'test' },
+      actor: { accountId: 'staff', roblox: { id: 'r9' } },
+      allowed: async () => true,
+    });
+    assert.strictEqual(granted.status, 200, JSON.stringify(granted.body));
+    const phones = granted.body.items.filter((i) => i?.name === 'phone');
+    assert.strictEqual(phones.length, 2);
+    assert.ok(phones.every((i) => i.metadata.deviceId), 'every phone item has an ID');
+    console.log('✓ A granted phone gets its ID at once');
+  }
+
   console.log('--- All phone tests passed ---');
 }
 

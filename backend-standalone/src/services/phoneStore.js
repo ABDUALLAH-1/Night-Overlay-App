@@ -588,6 +588,8 @@ const unlocked = (action) => (db, phone, ...args) =>
   phone.locked ? fail(423, 'passcode_required', 'Unlock this phone first.') : action(db, phone, ...args);
 
 module.exports = {
+  // Gives every phone item in the inventory its ID, so the app can name it.
+  ensurePhoneIds: heldPhones,
   createDevice,
   forgetCitizen,
   PHONE_DATA,
