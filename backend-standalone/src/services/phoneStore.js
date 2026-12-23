@@ -61,7 +61,7 @@ function textField(value, max) {
 // Ownership
 // ------------------------------------------------------------
 
-/** A number no phone has yet. */
+/** A number no phone has yet. Citizen IDs are reused, so it never comes from one. */
 async function freeNumber(db) {
   for (let attempt = 0; attempt < MAX_LIST_RETRIES; attempt += 1) {
     const number = `555-1${crypto.randomInt(10_000, 100_000)}`;
@@ -70,44 +70,89 @@ async function freeNumber(db) {
   throw new Error('no free phone number');
 }
 
-const newSim = async (db) => ({
-  deviceId: newId('dev'),
-  imei: `35${crypto.randomInt(1e12, 1e13 - 1)}`,
-  phoneNumber: await freeNumber(db),
-});
+/** Stores a new phone's `devices` record; returns { deviceId, imei, phoneNumber }. */
+async function createDevice(db, citizenId) {
+  for (let attempt = 0; attempt < MAX_LIST_RETRIES; attempt += 1) {
+    const sim = {
+      deviceId: newId('dev'),
+      imei: `35${crypto.randomInt(1e12, 1e13 - 1)}`,
+      phoneNumber: await freeNumber(db),
+    };
+    try {
+      await db
+        .collection(DEVICES)
+        .insertOne({ _id: sim.deviceId, ...sim, originalOwnerCitizenId: citizenId, passcode: null, createdAt: new Date() });
+      return sim;
+    } catch (err) {
+      // Another request took the number between the check and the insert.
+      if (err.code !== 11000) throw err;
+    }
+  }
+  throw new Error('could not create a phone record');
+}
+
+/** The inventory holding the phone item `deviceId`; old documents use `slots`. */
+const holderOf = (db, deviceId) =>
+  db.collection('inventories').findOne({ $or: [{ 'items.metadata.deviceId': deviceId }, { 'slots.metadata.deviceId': deviceId }] });
+
+/** The character's own phones that no item points to any more, or never did. */
+async function unclaimedDevices(db, citizenId) {
+  const unclaimed = [];
+  for (const device of await db.collection(DEVICES).find({ originalOwnerCitizenId: citizenId }).toArray()) {
+    const deviceId = String(device.deviceId ?? device._id);
+    if (!(await holderOf(db, deviceId))) {
+      unclaimed.push({ deviceId, imei: device.imei, phoneNumber: device.phoneNumber });
+    }
+  }
+  return unclaimed;
+}
 
 /**
- * The phone items in a character's inventory. One that has no SIM yet (given
- * by staff or a role) gets its own number and `devices` document here.
+ * The phone items in a character's inventory. One without a SIM (given by
+ * staff or a role) takes the character's unclaimed phone record, so an old
+ * number and its data are kept, else gets a new one.
  */
 async function heldPhones(db, citizenId) {
   for (let attempt = 0; attempt < MAX_LIST_RETRIES; attempt += 1) {
     const { doc, items, usable } = await loadInventory(db, citizenId);
     const slots = usable ? items : [doc?.items, doc?.slots].find(Array.isArray) || [];
     const isBlank = (item) => item?.name === 'phone' && typeof item.metadata?.deviceId !== 'string';
-    const sims = [];
+    const made = [];
     let next = slots;
     if (usable && slots.some(isBlank)) {
+      const unclaimed = await unclaimedDevices(db, citizenId);
       next = [];
       for (const item of slots) {
         if (!isBlank(item)) {
           next.push(item);
           continue;
         }
-        const sim = await newSim(db);
-        sims.push(sim);
+        let sim = unclaimed.shift();
+        if (!sim) {
+          sim = await createDevice(db, citizenId);
+          made.push(sim);
+        }
         next.push({ ...item, metadata: { ...item.metadata, ...sim } });
       }
-      if (!(await replaceInventory(db, citizenId, doc, next))) continue;
-    }
-    for (const sim of sims) {
-      await db
-        .collection(DEVICES)
-        .insertOne({ _id: sim.deviceId, ...sim, originalOwnerCitizenId: citizenId, passcode: null, createdAt: new Date() });
+      // Compare-and-set: of two requests, only one gives the item its phone.
+      if (!(await replaceInventory(db, citizenId, doc, next))) {
+        for (const sim of made) await db.collection(DEVICES).deleteOne({ _id: sim.deviceId });
+        continue;
+      }
     }
     return next.filter((item) => item?.name === 'phone' && typeof item.metadata?.deviceId === 'string').map((item) => item.metadata);
   }
   return [];
+}
+
+/**
+ * Drops a deleted character's unlocks. originalOwnerCitizenId stays: it keeps
+ * that ID from being handed out again (citizenId.js).
+ */
+async function forgetCitizen(db, citizenId) {
+  if (!/^\d{1,9}$/.test(citizenId)) return;
+  const devices = db.collection(DEVICES);
+  await devices.updateMany({ [`unlockedBy.${citizenId}`]: true }, { $unset: { [`unlockedBy.${citizenId}`]: '' } });
 }
 
 const findDevice = (db, deviceId) => db.collection(DEVICES).findOne({ $or: [{ _id: deviceId }, { deviceId }] });
@@ -532,11 +577,7 @@ async function lookupNumber(db, number) {
   const candidates = [...new Set([raw, digits, `${digits.slice(0, 3)}-${digits.slice(3)}`])];
   const device = await db.collection(DEVICES).findOne({ phoneNumber: { $in: candidates } });
   const deviceId = device && String(device.deviceId ?? device._id);
-  const inventory =
-    deviceId &&
-    (await db
-      .collection('inventories')
-      .findOne({ $or: [{ 'items.metadata.deviceId': deviceId }, { 'slots.metadata.deviceId': deviceId }] }));
+  const inventory = deviceId && (await holderOf(db, deviceId));
   const holder = inventory && (inventory.citizenId ?? inventory.characterCitizenId);
   if (!holder) return fail(404, 'number_not_found', 'No phone has that number.');
   return ok({ citizenId: String(holder) });
@@ -547,6 +588,8 @@ const unlocked = (action) => (db, phone, ...args) =>
   phone.locked ? fail(423, 'passcode_required', 'Unlock this phone first.') : action(db, phone, ...args);
 
 module.exports = {
+  createDevice,
+  forgetCitizen,
   PHONE_DATA,
   NAMESPACES,
   MAX_PAYLOAD_BYTES,

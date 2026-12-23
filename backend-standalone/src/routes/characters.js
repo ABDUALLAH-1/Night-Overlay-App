@@ -27,7 +27,7 @@ const {
   setVehicleState,
 } = require('../services/characterData');
 const { newCitizenId } = require('../services/citizenId');
-const { createDevice } = require('../services/phoneStore');
+const { createDevice, forgetCitizen } = require('../services/phoneStore');
 const { hashPin, isValidPin } = require('../services/pinHash');
 const { useItem } = require('../services/items');
 const { refuseDenied } = require('../middleware/permissions');
@@ -419,6 +419,7 @@ router.delete('/api/player/character/:citizenId', protectedLimiter, requireAuth,
       { $set: { status: 'released', releasedAt: new Date(), releaseReason: 'Character deleted' } }
     );
     await db.collection('avatar_baselines').deleteOne({ citizenId });
+    await forgetCitizen(db, citizenId);
 
     logger.info(`[Characters] Deleted character #${citizenId}`, {}, req.id);
     res.json({ success: true });

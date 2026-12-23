@@ -348,6 +348,28 @@ async function runTests() {
     console.log('✓ A blank phone gets a number once');
   }
 
+  // An old phone whose item lost its ID keeps the number and data
+  {
+    const db = freshDb();
+    db.docs('inventories').find((i) => i.citizenId === '101').items[0] = { name: 'phone', count: 1 };
+    const adopted = await phoneOf(db);
+    assert.deepStrictEqual([adopted.deviceId, adopted.phoneNumber], ['dev_a', '555-0101']);
+    assert.strictEqual(db.docs('devices').length, 2);
+    console.log('✓ A phone item without an ID takes the unclaimed record');
+  }
+
+  // A deleted character's unlocks are dropped; what it owned stays on record
+  {
+    const db = freshDb();
+    db.docs('devices')[1].unlockedBy = { 101: true, 303: true };
+    await store.forgetCitizen(db, '101');
+    assert.strictEqual(db.docs('devices')[0].originalOwnerCitizenId, '101');
+    assert.deepStrictEqual(db.docs('devices')[1].unlockedBy, { 303: true });
+    const sim = await store.createDevice(db, '101');
+    assert.match(sim.phoneNumber, /^555-1\d{5}$/);
+    console.log('✓ Deleting a character clears its unlocks');
+  }
+
   console.log('--- All phone tests passed ---');
 }
 
