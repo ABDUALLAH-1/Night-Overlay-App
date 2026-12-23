@@ -212,6 +212,7 @@ export interface TranslationSchema {
     mdt_only: string;
   };
   modules: {
+    bossMenu: string;
     adminDashboard: string;
     failed: string;
     inventory: string;
@@ -551,6 +552,10 @@ export interface TranslationSchema {
     priority_request: string;
   };
   admin: {
+    team_title: string;
+    team_open: string;
+    team_none: string;
+    gang_remove: string;
     char_set_items: string;
     char_item_op: string;
     char_item_give: string;

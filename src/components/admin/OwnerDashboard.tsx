@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { motion } from 'framer-motion';
-import { Activity, Briefcase, ClipboardList, KeyRound, LayoutDashboard, Link2, Package, Shield, Users, X } from 'lucide-react';
+import { Activity, Briefcase, ClipboardList, KeyRound, LayoutDashboard, Link2, Package, Shield, Swords, Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useTranslation, type TranslationKey } from '@/i18n';
 import { usePermissions } from '@/lib/permissions';
@@ -12,10 +12,11 @@ import { useLocalLabel } from './common';
 import { AuditSection } from './sections/AuditSection';
 import { RolesSection } from './roles/RolesSection';
 import { DepartmentsSection } from './sections/DepartmentsSection';
+import { GangsSection } from './sections/GangsSection';
 import { MappingsSection } from './sections/MappingsSection';
 import { ItemsSection } from './sections/ItemsSection';
 
-export type DashboardSectionId = 'overview' | 'staff' | 'citizens' | 'departments' | 'roles' | 'mapping' | 'items' | 'audit';
+export type DashboardSectionId = 'overview' | 'staff' | 'citizens' | 'departments' | 'gangs' | 'roles' | 'mapping' | 'items' | 'audit';
 
 interface SectionDef {
   id: DashboardSectionId;
@@ -39,6 +40,7 @@ export const DASHBOARD_SECTIONS: readonly SectionDef[] = [
     icon: Briefcase,
     permission: ['jobs.assign.any', 'jobs.assign.law_enforcement'],
   },
+  { id: 'gangs', title: 'admin.section_gangs', icon: Swords, permission: 'jobs.assign.any' },
   { id: 'roles', title: 'admin.section_roles', icon: KeyRound, permission: 'admin.roles.edit' },
   { id: 'mapping', title: 'admin.section_mapping', icon: Link2, permission: 'admin.mappings.edit' },
   { id: 'items', title: 'admin.section_items', icon: Package, permission: 'admin.items.edit' },
@@ -137,6 +139,7 @@ export function OwnerDashboard({ isOpen, onClose }: { isOpen: boolean; onClose: 
                 {active === 'staff' && <StaffSection onOpenPlayer={openPlayer} />}
                 {active === 'citizens' && <CitizensSection onOpenPlayer={openPlayer} />}
                 {active === 'departments' && <DepartmentsSection />}
+                {active === 'gangs' && <GangsSection />}
                 {active === 'roles' && <RolesSection />}
                 {active === 'mapping' && <MappingsSection />}
                 {active === 'items' && <ItemsSection />}

@@ -18,6 +18,7 @@ import { hasPermission, readPermissionFields, permissionStore } from '../src/lib
 import { OwnerDashboard, visibleSections, DASHBOARD_SECTIONS } from '../src/components/admin/OwnerDashboard';
 import { RolesSection } from '../src/components/admin/roles/RolesSection';
 import { CharacterActions } from '../src/components/admin/sections/CharacterActions';
+import { BossMenu } from '../src/components/boss/BossMenu';
 import { PlayerPage } from '../src/components/admin/sections/PlayerPage';
 import { DepartmentsSection } from '../src/components/admin/sections/DepartmentsSection';
 import { MappingsSection, describeTarget } from '../src/components/admin/sections/MappingsSection';
@@ -937,6 +938,40 @@ await test('character slots: the account number limits creation; no number means
   assert.equal(await gameStore.createCharacter({ name: 'Max Ray' }, '42'), null);
   permissionStore.clear();
   gameStore.resetSession();
+});
+
+// ─── Bosses and gangs ───────────────────────────────────────────────────────
+await test('boss menu: lists what the character manages, offers only lower grades and sends the citizen header', async () => {
+  const realFetch = globalThis.fetch;
+  const posts: { url: string; body: unknown; citizen: string | null }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === 'POST') {
+      posts.push({ url, body: JSON.parse(String(init.body)), citizen: new Headers(init.headers).get('X-NightOS-Citizen') });
+      return new Response(JSON.stringify({ success: true, member: {} }));
+    }
+    if (url === '/api/me/managed') return new Response(JSON.stringify({ success: true, jobs: [], gangs: [{ gangId: 'ballas', label: 'Ballas', below: 2, grades: [] }] }));
+    return new Response(JSON.stringify({ success: true, gang: { grades: [{ grade: 0, label: 'Recruit' }, { grade: 1, label: 'Member' }, { grade: 2, label: 'Boss' }] }, items: [{ citizenId: '1001', name: 'Sam', gang: { name: 'ballas', grade: 1 } }] }));
+  }) as typeof fetch;
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  try {
+    await act(async () => r.render(<BossMenu citizenId="2002" onClose={() => {}} />));
+    await settle();
+    await settle();
+    const options = [...box.querySelectorAll('form select option')].map((o) => o.textContent);
+    assert.deepEqual(options, ['Recruit', 'Member', 'Remove (no gang)']);
+    const [who, why] = [...box.querySelectorAll('form input')] as HTMLInputElement[];
+    await fill(who, '1001');
+    await fill(why, 'Joined');
+    await act(async () => box.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
+    await settle();
+    assert.deepEqual(posts, [{ url: '/api/gangs/ballas/members/1001', body: { grade: 0, reason: 'Joined' }, citizen: '2002' }]);
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => r.unmount());
+  }
 });
 
 console.log(`panel behaviour: ${passed} passed`);
