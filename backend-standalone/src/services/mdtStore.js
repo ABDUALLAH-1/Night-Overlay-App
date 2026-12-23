@@ -848,13 +848,38 @@ async function giveCitation(db, officer, data) {
   });
 }
 
-async function sendToJail(db, officer, data) {
+// The sheriff ladder is shorter than the police one. Each sheriff grade as the
+// police grade of the same standing: the Sheriff equals the Chief of Police.
+const SHERIFF_AS_POLICE = [0, 1, 2, 4, 5, 6, 9, 10];
+
+function standing(character) {
+  const grade = Number(character.job?.grade) || 0;
+  return character.job?.name === 'sheriff' ? SHERIFF_AS_POLICE[grade] ?? grade : grade;
+}
+
+/**
+ * True when the citizen's player holds the officer's rank or a higher one on
+ * any character: a sentence jails the whole account, civilians included.
+ */
+async function outranksOrEquals(db, robloxId, officer) {
+  if (!robloxId) return false;
+  const account = await db.collection('accounts').findOne({ 'roblox.id': String(robloxId) });
+  const fired = account?.discordSync?.removeJobs || [];
+  const ranks = (await policeCharacters(db, String(robloxId))).filter((c) => !fired.includes(c.job?.name)).map(standing);
+  return ranks.length > 0 && Math.max(...ranks) >= standing(officer);
+}
+
+async function sendToJail(db, officer, data, session) {
   const citizenId = requireId(data.citizenId ?? data.citizenid, CITIZEN_ID, 'citizen ID');
   const months = requireInt(data.months ?? data.sentence, 1, MAX_JAIL_MONTHS, 'Sentence');
   const reportId = optionalId(data.reportId, REPORT_ID, 'report ID');
   const citizen = await db.collection('characters').findOne({ citizenId }, { projection: { citizenId: 1, robloxId: 1 } });
   if (!citizen) return fail(404, 'citizen_not_found', 'No citizen has that ID.');
   if (String(citizen.robloxId) === String(officer.robloxId)) return fail(400, 'self_sentence', 'Officers cannot jail themselves.');
+  // Worded without the rank: it must not tell who plays a civilian.
+  if (!isOwner(officer, session) && (await outranksOrEquals(db, citizen.robloxId, officer))) {
+    return fail(403, 'rank_too_high', 'Your rank does not allow jailing this person.');
+  }
 
   const record = await jail.sentence(db, { citizen, months, reportId, officer: officerSummary(officer) });
   const minutes = Math.round((months * jail.monthMs()) / 60000);
@@ -994,6 +1019,10 @@ const TERMINAL_PERMISSIONS = {
   'mdt.warrant.issue': ['warrants_issue', 'warrants_close'],
   'police.supervise': ['vehicle_impound_override'],
 };
+
+/** The server Owner is above every rank. */
+const isOwner = (character, { account, ownerDiscordIds }) =>
+  effectivePermissions(currentConfig(), { account, character, ownerDiscordIds }).owner;
 
 /**
  * True when this officer character may use `key`. Officers whose job isn't in
