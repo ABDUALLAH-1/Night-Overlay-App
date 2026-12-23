@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Users, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/i18n';
@@ -19,6 +19,13 @@ export function BossMenu({ citizenId, onClose }: { citizenId: string; onClose: (
     ...(data?.gangs ?? []).map((g) => ({ ...g, kind: 'gang' as GroupKind })),
   ];
   const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   const current = groups.find((g) => `${g.kind}:${g.id}` === picked) ?? groups[0];
 
   return (
