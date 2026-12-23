@@ -240,6 +240,30 @@ export function isPoliceJob(job: CharacterJob | string | undefined | null): bool
   return id !== '' && POLICE_JOB_IDS.includes(id);
 }
 
+let valetOrder: { plate: string; result: Promise<{ success: boolean; error?: string }> } | null = null;
+
+async function deliverByValet(plate: string): Promise<{ success: boolean; error?: string }> {
+  const char = gameStore.getActiveCharacter();
+  const vehicle = (char.vehicles || []).find((v) => v.plate === plate);
+  if (!vehicle) return { success: false, error: 'vehicle_not_found' };
+  if (vehicle.state === 'impounded') return { success: false, error: 'vehicle_impounded' };
+  if (char.bank < VALET_FEE) return { success: false, error: 'insufficient_funds' };
+
+  const moved = await postVehicleState(plate, 'out');
+  if (!moved.success) {
+    if (moved.error === 'vehicle_impounded') setLocalVehicle(char.citizenId, plate, 'impounded');
+    return moved;
+  }
+  const paid = await postMoneyTransaction({ type: 'valet_fee' });
+  // With no answer the fee may have been taken, so the car stays delivered.
+  if (!paid.success && paid.error !== BANK_UNREACHABLE) {
+    await postVehicleState(plate, vehicle.state);
+    return { success: false, error: paid.error };
+  }
+  setLocalVehicle(char.citizenId, plate, 'out');
+  return { success: paid.success, error: paid.error };
+}
+
 export const gameStore = {
   // Snapshot getter for useSyncExternalStore
   getState: (): GameStoreState => state,
@@ -623,26 +647,16 @@ export const gameStore = {
    * Phone valet. The car moves first and the fee is taken after, so a car the
    * server will not move (impounded, jail) is never paid for.
    */
-  requestValet: async (plate: string): Promise<{ success: boolean; error?: string }> => {
-    const char = gameStore.getActiveCharacter();
-    const vehicle = (char.vehicles || []).find((v) => v.plate === plate);
-    if (!vehicle) return { success: false, error: 'vehicle_not_found' };
-    if (vehicle.state === 'impounded') return { success: false, error: 'vehicle_impounded' };
-    if (char.bank < VALET_FEE) return { success: false, error: 'insufficient_funds' };
-
-    const moved = await postVehicleState(plate, 'out');
-    if (!moved.success) {
-      if (moved.error === 'vehicle_impounded') setLocalVehicle(char.citizenId, plate, 'impounded');
-      return moved;
+  requestValet: (plate: string): Promise<{ success: boolean; error?: string }> => {
+    // One order at a time: a second call would be charged again.
+    if (valetOrder) {
+      return valetOrder.plate === plate ? valetOrder.result : Promise.resolve({ success: false, error: 'valet_busy' });
     }
-    const paid = await postMoneyTransaction({ type: 'valet_fee' });
-    // With no answer the fee may have been taken, so the car stays delivered.
-    if (!paid.success && paid.error !== BANK_UNREACHABLE) {
-      await postVehicleState(plate, vehicle.state);
-      return { success: false, error: paid.error };
-    }
-    setLocalVehicle(char.citizenId, plate, 'out');
-    return { success: paid.success, error: paid.error };
+    const result = deliverByValet(plate).finally(() => {
+      valetOrder = null;
+    });
+    valetOrder = { plate, result };
+    return result;
   },
 
   /** Development servers only; production refuses it. */
