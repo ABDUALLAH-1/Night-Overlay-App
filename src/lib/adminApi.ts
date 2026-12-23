@@ -376,17 +376,6 @@ export const dashboardApi = {
       reason: input.reason,
     }),
 
-  /** A job's members (boss of the job, jobs.assign.any, or jobs.assign.law_enforcement for police). */
-  jobMembers: async (jobId: string) =>
-    map(await apiRequest<Json>('GET', `/api/jobs/${enc(jobId)}/members`), (b) => ({
-      grades: asArray<Json>(((b.job ?? {}) as Json).grades).map(readGrade).sort((a, z) => a.grade - z.grade),
-      members: asArray<Json>(b.items).map((c) => readCharacter(c)),
-    })),
-
-  /** Hire, promote or demote (grade), or fire (grade null). */
-  setJobMember: (jobId: string, citizenId: string, input: { grade: number | null; reason: string }) =>
-    apiRequest<Json>('POST', `/api/jobs/${enc(jobId)}/members/${enc(citizenId)}`, input),
-
   /** money.adjust: whole amount, negative takes money (never below zero). */
   adjustMoney: (citizenId: string, input: { account: 'cash' | 'bank'; amount: number; reason: string }) =>
     apiRequest<{ cash: number; bank: number }>('POST', `/api/admin/characters/${enc(citizenId)}/money`, input),
@@ -619,4 +608,42 @@ export const configApi = {
     const { itemId, ...fields } = item;
     return apiRequest<Json>('PUT', `/api/admin/items/${enc(itemId)}`, { ...fields, reason });
   },
+};
+
+// ─── Rosters: a job's or gang's members, for staff and bosses ───────────────
+
+export type GroupKind = 'job' | 'gang';
+
+export interface ManagedGroup {
+  id: string;
+  label: string;
+  labelAr?: string;
+  /** Only grades lower than this can be set; null means any grade. */
+  below: number | null;
+}
+
+const readManaged = (idKey: 'jobId' | 'gangId') => (g: Json): ManagedGroup => ({
+  id: String(g[idKey] ?? ''),
+  label: String(g.label ?? g[idKey] ?? ''),
+  labelAr: typeof g.labelAr === 'string' ? g.labelAr : undefined,
+  below: typeof g.below === 'number' ? g.below : null,
+});
+
+export const rosterApi = {
+  /** The jobs and gangs the active character can manage. */
+  managed: async (citizenId?: string) =>
+    map(await apiRequest<Json>('GET', '/api/me/managed', undefined, citizenId), (b) => ({
+      jobs: asArray<Json>(b.jobs).map(readManaged('jobId')),
+      gangs: asArray<Json>(b.gangs).map(readManaged('gangId')),
+    })),
+
+  members: async (kind: GroupKind, id: string, citizenId?: string) =>
+    map(await apiRequest<Json>('GET', `/api/${kind}s/${enc(id)}/members`, undefined, citizenId), (b) => ({
+      grades: asArray<Json>(((b[kind] ?? {}) as Json).grades).map(readGrade).sort((a, z) => a.grade - z.grade),
+      members: asArray<Json>(b.items).map((c) => readCharacter(c)),
+    })),
+
+  /** Hire, promote or demote (grade), or fire (grade null). */
+  setMember: (kind: GroupKind, id: string, target: string, input: { grade: number | null; reason: string }, citizenId?: string) =>
+    apiRequest<Json>('POST', `/api/${kind}s/${enc(id)}/members/${enc(target)}`, input, citizenId),
 };

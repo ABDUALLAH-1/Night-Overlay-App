@@ -212,6 +212,7 @@ export const en: TranslationSchema = {
     mdt_only: 'NightMDT Terminal is restricted to police officers only!',
   },
   modules: {
+    bossMenu: "My team",
     adminDashboard: 'Staff dashboard',
     failed: 'Something went wrong. The rest of the overlay still works; close and reopen it to try again.',
     inventory: 'Inventory',
@@ -551,6 +552,10 @@ export const en: TranslationSchema = {
     priority_request: 'Request a priority',
   },
   admin: {
+    team_title: "My team",
+    team_open: "My team",
+    team_none: "You don't manage any department or gang.",
+    gang_remove: "Remove (no gang)",
     error_own_character: "You can't give items to your own characters.",
     char_set_items: 'Items',
     char_item_op: 'Give or take',
@@ -588,7 +593,7 @@ export const en: TranslationSchema = {
     dept_units: 'Units',
     dept_citizen_id: 'Citizen ID',
     dept_fire: 'Fire (no job)',
-    error_boss_required: 'Only a boss of this job can do this.',
+    error_boss_required: "Only a boss of this group can do this.",
     ban_days: 'Days (empty = permanent)',
     char_set_job: 'Set job',
     char_set_gang: 'Set gang',

@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { rosterApi } from '@/lib/adminApi';
 import { NightPauseMenu } from '@/components/systems/NightPauseMenu';
 import type { ModuleRendererProps } from './context';
 
@@ -9,6 +11,20 @@ export function PauseMenuModule({ ctx }: ModuleRendererProps) {
   const setPauseMenuOpen = ctx.set('pauseMenu');
   const setSettingsOpen = ctx.set('settings');
   const setMapOpen = ctx.set('map');
+
+  // The team button shows only for a character who can manage a job or gang.
+  const [isBoss, setIsBoss] = useState(false);
+  const citizenId = character.citizenId;
+  useEffect(() => {
+    if (!pauseMenuOpen) return;
+    let current = true;
+    void rosterApi.managed(citizenId).then((res) => {
+      if (current) setIsBoss(res.ok && res.data.jobs.length + res.data.gangs.length > 0);
+    });
+    return () => {
+      current = false;
+    };
+  }, [pauseMenuOpen, citizenId]);
   return (
     <>
       <NightPauseMenu
@@ -36,6 +52,15 @@ export function PauseMenuModule({ ctx }: ModuleRendererProps) {
             : undefined
         }
         dashboardLabel={ctx.t('admin.open')}
+        onOpenTeam={
+          isBoss
+            ? () => {
+                setPauseMenuOpen(false);
+                ctx.request('bossMenu', 'open');
+              }
+            : undefined
+        }
+        teamLabel={ctx.t('admin.team_open')}
         onQuitGame={() => {
           setPauseMenuOpen(false);
           setAppState('SELECT_CHARACTER');

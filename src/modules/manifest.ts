@@ -176,6 +176,15 @@ export const MODULE_MANIFEST = [
     closeOnSignOut: true,
   },
   {
+    id: 'bossMenu',
+    kind: 'page',
+    title: 'modules.bossMenu',
+    takesInput: true,
+    backdrop: true,
+    closeWithAll: true,
+    closeOnSignOut: true,
+  },
+  {
     id: 'devMenu',
     kind: 'widget',
     title: 'modules.devMenu',

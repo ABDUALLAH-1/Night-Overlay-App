@@ -212,6 +212,7 @@ export const ar: TranslationSchema = {
     mdt_only: 'حاسوب العمليات (NightMDT) مصرح لقوات الشرطة فقط!',
   },
   modules: {
+    bossMenu: "فريقي",
     adminDashboard: 'لوحة الإدارة',
     failed: 'حدث خطأ. باقي الواجهة يعمل بشكل طبيعي؛ أغلقها وافتحها مرة أخرى للمحاولة.',
     inventory: 'الحقيبة',
@@ -551,6 +552,10 @@ export const ar: TranslationSchema = {
     priority_request: 'طلب أولوية',
   },
   admin: {
+    team_title: "الفريق",
+    team_open: "فريقي",
+    team_none: "مش بتدير أي قسم أو عصابة.",
+    gang_remove: "طرد (بدون عصابة)",
     error_own_character: 'ماينفعش تدي آيتمز لشخصياتك.',
     char_set_items: 'الآيتمز',
     char_item_op: 'إدي أو اسحب',
@@ -588,7 +593,7 @@ export const ar: TranslationSchema = {
     dept_units: 'الوحدات',
     dept_citizen_id: 'رقم المواطن',
     dept_fire: 'فصل (بدون وظيفة)',
-    error_boss_required: 'بس مدير الوظيفة دي يقدر يعمل كده.',
+    error_boss_required: "بس مدير الفريق ده يقدر يعمل كده.",
     ban_days: 'أيام (فارغ = دائم)',
     char_set_job: 'تعيين وظيفة',
     char_set_gang: 'تعيين عصابة',
