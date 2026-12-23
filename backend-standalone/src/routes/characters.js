@@ -26,6 +26,7 @@ const {
   verifyAtmPin,
   setVehicleState,
 } = require('../services/characterData');
+const { newCitizenId } = require('../services/citizenId');
 const { hashPin, isValidPin } = require('../services/pinHash');
 const { useItem } = require('../services/items');
 const { refuseDenied } = require('../middleware/permissions');
@@ -274,18 +275,9 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
       personaType = 'secondary';
     }
 
-    // Generate unique 3-digit citizenId (or 4 if full)
-    let citizenId = '';
-    for (let attempts = 0; attempts < 50; attempts++) {
-      const candidate = String(Math.floor(100 + Math.random() * 900));
-      const found = await db.collection('characters').findOne({ citizenId: candidate });
-      if (!found) {
-        citizenId = candidate;
-        break;
-      }
-    }
+    const citizenId = await newCitizenId(db);
     if (!citizenId) {
-      citizenId = String(Math.floor(1000 + Math.random() * 9000));
+      return res.status(503).json({ error: 'no_citizen_id', message: 'No citizen ID is free. Ask staff.' });
     }
 
     // No default PIN: without a valid one the character must set it before using an ATM.
