@@ -438,6 +438,11 @@ router.delete('/api/player/character/:citizenId', protectedLimiter, requireAuth,
     if (removed.deletedCount === 0) return res.status(403).json(CITIZEN_NOT_OWNED);
     await db.collection('inventories').deleteOne({ $or: [{ citizenId }, { characterCitizenId: citizenId }] });
     await db.collection('vehicles').deleteMany({ ownerCitizenId: citizenId });
+    // The history stays; a held record would block the plate if it is reused.
+    await db.collection('vehicle_impounds').updateMany(
+      { ownerCitizenId: citizenId, status: 'held' },
+      { $set: { status: 'released', releasedAt: new Date(), releaseReason: 'Character deleted' } }
+    );
     await db.collection('avatar_baselines').deleteOne({ citizenId });
 
     logger.info(`[Characters] Deleted character #${citizenId}`, {}, req.id);
