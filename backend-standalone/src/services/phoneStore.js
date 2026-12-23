@@ -4,10 +4,13 @@
 // namespace, written with an optimistic revision. Contacts and notes are two
 // more namespaces holding bounded lists. The passcode stays on the device's
 // own `devices` document. Every call works on a phone resolved for a
-// character the caller owns (resolvePhone).
+// character the caller owns (resolvePhone). The number and data follow the
+// phone item, not the character (docs/adr/0001): whoever holds it uses it,
+// after entering its passcode if it was not theirs first.
 // ============================================================
 
 const crypto = require('node:crypto');
+const { loadInventory, replaceInventory } = require('./characterData');
 
 const PHONE_DATA = 'phone_data';
 const DEVICES = 'devices';
@@ -58,7 +61,7 @@ function textField(value, max) {
 // Ownership
 // ------------------------------------------------------------
 
-/** A number no phone has yet. Citizen IDs are reused, so it never comes from one. */
+/** A number no phone has yet. */
 async function freeNumber(db) {
   for (let attempt = 0; attempt < MAX_LIST_RETRIES; attempt += 1) {
     const number = `555-1${crypto.randomInt(10_000, 100_000)}`;
@@ -67,43 +70,53 @@ async function freeNumber(db) {
   throw new Error('no free phone number');
 }
 
-/** Stores a new phone's `devices` record; returns { deviceId, imei, phoneNumber }. */
-async function createDevice(db, citizenId) {
+const newSim = async (db) => ({
+  deviceId: newId('dev'),
+  imei: `35${crypto.randomInt(1e12, 1e13 - 1)}`,
+  phoneNumber: await freeNumber(db),
+});
+
+/**
+ * The phone items in a character's inventory. One that has no SIM yet (given
+ * by staff or a role) gets its own number and `devices` document here.
+ */
+async function heldPhones(db, citizenId) {
   for (let attempt = 0; attempt < MAX_LIST_RETRIES; attempt += 1) {
-    const sim = {
-      deviceId: newId('dev'),
-      imei: `35${crypto.randomInt(1e12, 1e13 - 1)}`,
-      phoneNumber: await freeNumber(db),
-    };
-    try {
+    const { doc, items, usable } = await loadInventory(db, citizenId);
+    const slots = usable ? items : [doc?.items, doc?.slots].find(Array.isArray) || [];
+    const isBlank = (item) => item?.name === 'phone' && typeof item.metadata?.deviceId !== 'string';
+    const sims = [];
+    let next = slots;
+    if (usable && slots.some(isBlank)) {
+      next = [];
+      for (const item of slots) {
+        if (!isBlank(item)) {
+          next.push(item);
+          continue;
+        }
+        const sim = await newSim(db);
+        sims.push(sim);
+        next.push({ ...item, metadata: { ...item.metadata, ...sim } });
+      }
+      if (!(await replaceInventory(db, citizenId, doc, next))) continue;
+    }
+    for (const sim of sims) {
       await db
         .collection(DEVICES)
         .insertOne({ _id: sim.deviceId, ...sim, originalOwnerCitizenId: citizenId, passcode: null, createdAt: new Date() });
-      return sim;
-    } catch (err) {
-      // Another request took the number between the check and the insert.
-      if (err.code !== 11000) throw err;
     }
+    return next.filter((item) => item?.name === 'phone' && typeof item.metadata?.deviceId === 'string').map((item) => item.metadata);
   }
-  throw new Error('could not create a phone record');
+  return [];
 }
 
-async function phoneFromInventory(db, citizenId) {
-  const inventory = await db.collection('inventories').findOne({
-    $or: [{ citizenId }, { characterCitizenId: citizenId }],
-  });
-  const items = Array.isArray(inventory?.items) ? inventory.items : [];
-  const phone = items.find((item) => item?.name === 'phone' && typeof item.metadata?.deviceId === 'string');
-  if (!phone) return null;
-  return { deviceId: phone.metadata.deviceId, imei: phone.metadata.imei, phoneNumber: phone.metadata.phoneNumber };
-}
+const findDevice = (db, deviceId) => db.collection(DEVICES).findOne({ $or: [{ _id: deviceId }, { deviceId }] });
 
 /**
- * The phone of character `citizenId` when `robloxId` owns that character:
- * its `devices` document (originalOwnerCitizenId), else the phone item in the
- * character's inventory. Returns { phone } or { error }.
+ * A phone that character `citizenId`, owned by `robloxId`, holds: the one with
+ * `deviceId`, else the first in the inventory. Returns { phone } or { error }.
  */
-async function resolvePhone(db, { citizenId, robloxId }) {
+async function resolvePhone(db, { citizenId, robloxId, deviceId }) {
   const id = typeof citizenId === 'string' ? citizenId.trim() : '';
   if (!/^\d{1,9}$/.test(id) || !robloxId) {
     return { error: fail(403, 'citizen_not_owned', 'This character does not belong to your account.') };
@@ -113,28 +126,21 @@ async function resolvePhone(db, { citizenId, robloxId }) {
     .findOne({ citizenId: id, robloxId: String(robloxId) }, { projection: { citizenId: 1, name: 1 } });
   if (!character) return { error: fail(403, 'citizen_not_owned', 'This character does not belong to your account.') };
 
-  const device = await db.collection(DEVICES).findOne({ originalOwnerCitizenId: id });
-  if (device) {
-    return {
-      phone: {
-        citizenId: id,
-        deviceId: String(device.deviceId ?? device._id),
-        deviceDocId: device._id,
-        imei: device.imei ?? null,
-        phoneNumber: device.phoneNumber ?? null,
-      },
-    };
-  }
-
-  const fromItem = await phoneFromInventory(db, id);
-  if (!fromItem) return { error: fail(404, 'phone_not_found', 'This character has no phone.') };
+  const phones = await heldPhones(db, id);
+  const held = deviceId ? phones.find((p) => p.deviceId === deviceId) : phones[0];
+  if (!held) return { error: fail(404, 'phone_not_found', 'This character has no phone.') };
+  const device = await findDevice(db, held.deviceId);
   return {
     phone: {
       citizenId: id,
-      deviceId: fromItem.deviceId,
-      deviceDocId: null,
-      imei: fromItem.imei ?? null,
-      phoneNumber: fromItem.phoneNumber ?? null,
+      deviceId: held.deviceId,
+      deviceDocId: device?._id ?? null,
+      imei: device?.imei ?? held.imei ?? null,
+      phoneNumber: device?.phoneNumber ?? held.phoneNumber ?? null,
+      locked:
+        securityOf(device).enabled &&
+        String(device.originalOwnerCitizenId) !== id &&
+        device.unlockedBy?.[id] !== true,
     },
   };
 }
@@ -222,7 +228,7 @@ async function saveNamespace(db, phone, namespace, { payload, revision } = {}) {
 }
 
 async function getState(db, phone) {
-  const docs = await db.collection(PHONE_DATA).find({ deviceId: phone.deviceId }).toArray();
+  const docs = phone.locked ? [] : await db.collection(PHONE_DATA).find({ deviceId: phone.deviceId }).toArray();
   const namespaces = {};
   let contacts = [];
   let notes = [];
@@ -240,6 +246,7 @@ async function getState(db, phone) {
     contacts,
     notes,
     security: securityOf(device),
+    locked: Boolean(phone.locked),
   });
 }
 
@@ -455,10 +462,11 @@ async function checkPasscode(db, device, passcode) {
 
 const invalidPasscode = () => fail(400, 'invalid_passcode', 'The passcode must be 4 to 6 digits.');
 
-async function storePasscode(db, device, passcode) {
+// A new passcode locks out every other holder again.
+async function storePasscode(db, device, passcode, citizenId) {
   await db.collection(DEVICES).updateOne(
     { _id: device._id },
-    { $set: { passcode, passcodeEnabled: true, passcodeFailures: 0, updatedAt: new Date() } }
+    { $set: { passcode, passcodeEnabled: true, passcodeFailures: 0, unlockedBy: { [citizenId]: true }, updatedAt: new Date() } }
   );
   return ok({ security: securityOf({ ...device, passcode, passcodeEnabled: true }) });
 }
@@ -468,7 +476,7 @@ async function setPasscode(db, phone, { passcode } = {}) {
   const { device, error } = await loadDevice(db, phone);
   if (error) return error;
   if (securityOf(device).enabled) return fail(409, 'passcode_already_set', 'Change the current passcode instead.');
-  return storePasscode(db, device, passcode);
+  return storePasscode(db, device, passcode, phone.citizenId);
 }
 
 async function changePasscode(db, phone, { currentPasscode, newPasscode } = {}) {
@@ -478,7 +486,7 @@ async function changePasscode(db, phone, { currentPasscode, newPasscode } = {}) 
   if (loaded.error) return loaded.error;
   const checked = await checkPasscode(db, loaded.device, currentPasscode);
   if (checked.error) return checked.error;
-  return storePasscode(db, checked.device, newPasscode);
+  return storePasscode(db, checked.device, newPasscode, phone.citizenId);
 }
 
 async function disablePasscode(db, phone, { passcode } = {}) {
@@ -489,7 +497,7 @@ async function disablePasscode(db, phone, { passcode } = {}) {
   if (checked.error) return checked.error;
   await db.collection(DEVICES).updateOne(
     { _id: checked.device._id },
-    { $set: { passcodeEnabled: false, passcodeFailures: 0, updatedAt: new Date() }, $unset: { passcode: '' } }
+    { $set: { passcodeEnabled: false, passcodeFailures: 0, updatedAt: new Date() }, $unset: { passcode: '', unlockedBy: '' } }
   );
   return ok({ security: securityOf(null) });
 }
@@ -500,7 +508,12 @@ async function verifyPasscode(db, phone, { passcode } = {}) {
   const loaded = await loadDevice(db, phone);
   if (loaded.error) return loaded.error;
   const checked = await checkPasscode(db, loaded.device, passcode);
-  if (!checked.error) return ok({ valid: true, security: securityOf(checked.device) });
+  if (!checked.error) {
+    await db
+      .collection(DEVICES)
+      .updateOne({ _id: checked.device._id }, { $set: { [`unlockedBy.${phone.citizenId}`]: true, updatedAt: new Date() } });
+    return ok({ valid: true, security: securityOf(checked.device) });
+  }
   if (checked.error.body.error === 'incorrect_passcode') return ok({ valid: false });
   return checked.error;
 }
@@ -509,23 +522,31 @@ async function verifyPasscode(db, phone, { passcode } = {}) {
 // Directory
 // ------------------------------------------------------------
 
-/** The citizen ID behind a phone number, for bank transfers by number. */
+/** The citizen holding the phone with this number, for bank transfers by number. */
 async function lookupNumber(db, number) {
   const raw = typeof number === 'string' ? number.trim() : '';
   if (!NUMBER_PATTERN.test(raw)) return fail(400, 'invalid_number', 'The number must be up to 20 digits or dashes.');
   const digits = raw.replace(/\D/g, '');
   if (!digits) return fail(400, 'invalid_number', 'The number must be up to 20 digits or dashes.');
-  // Numbers are stored as "555-0xxxx"; the phone sends digits only.
+  // Numbers are stored as "555-xxxxx"; the phone sends digits only.
   const candidates = [...new Set([raw, digits, `${digits.slice(0, 3)}-${digits.slice(3)}`])];
-  const device = await db
-    .collection(DEVICES)
-    .findOne({ phoneNumber: { $in: candidates }, originalOwnerCitizenId: { $exists: true } });
-  if (!device) return fail(404, 'number_not_found', 'No phone has that number.');
-  return ok({ citizenId: String(device.originalOwnerCitizenId) });
+  const device = await db.collection(DEVICES).findOne({ phoneNumber: { $in: candidates } });
+  const deviceId = device && String(device.deviceId ?? device._id);
+  const inventory =
+    deviceId &&
+    (await db
+      .collection('inventories')
+      .findOne({ $or: [{ 'items.metadata.deviceId': deviceId }, { 'slots.metadata.deviceId': deviceId }] }));
+  const holder = inventory && (inventory.citizenId ?? inventory.characterCitizenId);
+  if (!holder) return fail(404, 'number_not_found', 'No phone has that number.');
+  return ok({ citizenId: String(holder) });
 }
 
+/** Refuses `action` on a phone whose passcode the holder has not entered. */
+const unlocked = (action) => (db, phone, ...args) =>
+  phone.locked ? fail(423, 'passcode_required', 'Unlock this phone first.') : action(db, phone, ...args);
+
 module.exports = {
-  createDevice,
   PHONE_DATA,
   NAMESPACES,
   MAX_PAYLOAD_BYTES,
@@ -534,14 +555,14 @@ module.exports = {
   MAX_PASSCODE_FAILURES,
   resolvePhone,
   getState,
-  saveNamespace,
-  listContacts,
-  saveContact,
-  deleteContact,
-  listNotes,
-  saveNote,
-  deleteNote,
-  setPasscode,
+  saveNamespace: unlocked(saveNamespace),
+  listContacts: unlocked(listContacts),
+  saveContact: unlocked(saveContact),
+  deleteContact: unlocked(deleteContact),
+  listNotes: unlocked(listNotes),
+  saveNote: unlocked(saveNote),
+  deleteNote: unlocked(deleteNote),
+  setPasscode: unlocked(setPasscode),
   changePasscode,
   disablePasscode,
   verifyPasscode,

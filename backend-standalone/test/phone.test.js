@@ -25,11 +25,16 @@ const CAROL_INVENTORY = {
   items: [null, { name: 'phone', metadata: { deviceId: 'dev_c', imei: '350000000000003', phoneNumber: '555-0303' } }],
 };
 
+const inventoryWith = (citizenId, device) => ({
+  citizenId,
+  items: [{ name: 'phone', metadata: { deviceId: device.deviceId, imei: device.imei, phoneNumber: device.phoneNumber } }, ...Array(23).fill(null)],
+});
+
 function freshDb() {
   return createMemoryDb({
     characters: [ALICE, BOB, CAROL],
     devices: [ALICE_PHONE, BOB_PHONE],
-    inventories: [CAROL_INVENTORY],
+    inventories: [inventoryWith('101', ALICE_PHONE), inventoryWith('202', BOB_PHONE), CAROL_INVENTORY],
   });
 }
 
@@ -59,7 +64,7 @@ async function runTests() {
     const carol = await phoneOf(db, '303', 'r3');
     assert.strictEqual(carol.deviceId, 'dev_c');
     assert.strictEqual(carol.deviceDocId, null);
-    console.log('✓ Phones resolve only for the owning account (devices, then inventory)');
+    console.log('✓ Phones resolve only for the owning account (by the phone item held)');
   }
 
   // Namespace save: create at revision 0, then update with the returned revision
@@ -288,6 +293,59 @@ async function runTests() {
     assert.strictEqual((await store.lookupNumber(db, '5559999')).status, 404);
     assert.strictEqual((await store.lookupNumber(db, 'abc')).status, 400);
     console.log('✓ Phone numbers resolve to citizens');
+  }
+
+  // The phone item moves: number and data go with it, behind the passcode
+  {
+    const db = freshDb();
+    const alice = await phoneOf(db);
+    await store.saveContact(db, alice, { name: 'Mom', number: '555-0001' });
+    await store.setPasscode(db, alice, { passcode: '4321' });
+    const items = (id) => db.docs('inventories').find((i) => i.citizenId === id).items;
+    const [phoneItem] = items('101').splice(0, 1, null);
+    items('202').splice(1, 1, phoneItem);
+
+    const gone = await store.resolvePhone(db, { citizenId: '101', robloxId: 'r1', deviceId: 'dev_a' });
+    assert.strictEqual(gone.error.body.error, 'phone_not_found');
+    assert.strictEqual((await phoneOf(db, '202', 'r2')).deviceId, 'dev_b', 'the first phone without ?device=');
+    const taken = async () => (await store.resolvePhone(db, { citizenId: '202', robloxId: 'r2', deviceId: 'dev_a' })).phone;
+    let bob = await taken();
+    assert.strictEqual(bob.locked, true);
+    const state = (await store.getState(db, bob)).body;
+    assert.deepStrictEqual([state.locked, state.contacts, state.phoneNumber], [true, [], '555-0101']);
+    assert.strictEqual((await store.listContacts(db, bob)).body.error, 'passcode_required');
+    assert.strictEqual((await store.setPasscode(db, bob, { passcode: '1111' })).status, 423);
+    assert.strictEqual((await store.lookupNumber(db, '555-0101')).body.citizenId, '202');
+
+    assert.strictEqual((await store.verifyPasscode(db, bob, { passcode: '0000' })).body.valid, false);
+    assert.strictEqual((await taken()).locked, true);
+    await store.verifyPasscode(db, bob, { passcode: '4321' });
+    bob = await taken();
+    assert.strictEqual(bob.locked, false);
+    assert.strictEqual((await store.listContacts(db, bob)).body.contacts[0].name, 'Mom');
+
+    // A new code locks everyone else out again; the first owner stays in.
+    await store.changePasscode(db, bob, { currentPasscode: '4321', newPasscode: '5555' });
+    assert.deepStrictEqual(db.docs('devices')[0].unlockedBy, { 202: true });
+    await store.disablePasscode(db, bob, { passcode: '5555' });
+    assert.strictEqual((await taken()).locked, false);
+    console.log('✓ A phone follows its item and stays locked until the code is entered');
+  }
+
+  // A phone item with no SIM (given by staff or a role) gets its own number
+  {
+    const db = freshDb();
+    db.docs('inventories').find((i) => i.citizenId === '101').items[1] = { name: 'phone', count: 1 };
+    const first = await phoneOf(db);
+    assert.strictEqual(first.deviceId, 'dev_a');
+    const made = db.docs('devices')[2];
+    assert.match(made.phoneNumber, /^555-1\d{5}$/);
+    assert.strictEqual(made.originalOwnerCitizenId, '101');
+    const second = await store.resolvePhone(db, { citizenId: '101', robloxId: 'r1', deviceId: made.deviceId });
+    assert.strictEqual(second.phone.phoneNumber, made.phoneNumber);
+    assert.strictEqual(db.docs('devices').length, 3, 'made once');
+    assert.strictEqual((await store.lookupNumber(db, made.phoneNumber)).body.citizenId, '101');
+    console.log('✓ A blank phone gets a number once');
   }
 
   console.log('--- All phone tests passed ---');
