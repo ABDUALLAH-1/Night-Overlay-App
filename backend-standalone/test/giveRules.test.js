@@ -5,7 +5,7 @@
 process.env.NODE_ENV = 'test';
 
 const assert = require('node:assert');
-const { giveNearby, nearbyPlayers, setLiveData } = require('../src/services/giveRules');
+const { giveNearby, nearbyPlayers, recordActive, setLiveData } = require('../src/services/giveRules');
 const { createMemoryDb } = require('./helpers/memoryDb');
 
 const person = (citizenId, robloxId) => ({ citizenId, robloxId, name: `Person ${citizenId}` });
@@ -20,7 +20,7 @@ function createDb() {
   players = [player('11', 0), player('22', 10), player('33', 100)];
   return createMemoryDb({
     characters: [person('1', '11'), person('2', '22'), person('3', '33')],
-    accounts: [{ roblox: { id: '11' } }, { roblox: { id: '22' } }],
+    accounts: [{ roblox: { id: '11' }, activeCitizenId: '1' }, { roblox: { id: '22' }, activeCitizenId: '2' }],
     inventories: [{ citizenId: '1', items: slots(water, { name: 'handcuffs', count: 1 }, { name: 'phone', count: 1, metadata: { deviceId: 'd' } }) }],
   });
 }
@@ -60,6 +60,15 @@ async function runTests() {
   assert.strictEqual(await code(give(db)), 'jailed');
   assert.strictEqual(await code(nearbyPlayers(db, { citizenId: '1', robloxId: '11' })), 'jailed');
   console.log('✓ Nothing is given to or from a jailed player');
+
+  db = createDb();
+  await db.collection('characters').insertOne(person('4', '22')); // an alt
+  assert.strictEqual(await code(give(db, { targetCitizenId: '4' })), 'not_nearby');
+  await recordActive(db, '22', '4');
+  assert.deepStrictEqual((await nearbyPlayers(db, { citizenId: '1', robloxId: '11' })).body.players.map((p) => p.citizenId), ['4']);
+  await db.collection('accounts').updateOne({ 'roblox.id': '22' }, { $unset: { activeCitizenId: '' } });
+  assert.deepStrictEqual((await nearbyPlayers(db, { citizenId: '1', robloxId: '11' })).body.players, []);
+  console.log('✓ Only the character being played is named or can take an item');
 
   db = createDb();
   const list = await nearbyPlayers(db, { citizenId: '1', robloxId: '11' });

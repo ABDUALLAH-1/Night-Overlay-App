@@ -2,8 +2,10 @@
 // Night Town API - Who may give an item to whom (docs/PHONE.md, part 1b)
 // On top of the inventory move in characterData.giveItem: neither side is
 // jailed, job-issued equipment stays put, and both players are close
-// together in the ER:LC server. ER:LC knows the Roblox account, not which
-// of its characters is being played.
+// together in the ER:LC server. ER:LC knows the Roblox account only; which
+// character it plays is the last one the app asked a voice token for (on
+// entering the game and on every switch). No other character of an account is
+// ever named, so nobody learns whose alts are whose.
 // ============================================================
 
 const { giveItem, ownedCharacter, fail } = require('./characterData');
@@ -36,6 +38,14 @@ async function positions() {
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
+/** Remembers the character an account is playing. */
+async function recordActive(db, robloxId, citizenId) {
+  await db.collection('accounts').updateOne(
+    { 'roblox.id': String(robloxId) },
+    { $set: { activeCitizenId: String(citizenId), activeCitizenAt: new Date() } }
+  );
+}
+
 /** An MDT sentence, or a Jail role given by hand. */
 async function jailed(db, robloxId) {
   if (await isJailed(db, robloxId)) return true;
@@ -46,8 +56,8 @@ async function jailed(db, robloxId) {
 const senderJailed = () => fail(403, 'jailed', 'You cannot give items while jailed.');
 
 /**
- * GET .../inventory/nearby: the characters of every account close to the
- * caller, nearest first.
+ * GET .../inventory/nearby: the character each account close to the caller is
+ * playing, nearest first. An account that has named none is left out.
  */
 async function nearbyPlayers(db, { citizenId, robloxId }) {
   if (!(await ownedCharacter(db, citizenId, robloxId))) return NOT_OWNED();
@@ -59,20 +69,31 @@ async function nearbyPlayers(db, { citizenId, robloxId }) {
 
   const close = new Map();
   for (const [id, there] of at) {
-    if (there && distance(here, there) <= radius()) close.set(id, Math.round(distance(here, there)));
+    if (id !== String(robloxId) && there && distance(here, there) <= radius()) {
+      close.set(id, Math.round(distance(here, there)));
+    }
   }
-  const characters = await db
-    .collection('characters')
-    .find({ robloxId: { $in: [...close.keys()] } }, { projection: { citizenId: 1, robloxId: 1, name: 1, firstName: 1, lastName: 1 } })
+  const accounts = await db
+    .collection('accounts')
+    .find({ 'roblox.id': { $in: [...close.keys()] } }, { projection: { roblox: 1, activeCitizenId: 1 } })
     .toArray();
-  const players = characters
-    .filter((c) => c.citizenId !== citizenId)
-    .map((c) => ({
-      citizenId: c.citizenId,
-      name: c.name || `${c.firstName || ''} ${c.lastName || ''}`.trim(),
-      distance: close.get(String(c.robloxId)),
-    }))
-    .sort((a, b) => a.distance - b.distance);
+  const players = [];
+  for (const account of accounts) {
+    if (!account.activeCitizenId) continue;
+    const character = await db
+      .collection('characters')
+      .findOne(
+        { citizenId: account.activeCitizenId, robloxId: String(account.roblox.id) },
+        { projection: { citizenId: 1, name: 1, firstName: 1, lastName: 1 } }
+      );
+    if (!character) continue;
+    players.push({
+      citizenId: character.citizenId,
+      name: character.name || `${character.firstName || ''} ${character.lastName || ''}`.trim(),
+      distance: close.get(String(account.roblox.id)),
+    });
+  }
+  players.sort((x, y) => x.distance - y.distance);
   return { status: 200, body: { success: true, players } };
 }
 
@@ -94,7 +115,9 @@ async function giveNearby(db, args) {
   const here = at.get(String(robloxId));
   const there = at.get(String(target.robloxId));
   if (at.size === 0 || here === null || there === null) return NO_POSITION();
-  if (!here || !there || distance(here, there) > radius()) {
+  // A character its account is not playing is not there to take anything.
+  const owner = await db.collection('accounts').findOne({ 'roblox.id': String(target.robloxId) }, { projection: { activeCitizenId: 1 } });
+  if (!here || !there || distance(here, there) > radius() || owner?.activeCitizenId !== targetId) {
     return fail(403, 'not_nearby', 'You have to be next to them in the server.');
   }
 
@@ -105,4 +128,4 @@ async function giveNearby(db, args) {
   });
 }
 
-module.exports = { giveNearby, nearbyPlayers, setLiveData };
+module.exports = { giveNearby, nearbyPlayers, recordActive, setLiveData };

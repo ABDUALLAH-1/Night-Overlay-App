@@ -8,6 +8,8 @@ const { requireAuth } = require('../middleware/auth');
 const { protectedLimiter } = require('../middleware/rateLimiter');
 const { isLiveKitAvailable, mintToken } = require('../services/livekitService');
 const logger = require('../logger');
+const { getDb } = require('../db');
+const { recordActive } = require('../services/giveRules');
 
 const router = express.Router();
 
@@ -16,6 +18,15 @@ const router = express.Router();
 const PROXIMITY_ROOM = 'night-town-main';
 
 router.post('/api/voice/token', protectedLimiter, requireAuth, async (req, res) => {
+  // The app asks on entering the game and on every character switch, so this
+  // is who the account is playing. Kept even when voice is not configured.
+  const db = getDb();
+  if (db && req.citizen) {
+    await recordActive(db, req.robloxUser.id, req.citizen.citizenId).catch((err) => {
+      logger.warn('[Voice] Could not record the active character:', { error: err.message }, req.id);
+    });
+  }
+
   if (!isLiveKitAvailable()) {
     return res.status(503).json({ error: 'voice_not_configured' });
   }
