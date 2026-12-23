@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.1 (2026-12-23)
 
 ### Build & CI
 - Release workflow: pushing a `vX.Y.Z` tag builds the Windows installer on GitHub and publishes it as a release. A PR that changes the workflow runs it as a dry run.
