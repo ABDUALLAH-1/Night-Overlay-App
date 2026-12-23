@@ -89,6 +89,28 @@ async function runTests() {
     console.log('✓ Police check passed');
   }
 
+  // Permission keys follow the officer's grade
+  {
+    const db = await createDb();
+    const setGrade = (grade) => db.collection('characters').updateOne({ citizenId: '100' }, { $set: { job: { name: 'police', grade } } });
+    const denied = async (event, data) => (await act(db, event, data)).body.error === 'permission_required';
+    await setGrade(0); // cadet: reads only
+    assert.strictEqual((await act(db, 'getCitizens')).status, 200);
+    assert.deepStrictEqual((await act(db, 'checkAuth')).body.permissions, []);
+    for (const event of ['saveReport', 'createBolo', 'sendToJail', 'giveCitation', 'issueWarrant', 'closeWarrant']) {
+      assert.ok(await denied(event, {}), event);
+    }
+    await setGrade(1); // officer: writes and fines, no warrants
+    assert.ok(!(await denied('saveReport', {})));
+    assert.ok(!(await denied('giveCitation', {})));
+    assert.ok(await denied('issueWarrant', {}));
+    await setGrade(5); // lieutenant
+    assert.ok(!(await denied('issueWarrant', {})));
+    assert.deepStrictEqual((await act(db, 'checkAuth')).body.permissions, ['warrants_close']);
+    assert.strictEqual(db.docs('mdt_reports').length, 0);
+    console.log('✓ Grade permissions passed');
+  }
+
   // Test 2: Citizen search uses the bundle's names and never returns secrets
   {
     const db = await createDb();
