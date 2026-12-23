@@ -196,7 +196,7 @@ async function audit(db, actor, action, citizenId, details) {
  * Staff or a permitted role gives a catalogue item. `allowed(key)` is the
  * caller's permission check. Body { itemId, amount, reason }.
  */
-async function grantItem(db, { citizenId, body, actor, allowed }) {
+async function grantItem(db, { citizenId, body, actor, allowed, owner = false }) {
   const catalogue = await getCatalogue(db);
   const input = grantInput(body, catalogue);
   if (input.error) return input.error;
@@ -205,8 +205,12 @@ async function grantItem(db, { citizenId, body, actor, allowed }) {
   if (!(await allowed('items.grant.any')) && !(await allowed(key))) {
     return { status: 403, body: { success: false, error: 'permission_required', permission: key, message: 'Your rank does not allow giving this item.' } };
   }
-  if (!(await db.collection('characters').findOne({ citizenId }, { projection: { _id: 1 } }))) {
-    return fail(404, 'target_not_found', 'No citizen has that ID.');
+  const target = await db.collection('characters').findOne({ citizenId }, { projection: { robloxId: 1 } });
+  if (!target) return fail(404, 'target_not_found', 'No citizen has that ID.');
+  // Staff don't give themselves items (the Owner may); officers allowed to
+  // issue SWAT equipment may still draw their own.
+  if (!owner && def.category !== 'swat_equipment' && String(target.robloxId) === String(actor?.roblox?.id ?? '')) {
+    return fail(403, 'own_character', 'You cannot do this to your own characters.');
   }
   // Unique and non-stackable items go one per slot.
   const perSlot = def.stackable ? Math.max(1, def.maxStack || 1) : 1;

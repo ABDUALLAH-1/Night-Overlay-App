@@ -22,6 +22,9 @@
 // POST /api/admin/characters/:citizenId/money                    money.adjust
 // GET  /api/jobs/:jobId/members                boss of the job (or jobs.assign.*)
 // POST /api/jobs/:jobId/members/:citizenId     boss of the job (or jobs.assign.*)
+// GET  /api/gangs/:gangId/members                boss of the gang (or jobs.assign.any)
+// POST /api/gangs/:gangId/members/:citizenId     boss of the gang (or jobs.assign.any)
+// GET  /api/me/managed                          session
 // PUT  /api/me/job-character                   session
 // ============================================================
 
@@ -219,6 +222,15 @@ router.post(
   '/api/jobs/:jobId/members/:citizenId',
   sessionRoute('Job member', (ctx) => players.setMember(ctx.db, ctx, { jobId: ctx.req.params.jobId, citizenId: ctx.req.params.citizenId, body: ctx.body }))
 );
+
+router.get('/api/gangs/:gangId/members', sessionRoute('Gang roster', (ctx) => players.gangRoster(ctx.db, ctx, ctx.req.params.gangId)));
+
+router.post(
+  '/api/gangs/:gangId/members/:citizenId',
+  sessionRoute('Gang member', (ctx) => players.setGangMember(ctx.db, ctx, { gangId: ctx.req.params.gangId, citizenId: ctx.req.params.citizenId, body: ctx.body }))
+);
+
+router.get('/api/me/managed', sessionRoute('Managed rosters', (ctx) => players.managed(ctx)));
 
 router.put(
   '/api/me/job-character',

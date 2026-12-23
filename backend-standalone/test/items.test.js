@@ -113,6 +113,18 @@ async function test(name, fn) {
     assert.strictEqual(inv(db, '101')[0].count, 2, 'nothing was used');
   });
 
+  await test('Staff cannot give to their own character; the Owner and SWAT equipment can', async () => {
+    const db = freshDb();
+    const me = { accountId: 'acc_staff', roblox: { id: 'r1' } };
+    const give = async (itemId, owner = false) =>
+      (await items.grantItem(db, { citizenId: '101', body: { itemId, reason: 'self test' }, actor: me, allowed: async () => true, owner })).body.error;
+    assert.strictEqual(await give('medkit'), 'own_character');
+    assert.strictEqual(await give('medkit', true), undefined);
+    await db.collection('items').insertOne({ itemId: 'flashbang', label: 'Flashbang', category: 'swat_equipment', stackable: false, maxStack: 1, active: true });
+    items.clearCatalogueCache();
+    assert.strictEqual(await give('flashbang'), undefined);
+  });
+
   await test('Grant needs items.grant.<category> or .any, and is audited', async () => {
     const db = freshDb();
     const grant = (allowed, body) => items.grantItem(db, { citizenId: '202', body, actor, allowed });

@@ -56,6 +56,24 @@ async function test(name, fn) {
 }
 
 (async () => {
+  await test('Gang bosses manage only below their grade; a boss cannot fire non-members', async () => {
+    await freshDb();
+    const boss = { citizenId: '41', robloxId: '9003', gang: { name: 'familia', grade: 2 } };
+    const ctx = await ctxFor('acc_mod', boss);
+    const set = (citizenId, grade, gangId = 'familia') => players.setGangMember(db, ctx, { gangId, citizenId, body: { grade } });
+    assert.deepStrictEqual(players.managed(ctx).body.gangs.map((g) => [g.gangId, g.below]), [['familia', 2]]);
+    assert.strictEqual((await set('11', 1)).status, 200);
+    const [entry] = (await players.gangRoster(db, ctx, 'familia')).body.items;
+    assert.deepStrictEqual(Object.keys(entry).sort(), ['citizenId', 'gang', 'name']);
+    assert.strictEqual((await set('11', 2)).body.error, 'rank_too_high');
+    assert.strictEqual((await set('12', null)).body.error, 'not_a_member');
+    assert.strictEqual((await set('12', 0, 'mundo')).body.error, 'boss_required');
+    assert.strictEqual((await set('11', null)).status, 200);
+    const chief = await ctxFor('acc_sup', { citizenId: '21', robloxId: '9002', job: { name: 'police', grade: 8 } });
+    const fired = await players.setMember(db, { ...chief, perms: { ...chief.perms, allow: ['jobs.assign.own'], owner: false } }, { jobId: 'police', citizenId: '12', body: { grade: null } });
+    assert.strictEqual(fired.body.error, 'not_a_member');
+  });
+
   await test('Search finds accounts by name, id and character', async () => {
     await freshDb();
     assert.deepStrictEqual((await players.searchPlayers(db, 'annp')).body.items.map((i) => i.accountId), ['acc_ann']);
