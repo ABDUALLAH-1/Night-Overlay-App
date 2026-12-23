@@ -28,6 +28,8 @@ import { staffColumns, jobColumns, applyToJob, canChangeKey, toggleKey, type Edi
 import { gameStore, BLANK_CHARACTER_TEMPLATE } from '../src/lib/gameStore';
 import type { InventoryItem } from '../src/types';
 import { PhoneModule } from '../src/modules/phone';
+import { NightPhone } from '../src/components/systems/NightPhone';
+import { activePhone, choosePhone, phoneDeviceId } from '../src/lib/activePhone';
 import { RadioModule } from '../src/modules/radio';
 import { DevMenuModule } from '../src/modules/devMenu';
 import type { ModuleContext } from '../src/modules/context';
@@ -1026,6 +1028,45 @@ await test('dev tools render nothing without the staff permission', async () => 
   await act(async () => r.render(<DevMenuModule ctx={ctx} />));
   assert.equal(box.innerHTML, '');
   await act(async () => r.unmount());
+});
+
+await test('phone: the handset last used is the one opened; another one starts over', async () => {
+  const phone = (id: string) => ({ name: 'phone', metadata: { deviceId: id } }) as unknown as InventoryItem;
+  const character = { ...BLANK_CHARACTER_TEMPLATE, citizenId: '900', inventory: [phone('dev_a'), phone('dev_b')] };
+  assert.equal(phoneDeviceId(activePhone(character)), 'dev_a');
+  choosePhone('900', character.inventory[1]!);
+  assert.equal(phoneDeviceId(activePhone(character)), 'dev_b');
+  assert.equal(phoneDeviceId(activePhone({ ...character, inventory: [phone('dev_a')] })), 'dev_a');
+
+  const urls: string[] = [];
+  let locked = true;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    urls.push(String(input));
+    return new Response(JSON.stringify({ success: true, locked }));
+  }) as typeof fetch;
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  const render = () => act(async () => r.render(<NightPhone isOpen character={character} onClose={() => {}} />));
+  const src = () => box.querySelector('iframe')!.getAttribute('src')!;
+  try {
+    await render();
+    await settle();
+    assert.deepEqual(urls, ['/api/phone/900/state?device=dev_b']);
+    assert.match(src(), /lockScreenPreview/);
+    const first = box.querySelector('iframe');
+
+    locked = false;
+    choosePhone('900', character.inventory[0]!);
+    await render();
+    await settle();
+    assert.notEqual(box.querySelector('iframe'), first);
+    assert.doesNotMatch(src(), /lockScreenPreview/);
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => r.unmount());
+  }
 });
 
 console.log(`panel behaviour: ${passed} passed`);

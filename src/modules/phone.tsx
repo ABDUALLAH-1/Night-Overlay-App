@@ -2,6 +2,8 @@ import { NightPhone } from '@/components/systems/NightPhone';
 import { dispatchPhoneNotification } from '@/components/systems/DynamicIslandNotification';
 import { soundManager } from '@/lib/soundManager';
 import { permissionStore } from '@/lib/permissions';
+import { heldPhones } from '@/lib/activePhone';
+import { useEffect } from 'react';
 import type { ModuleRendererProps } from './context';
 
 /** Night Phone (vendored iframe app; unchanged). */
@@ -10,6 +12,11 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
   const { activeCharacter: character, withdrawMoney, depositMoney, transferMoney, payFine } = game;
   const phoneOpen = ctx.isOpen('phone');
   const setPhoneOpen = ctx.set('phone');
+  // Given away or taken: the phone closes with the item.
+  const lost = phoneOpen && heldPhones(character).length === 0;
+  useEffect(() => {
+    if (lost) setPhoneOpen(false);
+  }, [lost, setPhoneOpen]);
   // Jail and the like: the role's deny, said out loud.
   const blocked = (key: string) => {
     if (!permissionStore.denies(key)) return false;
