@@ -17,11 +17,21 @@ const {
   stateFor,
   applyOfficerAction,
 } = require('../services/policeRoster');
+const { onSentence } = require('../services/jail');
 
 const router = express.Router();
 
 // Open SSE streams -> the officer each one belongs to
 const sseClients = new Map();
+
+// A jailed officer's open stream ends at once; reconnecting is refused.
+onSentence((robloxId) => {
+  for (const [res, viewer] of sseClients) {
+    if (viewer.robloxId !== robloxId) continue;
+    sseClients.delete(res);
+    res.end();
+  }
+});
 
 const sameOfficer = (a, b) => a.robloxId === b.robloxId && a.citizenId === b.citizenId;
 

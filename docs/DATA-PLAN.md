@@ -247,7 +247,9 @@ The new fields are all optional and there is no backfill.
 | `releaseAt` | when the sentence ends |
 | `releasedAt` | set once it has ended, on time or early (early when before `releaseAt`) |
 | `roleStatus` | `pending`, `added` (the member has the role for this sentence), `failed` (Discord refused), `removed` (nothing left to do) |
-| `roleAdded` | `true` only when NightOS put the role on, so a role given by hand is never taken off; a later sentence copies it from the open one |
+| `roleAddedAt` | when the role was last put on or seen; a member who joined the server after it lost the role by leaving |
+| `resyncDue` | the role came off and the account's cached roles are still to be re-read |
+| `roleAdded` | `true` only when NightOS put the role on (or may have: the reply was lost), so a role given by hand is never taken off; a later sentence copies it from the open one |
 
 - **Jailed now** means `releaseAt > now` and no `releasedAt`. A record without
   `releaseAt` (all those written before this) never jails anyone; every query

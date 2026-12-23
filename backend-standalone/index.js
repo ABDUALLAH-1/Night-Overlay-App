@@ -11,6 +11,7 @@ const logger = require('./src/logger');
 const { connectDb, closeDb, getDb, getNightbotDb } = require('./src/db');
 const { getGate } = require('./src/services/discordGate');
 const { startDailyBackup } = require('./src/services/dbBackup');
+const { startJailSweep } = require('./src/services/jail');
 const { runRequestedMigrations } = require('./scripts/migrations/onBoot');
 
 // Background Workers & Engines
@@ -97,6 +98,7 @@ process.on('uncaughtException', (err) => {
 
 let server = null;
 let stopBackup = () => {};
+let stopJailSweep = () => {};
 
 async function start() {
   logger.info('[App] Starting Night Town API v2.0.0...', getSanitizedConfig());
@@ -129,6 +131,9 @@ async function start() {
       // Start 911 / ModCall / KillLog Timestamp Cursor Ingestor (20s interval)
       erlcLogIngestor.start();
 
+      // Releases ended jail sentences, also the ones that ran out while down.
+      stopJailSweep = startJailSweep(getDb);
+
       // Daily backup of the NightOS database (off unless DB_BACKUP_ENABLED=true).
       stopBackup = startDailyBackup(getDb, { dbName: config.mongo.dbName });
     })
@@ -154,6 +159,7 @@ async function gracefulShutdown(signal) {
     erlcEventWorker.stop();
     erlcLogIngestor.stop();
     stopBackup();
+    stopJailSweep();
   } catch (_) {}
 
   if (server) {

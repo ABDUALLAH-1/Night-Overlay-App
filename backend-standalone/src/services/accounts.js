@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const logger = require('../logger');
 const { ProviderError, memberByBot, memberRefusal } = require('./oauthProviders');
 const { syncDiscordRoles } = require('./permissions/sync');
+const { isJailed } = require('./jail');
 
 const SESSION_TOKEN_PREFIX = 'nightos_st_';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -267,6 +268,8 @@ async function verifySession(db, ctx, token, { forceMemberCheck = false } = {}) 
       { $set: { lastSeenAt: now, expiresAt: new Date(now.getTime() + SESSION_TTL_MS) } }
     );
   }
+  // Read on every request, so access returns by itself at release.
+  account.jailed = await isJailed(db, account.roblox.id, now);
   return { account, session };
 }
 

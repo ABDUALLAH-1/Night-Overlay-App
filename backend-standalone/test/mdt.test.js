@@ -385,10 +385,10 @@ async function runTests() {
   // Test 12: Unimplemented reads are acknowledged; unimplemented writes are refused
   {
     const db = await createDb();
-    const read = await act(db, 'getCharges', {});
+    const read = await act(db, 'getCases', {});
     assert.deepStrictEqual([read.status, read.body.success], [200, true]);
     assert.strictEqual((await act(db, 'closeUI')).status, 200);
-    for (const event of ['createCase', 'updateCitizen', 'addCharge', 'deleteCase', 'constructor', 'toString']) {
+    for (const event of ['createCase', 'updateCitizen', 'deleteCase', 'constructor', 'toString']) {
       const result = await act(db, event, {});
       assert.strictEqual(result.status, 501, event);
       assert.deepStrictEqual([result.body.success, result.body.error], [false, 'not_supported']);
