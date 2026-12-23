@@ -66,6 +66,14 @@ async function runTests() {
     console.log('✓ Token and radio owner lookups have indexes');
   }
 
+  {
+    const unique = (name, key) => (INDEXES[name] || []).find(([k, o]) => JSON.stringify(k) === JSON.stringify(key) && o?.unique)?.[1];
+    assert.ok(unique('mdt_charges', { code: 1 }), 'a charge code names one charge');
+    assert.ok(unique('vehicle_impounds', { impoundId: 1 }));
+    assert.deepStrictEqual(unique('vehicle_impounds', { plate: 1 }).partialFilterExpression, { status: 'held' });
+    console.log('✓ One charge per code and one open impound per plate');
+  }
+
   console.log('--- All schema tests passed ---');
 }
 
