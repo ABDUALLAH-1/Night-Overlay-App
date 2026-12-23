@@ -111,6 +111,20 @@ async function runTests() {
     console.log('✓ Grade permissions passed');
   }
 
+  // Two police characters: the active one decides, never the other's rank
+  for (const order of [['chief', 'cadet'], ['cadet', 'chief']]) {
+    const grades = { chief: { citizenId: '301', grade: 10 }, cadet: { citizenId: '302', grade: 0 } };
+    const db = createMemoryDb({
+      characters: order.map((who) => ({ citizenId: grades[who].citizenId, robloxId: 'two', name: who, job: { name: 'police', grade: grades[who].grade } })),
+    });
+    const bolo = async (citizenId) => (await handleMdtAction(db, 'two', 'createBolo', {}, { citizenId })).body.error;
+    assert.strictEqual(await bolo('302'), 'permission_required');
+    assert.notStrictEqual(await bolo('301'), 'permission_required');
+    assert.strictEqual(await bolo(null), 'permission_required');
+    assert.strictEqual(await bolo('999'), 'police_required');
+  }
+  console.log('✓ Active character decides the rank');
+
   // Test 2: Citizen search uses the bundle's names and never returns secrets
   {
     const db = await createDb();

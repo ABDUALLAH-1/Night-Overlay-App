@@ -153,12 +153,13 @@ function displayName(character) {
   return `${first} ${last}`.trim();
 }
 
-async function findOfficer(db, robloxId) {
+/** The account's police characters, lowest grade first. */
+async function policeCharacters(db, robloxId) {
   const characters = await db
     .collection('characters')
     .find({ robloxId }, { projection: { ...CITIZEN_PROJECTION, robloxId: 1 } })
     .toArray();
-  return characters.find((c) => isPoliceJob(c.job)) || null;
+  return characters.filter((c) => isPoliceJob(c.job)).sort((a, b) => (Number(a.job?.grade) || 0) - (Number(b.job?.grade) || 0));
 }
 
 // ------------------------------------------------------------ citizens
@@ -910,12 +911,17 @@ const UI_EVENTS = new Set([
  * Runs one MDT action for the account `robloxId`. Returns { status, body }
  * for the route to send.
  */
-async function handleMdtAction(db, robloxId, event, data, { account = null, ownerDiscordIds = [] } = {}) {
+async function handleMdtAction(db, robloxId, event, data, { account = null, ownerDiscordIds = [], citizenId = null } = {}) {
   if (typeof event !== 'string' || !/^[A-Za-z]{1,60}$/.test(event)) return badInput('Unknown event.');
   if (data != null && !isPlainObject(data)) return badInput('Event data must be an object.');
   const input = data || {};
 
-  const officer = await findOfficer(db, robloxId);
+  // The active character (verified by requireAuth) acts alone. When the caller
+  // names none, only what every police character on the account may do is
+  // allowed, so a cadet can't borrow a chief's rank.
+  const police = await policeCharacters(db, robloxId);
+  const acting = citizenId ? police.filter((c) => String(c.citizenId) === String(citizenId)) : police;
+  const officer = acting[0];
   if (!officer) return fail(403, 'police_required', 'Only law enforcement officers may use the MDT.');
 
   const handler = Object.hasOwn(HANDLERS, event) ? HANDLERS[event] : null;
@@ -924,7 +930,7 @@ async function handleMdtAction(db, robloxId, event, data, { account = null, owne
     return fail(501, 'not_supported', 'This MDT action is not available yet.');
   }
 
-  const allowed = (key) => officerAllowed(officer, key, account, ownerDiscordIds);
+  const allowed = (key) => acting.every((c) => officerAllowed(c, key, account, ownerDiscordIds));
   const needed = EVENT_KEYS[event] || 'mdt.read';
   if (!allowed(needed)) return fail(403, 'permission_required', 'Your rank does not allow this.');
 

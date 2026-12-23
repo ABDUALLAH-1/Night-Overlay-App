@@ -94,6 +94,7 @@ router.post('/api/mdt/action', protectedLimiter, requireAuth, async (req, res) =
     await getPermissionConfig(db);
     const { status, body } = await handleMdtAction(db, req.robloxUser.id, event, data, {
       account: req.account || null,
+      citizenId: req.citizen?.citizenId ?? null,
       ownerDiscordIds: getAuthConfig().ownerDiscordIds,
     });
     res.status(status).json(body);
