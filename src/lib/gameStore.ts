@@ -7,6 +7,7 @@
  * - React 18 useSyncExternalStore compatibility with zero tearing.
  */
 
+import { permissionStore } from '@/lib/permissions';
 import { useSyncExternalStore } from 'react';
 import type { CharacterData, OwnedVehicle, InventoryItem, CharacterJob, CharacterFine } from '@/types';
 import { isRearrange } from './inventoryRules';
@@ -315,8 +316,8 @@ export const gameStore = {
       return null;
     }
 
-    // Strictly enforce max 2 personas: Main (slot 0) & Secondary (slot 1)
-    if (state.characters.length >= 2) {
+    // Main (slot 0) and Secondary (slot 1), as many as the account's roles give.
+    if (state.characters.length >= permissionStore.get().characterSlots) {
       return null;
     }
 
