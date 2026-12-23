@@ -6,6 +6,8 @@ Decisions the owner has made about NightOS Overlay, newest first. Each one holds
 
 **No fake controls.** The developer menu and map editor are for staff and the owner only, and the database reset button is gone. The display picker and the dealership's test drive, rotate and colour controls are hidden. The radio stays on its channel when closed. The emergency call says that EMS dispatch is not connected yet. Phone apps and the MDT get real infrastructure later, after a design he approves; the pause menu is left for a separate sitting.
 
+**Phone (24 Dec).** Phones work like real ones: the number follows the phone, not the character. All apps are wanted, with game data only from the ER:LC API. The valet is to be removed. Full list: [PHONE.md](PHONE.md).
+
 ## 18 December 2026
 
 **Roles and permissions are reopened, starting with an Owner dashboard.** The dashboard lists every staff, police/military and citizen rank, inspired by how FiveM servers do it. Design: [`ROLES-PERMISSIONS.md`](ROLES-PERMISSIONS.md).
