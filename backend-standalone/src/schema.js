@@ -69,7 +69,14 @@ const INDEXES = {
     [{ status: 1, type: 1, createdAt: -1 }],
     [{ type: 1, subjectId: 1, status: 1 }],
   ],
-  mdt_jail_records: [[{ recordId: 1 }, { unique: true }], [{ citizenId: 1, createdAt: -1 }]],
+  mdt_jail_records: [
+    [{ recordId: 1 }, { unique: true }],
+    [{ citizenId: 1, createdAt: -1 }],
+    // The sweep for Jail roles still to add or remove; finished ones drop out.
+    [{ roleStatus: 1, releaseAt: 1 }],
+    // The Jail role is per account, so any character's open sentence counts.
+    [{ robloxId: 1, releaseAt: -1 }],
+  ],
   // The penal code. Deleting a charge only deactivates it.
   mdt_charges: [[{ code: 1 }, { unique: true }]],
   // One document per impound, kept as history; the vehicle only carries its state.
@@ -198,6 +205,21 @@ const VALIDATORS = {
       active: { bsonType: 'bool' },
       createdBy: officer,
       updatedBy: officer,
+      createdAt: date,
+    },
+  },
+  // Records from before timed sentences have no releaseAt and jail nobody.
+  mdt_jail_records: {
+    required: ['recordId', 'citizenId', 'months', 'createdAt'],
+    properties: {
+      recordId: str(40),
+      citizenId: str(12),
+      robloxId: str(25),
+      months: int(1, 1000),
+      releaseAt: date,
+      releasedAt: date,
+      roleStatus: { enum: ['pending', 'added', 'failed', 'removed'] },
+      roleAdded: { bsonType: 'bool' },
       createdAt: date,
     },
   },

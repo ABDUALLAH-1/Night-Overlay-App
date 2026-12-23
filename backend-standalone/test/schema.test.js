@@ -74,6 +74,14 @@ async function runTests() {
     console.log('✓ One charge per code and one open impound per plate');
   }
 
+  {
+    const { required, properties } = VALIDATORS.mdt_jail_records;
+    for (const field of ['robloxId', 'releaseAt', 'releasedAt', 'roleStatus', 'roleAdded']) {
+      assert.ok(field in properties && !required.includes(field), `${field} is optional so old jail records stay valid`);
+    }
+    console.log('✓ Old jail records stay valid');
+  }
+
   console.log('--- All schema tests passed ---');
 }
 

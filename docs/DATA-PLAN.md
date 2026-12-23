@@ -236,6 +236,29 @@ Rules for the routes:
 - Both are top-level fields on purpose: the player can replace `metadata`.
 - Weapon and bar licences still come from Discord roles and are not stored here.
 
+## 6d. Timed jail sentences (`mdt_jail_records`)
+
+The MDT sentence is the source of the jail; the Discord Jail role follows it.
+The new fields are all optional and there is no backfill.
+
+| Field | Rule |
+|---|---|
+| `robloxId` | the jailed character's account; the role is per account, and it outlives a deleted character |
+| `releaseAt` | when the sentence ends |
+| `releasedAt` | set once it has ended, on time or early (early when before `releaseAt`) |
+| `roleStatus` | `pending`, `added` (the member has the role for this sentence), `failed` (Discord refused), `removed` (nothing left to do) |
+| `roleAdded` | `true` only when NightOS put the role on, so a role given by hand is never taken off; a later sentence copies it from the open one |
+
+- **Jailed now** means `releaseAt > now` and no `releasedAt`. A record without
+  `releaseAt` (all those written before this) never jails anyone; every query
+  must compare `releaseAt`, never rely on `releasedAt` being absent alone.
+- The sweep reads `roleStatus` in `pending`, `added`, `failed`. A `failed` one
+  is retried as an add while the sentence runs and as a removal once it ends.
+- Only an `added` sentence can end early because the role was removed in
+  Discord. A refused or pending role is not a release.
+- The role is removed only when the account has no other open sentence.
+- The length of a sentence month is a server setting, not stored data.
+
 ## 7. Backups
 
 Atlas's free tier keeps no backups, and the Awtad panel can only schedule
