@@ -12,6 +12,7 @@ const crypto = require('node:crypto');
 const { isPoliceJob } = require('../middleware/auth');
 const { issueFine } = require('./fines');
 const roster = require('./mdtRoster');
+const impound = require('./mdtImpound');
 
 const REPORTS = 'mdt_reports';
 const BOLOS = 'mdt_bolos';
@@ -366,6 +367,28 @@ async function getVehicle(db, officer, data) {
 }
 
 // ------------------------------------------------------------ reports
+
+/** The reports that name this vehicle, newest first. */
+async function getReportsByPlate(db, officer, data) {
+  const plate = cleanText(data.plate, 12);
+  if (!PLATE.test(plate)) return badInput('A valid plate is required.');
+  const docs = await db
+    .collection(REPORTS)
+    .find({ 'vehicles.plate': plate, status: { $ne: 'deleted' } })
+    .sort({ createdAt: -1 })
+    .limit(LIST_LIMIT)
+    .toArray();
+  return ok({
+    success: true,
+    reports: docs.map((d) => ({
+      id: d.reportId,
+      title: d.title,
+      type: d.type,
+      authorplaintext: d.createdBy?.name || 'Officer',
+      datecreated: toMs(d.createdAt),
+    })),
+  });
+}
 
 const person = (item) => (isPlainObject(item) ? item : {});
 
@@ -876,6 +899,14 @@ const HANDLERS = {
   promoteOfficer: roster.promoteOfficer,
   fireOfficer: roster.fireOfficer,
   updateOfficerCallsign: roster.updateOfficerCallsign,
+
+  getReportsByPlate,
+  getImpoundConfig: impound.getImpoundConfig,
+  getImpoundLot: impound.getImpoundLot,
+  getImpoundHistory: impound.getImpoundHistory,
+  impoundVehicle: impound.impoundVehicle,
+  releaseImpound: impound.releaseImpound,
+  payImpoundFee: impound.payImpoundFee,
 };
 
 // The permission each event needs; every other handled event reads (mdt.read).
@@ -895,6 +926,17 @@ const EVENT_KEYS = {
   promoteOfficer: 'mdt.write',
   fireOfficer: 'mdt.write',
   updateOfficerCallsign: 'mdt.write',
+  impoundVehicle: 'mdt.write',
+  releaseImpound: 'mdt.write',
+  payImpoundFee: 'mdt.write',
+};
+
+/** The terminal's permission names behind each of ours. */
+const TERMINAL_PERMISSIONS = {
+  'mdt.read': ['citizens_search', 'vehicles_search', 'reports_view', 'bolos_view', 'warrants_view', 'charges_view'],
+  'mdt.write': ['reports_create', 'bolos_create', 'vehicle_impound', 'vehicle_impound_release'],
+  'mdt.warrant.issue': ['warrants_issue', 'warrants_close'],
+  'police.supervise': ['vehicle_impound_override'],
 };
 
 /**
@@ -943,16 +985,18 @@ async function handleMdtAction(db, robloxId, event, data, { account = null, owne
   }
 
   const allowed = (key) => acting.every((c) => officerAllowed(c, key, account, ownerDiscordIds));
+  const session = { account, ownerDiscordIds, allowed };
   const needed = EVENT_KEYS[event] || 'mdt.read';
-  const session = { account, ownerDiscordIds };
   if (!allowed(needed)) return fail(403, 'permission_required', 'Your rank does not allow this.');
 
   try {
     // The terminal shows its "close warrant" button only with this entry.
     if (handler === HANDLERS.checkAuth || handler === HANDLERS.getMyPermissions) {
-      // The terminal shows a button only when its name is listed here.
-      const permissions = [];
-      if (allowed('mdt.warrant.issue')) permissions.push('warrants_close');
+      // The terminal opens a section, or shows a button, only when its name is
+      // listed here. Sections with nothing behind them are left out.
+      const permissions = Object.entries(TERMINAL_PERMISSIONS)
+        .filter(([key]) => allowed(key))
+        .flatMap(([, names]) => names);
       if (allowed('mdt.write') && roster.bossedJobs(officer, session).size) permissions.push('roster_manage_officers');
       return ok({ ...authState(officer), permissions });
     }

@@ -438,7 +438,11 @@ async function setVehicleState(db, { robloxId, plate, state, garage }) {
 
   const set = { state, updatedAt: new Date() };
   if (garageName) set.garage = garageName;
-  await db.collection('vehicles').updateOne({ _id: vehicle._id }, { $set: set });
+  // Only the police release an impounded vehicle. The state is part of the
+  // filter, so an impound that lands between the read and this write holds.
+  const held = state === 'impounded' ? {} : { state: { $ne: 'impounded' } };
+  const written = await db.collection('vehicles').updateOne({ _id: vehicle._id, ...held }, { $set: set });
+  if (!written.matchedCount) return fail(403, 'vehicle_impounded', 'This vehicle is impounded. The police have to release it.');
   return { status: 200, body: { success: true, plate: cleanPlate, state } };
 }
 

@@ -96,7 +96,7 @@ async function runTests() {
     const denied = async (event, data) => (await act(db, event, data)).body.error === 'permission_required';
     await setGrade(0); // cadet: reads only
     assert.strictEqual((await act(db, 'getCitizens')).status, 200);
-    assert.deepStrictEqual((await act(db, 'checkAuth')).body.permissions, []);
+    assert.ok(!(await act(db, 'checkAuth')).body.permissions.includes('reports_create'));
     for (const event of ['saveReport', 'createBolo', 'sendToJail', 'giveCitation', 'issueWarrant', 'closeWarrant']) {
       assert.ok(await denied(event, {}), event);
     }
@@ -106,7 +106,14 @@ async function runTests() {
     assert.ok(await denied('issueWarrant', {}));
     await setGrade(5); // lieutenant
     assert.ok(!(await denied('issueWarrant', {})));
-    assert.deepStrictEqual((await act(db, 'checkAuth')).body.permissions, ['warrants_close']);
+    const held = (await act(db, 'checkAuth')).body.permissions;
+    for (const name of ['citizens_search', 'vehicles_search', 'reports_view', 'warrants_issue', 'warrants_close', 'vehicle_impound_override']) {
+      assert.ok(held.includes(name), name);
+    }
+    await setGrade(0); // cadet: reads only
+    const cadet = (await act(db, 'checkAuth')).body.permissions;
+    assert.ok(cadet.includes('vehicles_search') && !cadet.includes('reports_create') && !cadet.includes('vehicle_impound'));
+    await setGrade(5);
     assert.strictEqual(db.docs('mdt_reports').length, 0);
     console.log('✓ Grade permissions passed');
   }
@@ -381,7 +388,7 @@ async function runTests() {
     const read = await act(db, 'getCharges', {});
     assert.deepStrictEqual([read.status, read.body.success], [200, true]);
     assert.strictEqual((await act(db, 'closeUI')).status, 200);
-    for (const event of ['createCase', 'updateCitizen', 'addCharge', 'impoundVehicle', 'constructor', 'toString']) {
+    for (const event of ['createCase', 'updateCitizen', 'addCharge', 'deleteCase', 'constructor', 'toString']) {
       const result = await act(db, event, {});
       assert.strictEqual(result.status, 501, event);
       assert.deepStrictEqual([result.body.success, result.body.error], [false, 'not_supported']);
