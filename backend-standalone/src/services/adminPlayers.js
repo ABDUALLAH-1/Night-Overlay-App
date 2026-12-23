@@ -29,9 +29,10 @@ function reasonOf(body) {
 }
 const NEED_REASON = fail(400, 'reason_required', 'A reason is required.');
 
-async function audit(db, actor, action, target, details, reason) {
+async function audit(db, actor, action, target, details, reason, before) {
   await db.collection('admin_audit').insertOne({
     action,
+    ...(before ? { before } : {}),
     actor: { type: 'account', accountId: actor?.accountId || null },
     target,
     ...(reason ? { reason } : {}),
@@ -407,7 +408,7 @@ async function stripRemovedJobs(db, account, discordSync) {
       { $set: { duty: false, status: '10-7', commander: false, dispatch: false, channel: 'OFF' } }
     );
     await db.collection('accounts').updateOne({ accountId: account.accountId }, { $unset: { [`roleCharacters.job:${job.name}`]: '' } });
-    await audit(db, { accountId: 'system' }, 'job_removed_by_discord', { type: 'character', id: citizenId }, { id: job.name }, null);
+    await audit(db, { accountId: 'system' }, 'job_removed_by_discord', { type: 'character', id: citizenId }, { id: job.name }, null, job);
   }
 }
 

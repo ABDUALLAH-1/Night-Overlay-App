@@ -118,7 +118,10 @@ async function test(name, fn) {
     assert.deepStrictEqual(db.docs('characters').map((c) => c.job.name), ['unemployed', 'unemployed', 'police'], 'only this account');
     assert.strictEqual(db.docs('police_officers')[0].duty, false, 'off the on-duty roster');
     assert.strictEqual(db.docs('police_officers')[0].status, '10-7');
-    assert.strictEqual(db.docs('admin_audit').filter((r) => r.action === 'job_removed_by_discord').length, 2);
+    const removed = db.docs('admin_audit').filter((r) => r.action === 'job_removed_by_discord');
+    assert.strictEqual(removed.length, 2);
+    // A Fired role given by mistake can be undone from the audit log.
+    assert.deepStrictEqual(removed[0].before, officer(5, 'app'));
   });
 
   await test('Neither a boss nor staff can hire a fired account back while it holds the role', async () => {
