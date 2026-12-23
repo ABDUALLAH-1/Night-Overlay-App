@@ -1,9 +1,11 @@
 name: Release
 
 # Push a tag like v1.0.1 on main to build the Windows installer and publish it
-# as a GitHub release. A pull request that changes this file runs the same
-# build as a dry run (nothing is published).
+# as a GitHub release. A pull request that changes this file, or a manual run,
+# does the same build as a dry run (nothing is published).
 on:
+  # Manual runs build the installer and publish nothing.
+  workflow_dispatch:
   push:
     tags: ['v*']
   pull_request:
