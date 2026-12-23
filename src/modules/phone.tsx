@@ -32,6 +32,8 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
           onValetRequest={async (plate) => {
             if (blocked('vehicle.spawn')) return { success: false, error: 'not_allowed' };
             const res = await requestValet(plate);
+            // Another car is already on its way; the first order reports itself.
+            if (res.error === 'valet_busy') return { success: false, error: res.error };
             if (!res.success) {
               const known = res.error === 'vehicle_impounded' || res.error === 'insufficient_funds';
               notify({

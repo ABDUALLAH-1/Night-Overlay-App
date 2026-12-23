@@ -1072,6 +1072,12 @@ await test('valet: an impounded car is never charged; a failed charge puts the c
 
     Object.assign(character, { vehicles: [car] });
     moveError = null;
+    calls.length = 0;
+    await Promise.all([gameStore.requestValet('ABC 1'), gameStore.requestValet('ABC 1')]);
+    assert.deepEqual(calls, ['move out', 'charge'], 'two calls at once are charged once');
+
+    Object.assign(character, { bank: 1000, vehicles: [car] });
+    calls.length = 0;
     chargeOk = false;
     assert.equal((await gameStore.requestValet('ABC 1')).success, false);
     assert.deepEqual(calls, ['move out', 'charge', 'move stored']);

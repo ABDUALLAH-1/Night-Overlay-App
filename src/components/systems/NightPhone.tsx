@@ -279,6 +279,8 @@ function getGarageOverview(vehicles: OwnedVehicle[]) {
               : 'car',
       status: v.state === 'stored' ? 'garaged' : v.state === 'impounded' ? 'impounded' : 'out',
       location: v.garage || 'Night Town Central Garage',
+      // Nothing in the game changes the stored fuel. The phone shows null as "Not available".
+      fuel: null,
       engine: Math.min(100, Math.round((v.engine || 1000) / 10)),
       body: Math.min(100, Math.round((v.body || 1000) / 10)),
     })),
