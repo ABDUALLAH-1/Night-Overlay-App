@@ -120,6 +120,9 @@ function jobRemoved(account, job) {
 
 const clean = (list) => (Array.isArray(list) ? list.filter(isValidKey) : []);
 
+/** What jail takes away, police powers and the MDT included. */
+const JAIL_DENY = ['phone.call', 'vehicle.spawn', 'police.*', 'mdt.*', 'fines.issue', 'server.command.police'];
+
 /**
  * Effective permissions of an account, for the active character when given.
  * Returns { rankId, level, owner, allow[], deny[] }.
@@ -128,6 +131,8 @@ function effectivePermissions(config, { account, character = null, ownerDiscordI
   const rankId = staffRankOf(config, account, ownerDiscordIds);
   const { rank, permissions } = rankPermissions(config, rankId);
   const synced = account?.discordSync || {};
+  // Jail: an MDT sentence (account.jailed, set with the session) or the role.
+  const jailed = Boolean(account?.jailed) || (synced.flags || []).includes('jailed');
   const overrides = account?.permissionOverrides || {};
 
   const allow = new Set(clean(permissions));
@@ -137,7 +142,7 @@ function effectivePermissions(config, { account, character = null, ownerDiscordI
   for (const key of clean(gangPermissions(config, character?.gang))) allow.add(key);
   for (const key of clean(overrides.grant)) allow.add(key);
 
-  const deny = new Set([...clean(synced.deny), ...clean(overrides.deny)]);
+  const deny = new Set([...clean(synced.deny), ...clean(overrides.deny), ...(jailed ? JAIL_DENY : [])]);
   return {
     rankId: rank ? rankId : 'player',
     level: rank?.level ?? 0,

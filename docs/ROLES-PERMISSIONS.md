@@ -191,7 +191,7 @@ Gang keys: `gang.stash`, `gang.manage` (boss). A gang never gives police, MDT or
 | ᴺᵀ Whitelisted | gate (whitelist) | required to sign in (`DISCORD_WHITELIST_ROLE`) |
 | Banned, Ban Perm, ᴺᵀ Not Whitelist, ᴺᵀ Roblox Unlinked, ᴺᵀ Rejected From Verification | gate (blocked) | sign-in refused, sessions ended at the next check (`DISCORD_BLOCKED_ROLES`) |
 | ᴺᵀ Warn 1 / 2 / 3 | record | warning level on the citizen's profile |
-| Jail | modifier | ⚠ assumed "jailed": shows as jailed, denies `phone.call` and `vehicle.spawn` |
+| Jail | modifier | "jailed": denies `phone.call`, `vehicle.spawn`, `police.*`, `mdt.*`, `fines.issue`, `server.command.police` until release. An MDT sentence does the same and puts this role on (section 5.10a) |
 | Priorities Blacklisted | modifier | denies `priority.request` |
 | ᴺᵀ Roblox Linked, ᴺᵀ In-Group, ᴺᵀ In-Game | ignore | information only (sign-in checks the link itself) |
 
@@ -232,6 +232,8 @@ Format `domain.action[.scope]`, lower case. `*` and `domain.*` are wildcards.
 | Law enforcement | `police.powers` (MDT, live map), `police.supervise`, `mdt.read`, `mdt.write`, `mdt.warrant.issue`, `mdt.warrant.approve`, `fines.issue`, `dispatch.console`, `ia.investigate` |
 | Other departments | `ems.powers`, `dot.powers`, `bank.manage`, `news.publish`, `news.draft`, `court.verdict`, `court.appeal` |
 | Other | `dev.tools`, `events.host`, `events.manage`, `applications.review`, `app.beta`, `priority.request` |
+
+**5.10a Jail** (owner, 23 December). An MDT sentence jails the account at once, for `JAIL_MONTH_SECONDS` (default 60) per month, and the bot puts the Jail role on and takes it off at release. Staff removing the role ends the sentence early. A role given by hand jails the same way and is never removed by the app. A jailed officer has no MDT or police powers; they return by themselves. The Owner is exempt from the blocks. The bot needs Manage Roles and a place above the Jail role.
 
 **Where the citizen denies are enforced.** `vehicle.spawn` is checked on the server (taking a vehicle out, and its valet fee). `phone.call` is checked in the app only, because calls run over the voice room and have no server route. `priority.request` has no feature to block yet.
 

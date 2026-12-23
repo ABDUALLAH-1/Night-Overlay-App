@@ -179,6 +179,17 @@ function memberByBot(botToken, guildId, discordId) {
   );
 }
 
+/** Puts a role on a member or takes it off. The bot needs Manage Roles above it. */
+async function setMemberRole(botToken, guildId, discordId, roleId, on) {
+  const path = [guildId, 'members', discordId, 'roles', roleId].map(encodeURIComponent).join('/');
+  const { ok, status } = await requestJson(
+    `${DISCORD_API}/guilds/${path}`,
+    { method: on ? 'PUT' : 'DELETE', ...botHeaders(botToken) },
+    'Discord role change'
+  );
+  if (!ok) throw new ProviderError('unavailable', `Discord role change failed (${status})`);
+}
+
 /** The server's roles as [{ id, name }]. */
 async function guildRoles(botToken, guildId) {
   const { ok, status, body } = await requestJson(
@@ -213,5 +224,6 @@ module.exports = {
   discordIdentity,
   memberByBot,
   guildRoles,
+  setMemberRole,
   memberRefusal,
 };

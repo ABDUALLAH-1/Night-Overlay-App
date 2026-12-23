@@ -13,6 +13,8 @@ const { isPoliceJob } = require('../middleware/auth');
 const { issueFine } = require('./fines');
 const roster = require('./mdtRoster');
 const impound = require('./mdtImpound');
+const charges = require('./mdtCharges');
+const jail = require('./jail');
 
 const REPORTS = 'mdt_reports';
 const BOLOS = 'mdt_bolos';
@@ -802,22 +804,14 @@ async function sendToJail(db, officer, data) {
   const citizenId = requireId(data.citizenId ?? data.citizenid, CITIZEN_ID, 'citizen ID');
   const months = requireInt(data.months ?? data.sentence, 1, MAX_JAIL_MONTHS, 'Sentence');
   const reportId = optionalId(data.reportId, REPORT_ID, 'report ID');
-  const citizen = await db.collection('characters').findOne({ citizenId }, { projection: { citizenId: 1 } });
+  const citizen = await db.collection('characters').findOne({ citizenId }, { projection: { citizenId: 1, robloxId: 1 } });
   if (!citizen) return fail(404, 'citizen_not_found', 'No citizen has that ID.');
+  if (String(citizen.robloxId) === String(officer.robloxId)) return fail(400, 'self_sentence', 'Officers cannot jail themselves.');
 
-  const now = new Date();
-  const record = {
-    recordId: `jail_${randomHex()}`,
-    citizenId,
-    months,
-    reportId,
-    source: 'mdt',
-    createdBy: officerSummary(officer),
-    createdAt: now,
-    updatedAt: now,
-  };
-  await db.collection(JAIL_RECORDS).insertOne(record);
-  return ok({ success: true, recordId: record.recordId, message: `Jail sentence of ${months} months recorded` });
+  const record = await jail.sentence(db, { citizen, months, reportId, officer: officerSummary(officer) });
+  const minutes = Math.round((months * jail.monthMs()) / 60000);
+  const note = record.roleStatus === 'added' ? '' : ' The Discord Jail role was not added; it will be retried.';
+  return ok({ success: true, recordId: record.recordId, message: `Jailed for ${months} months (${minutes} min).${note}` });
 }
 
 // ------------------------------------------------------------ session
@@ -907,6 +901,13 @@ const HANDLERS = {
   impoundVehicle: impound.impoundVehicle,
   releaseImpound: impound.releaseImpound,
   payImpoundFee: impound.payImpoundFee,
+
+  getCharges: charges.getCharges,
+  getChargeCategories: charges.getChargeCategories,
+  addCharge: charges.addCharge,
+  updateCharge: charges.updateCharge,
+  deleteCharge: charges.deleteCharge,
+  getCitizenCharges: charges.getCitizenCharges,
 };
 
 // The permission each event needs; every other handled event reads (mdt.read).
@@ -929,6 +930,9 @@ const EVENT_KEYS = {
   impoundVehicle: 'mdt.write',
   releaseImpound: 'mdt.write',
   payImpoundFee: 'mdt.write',
+  addCharge: 'mdt.write',
+  updateCharge: 'mdt.write',
+  deleteCharge: 'mdt.write',
 };
 
 /** The terminal's permission names behind each of ours. */
@@ -997,7 +1001,7 @@ async function handleMdtAction(db, robloxId, event, data, { account = null, owne
       const permissions = Object.entries(TERMINAL_PERMISSIONS)
         .filter(([key]) => allowed(key))
         .flatMap(([, names]) => names);
-      if (allowed('mdt.write') && roster.bossedJobs(officer, session).size) permissions.push('roster_manage_officers');
+      if (allowed('mdt.write') && roster.bossedJobs(officer, session).size) permissions.push('roster_manage_officers', 'charges_edit');
       return ok({ ...authState(officer), permissions });
     }
     return await handler(db, officer, input, session);
