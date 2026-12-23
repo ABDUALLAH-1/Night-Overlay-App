@@ -45,6 +45,7 @@ export function failureText(t: (k: TranslationKey, p?: Record<string, string | n
     query_too_short: 'admin.error_query_too_short',
     reason_required: 'admin.error_reason_required',
     not_yourself: 'admin.error_not_yourself',
+    own_character: 'admin.error_own_character',
     discord_floor: 'admin.error_discord_floor',
     insufficient_funds: 'admin.error_insufficient_funds',
     has_other_job: 'admin.error_has_other_job',
