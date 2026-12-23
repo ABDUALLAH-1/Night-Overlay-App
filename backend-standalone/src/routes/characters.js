@@ -27,7 +27,7 @@ const {
   setVehicleState,
 } = require('../services/characterData');
 const { newCitizenId } = require('../services/citizenId');
-const { createDevice } = require('../services/phoneStore');
+const { createDevice, forgetCitizen, ensurePhoneIds } = require('../services/phoneStore');
 const { hashPin, isValidPin } = require('../services/pinHash');
 const { useItem } = require('../services/items');
 const { refuseDenied } = require('../middleware/permissions');
@@ -175,6 +175,10 @@ router.get('/api/player/:robloxId/characters', protectedLimiter, requireAuth, as
 
     const fullCharacters = await Promise.all(
       chars.map(async (char) => {
+        // A phone without an ID cannot be picked in the app: give it one first.
+        await ensurePhoneIds(db, char.citizenId).catch((err) =>
+          logger.warn('[Characters] Could not set up a phone:', { error: err.message }, req.id)
+        );
         // Query inventory with backwards-compatible fallback (citizenId OR characterCitizenId)
         const invDoc = await findInventoryDoc(db, char.citizenId);
 
@@ -419,6 +423,7 @@ router.delete('/api/player/character/:citizenId', protectedLimiter, requireAuth,
       { $set: { status: 'released', releasedAt: new Date(), releaseReason: 'Character deleted' } }
     );
     await db.collection('avatar_baselines').deleteOne({ citizenId });
+    await forgetCitizen(db, citizenId);
 
     logger.info(`[Characters] Deleted character #${citizenId}`, {}, req.id);
     res.json({ success: true });

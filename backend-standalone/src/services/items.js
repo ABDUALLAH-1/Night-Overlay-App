@@ -16,6 +16,7 @@ const {
   inventoryRevision,
   fail,
 } = require('./characterData');
+const { ensurePhoneIds } = require('./phoneStore');
 
 const CACHE_MS = 60 * 1000;
 const MAX_GRANT = 100;
@@ -243,6 +244,10 @@ async function grantItem(db, { citizenId, body, actor, allowed, owner = false })
   if (full) return fail(409, 'target_full', 'That inventory has no room for this.');
   if (!done) return fail(409, 'inventory_busy', 'The inventory changed; try again.');
   await audit(db, actor, 'item_granted', citizenId, { itemId: def.itemId, amount, reason });
+  // A granted phone gets its number now, not only when first opened.
+  if (def.itemId === 'phone') {
+    await ensurePhoneIds(db, citizenId).catch((err) => logger.warn('[Items] Could not set up the phone:', { error: err.message }));
+  }
   const { doc, items } = await loadInventory(db, citizenId);
   return { status: 200, body: { success: true, items, revision: inventoryRevision(doc) } };
 }

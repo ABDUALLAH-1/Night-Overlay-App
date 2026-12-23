@@ -1,7 +1,7 @@
 // ============================================================
 // Night Town API - Phone persistence routes
-// /api/phone/:citizenId/* : saved phone state, contacts, notes and passcode
-// for the phone of a character the caller owns.
+// /api/phone/:citizenId/*?device= : saved phone state, contacts, notes and
+// passcode of a phone held by a character the caller owns.
 // ============================================================
 
 const express = require('express');
@@ -22,6 +22,7 @@ function phoneRoute(label, action) {
       const { phone, error } = await phoneStore.resolvePhone(db, {
         citizenId: String(req.params.citizenId),
         robloxId: req.robloxUser.id,
+        deviceId: typeof req.query.device === 'string' ? req.query.device : undefined,
       });
       if (error) return res.status(error.status).json(error.body);
       const result = await action(db, phone, req);
@@ -82,7 +83,11 @@ router.post(
 router.get(
   `${base}/directory/:number`,
   guard,
-  phoneRoute('Number lookup', (db, _phone, req) => phoneStore.lookupNumber(db, req.params.number))
+  phoneRoute('Number lookup', (db, phone, req) =>
+    phone.locked
+      ? { status: 423, body: { success: false, error: 'passcode_required' } }
+      : phoneStore.lookupNumber(db, req.params.number)
+  )
 );
 
 module.exports = router;
