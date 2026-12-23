@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.2 (2026-12-24)
+
+### Phone
+- The paid valet is gone: ER:LC cannot bring a car to a player, so nothing charges $250 any more.
+- Crypto, Health, Music, FlipTok, House and SkyRide say "Not available yet".
+- The garage shows fuel as not available instead of "undefined%".
+
+### Fixes
+- The radio stays connected, with push-to-talk, after its panel is closed. It disconnects on sign-out and when leaving the game.
+- Developer tools and the map editor are hidden from players without the staff permission.
+- Controls that did nothing are hidden.
+- The officer badge and the death screen use the right picture.
+
 ## 1.0.1 (2026-12-23)
 
 ### Build & CI
