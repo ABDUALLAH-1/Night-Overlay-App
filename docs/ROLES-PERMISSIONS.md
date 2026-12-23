@@ -143,7 +143,7 @@ These attach to whichever law-enforcement job the character holds.
 |---|---|---|
 | PD Warn [ 1 ] / [ 2 ] / [ 3 ] | record | warning level on the roster and the officer's profile |
 | Suspended From Police | modifier | denies `police.*`, `mdt.*`, `server.command.police`: the job stays, the powers stop |
-| Fired From Police, Retired From Police | modifier | removes the `police` and `sheriff` job even if a membership role is still there |
+| Fired From Police, Retired From Police | modifier | removes the `police` and `sheriff` job even if a membership role is still there. All police powers stop at once; at the next Discord check every character of the account loses the job (however it was given) and leaves the duty roster, and nobody can hire it back while the role is held |
 
 ### 5.7 Department of Justice (job `doj`)
 
@@ -232,6 +232,8 @@ Format `domain.action[.scope]`, lower case. `*` and `domain.*` are wildcards.
 | Law enforcement | `police.powers` (MDT, live map), `police.supervise`, `mdt.read`, `mdt.write`, `mdt.warrant.issue`, `mdt.warrant.approve`, `fines.issue`, `dispatch.console`, `ia.investigate` |
 | Other departments | `ems.powers`, `dot.powers`, `bank.manage`, `news.publish`, `news.draft`, `court.verdict`, `court.appeal` |
 | Other | `dev.tools`, `events.host`, `events.manage`, `applications.review`, `app.beta`, `priority.request` |
+
+**Where the citizen denies are enforced.** `vehicle.spawn` is checked on the server (taking a vehicle out, and its valet fee). `phone.call` is checked in the app only, because calls run over the voice room and have no server route. `priority.request` has no feature to block yet.
 
 New keys are added in code together with the route that checks them; the dashboard only offers keys that exist.
 

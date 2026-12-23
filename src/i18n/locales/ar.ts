@@ -300,6 +300,7 @@ export const ar: TranslationSchema = {
       transaction_rejected: 'تم رفض العملية',
     },
     phone_module: {
+      blocked_by_role: 'رول على حسابك في ديسكورد مانع ده حاليًا.',
       withdrew_amount_from_bank: 'تم سحب ${amount} من البنك',
       cash_withdrawal: 'سحب نقدي',
       withdrew_amount_from_account: 'تم سحب ${amount} من حسابك بنجاح',

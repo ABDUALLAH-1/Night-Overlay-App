@@ -8,7 +8,7 @@
 // ============================================================
 
 const crypto = require('crypto');
-const { hasPermission, effectivePermissions, jobGrade, jobPermissions, gangPermissions } = require('./permissions/engine');
+const { hasPermission, effectivePermissions, jobGrade, jobPermissions, gangPermissions, jobRemoved } = require('./permissions/engine');
 const { revokeAllSessions, publicAccount } = require('./accounts');
 
 const fail = (status, error, message, extra = {}) => ({ status, body: { success: false, error, message, ...extra } });
@@ -237,6 +237,10 @@ async function assignGroup(db, ctx, { citizenId, kind, body }) {
       value.isDuty = false;
     }
   }
+  if (kind === 'job') {
+    const owner = await db.collection('accounts').findOne({ 'roblox.id': String(character.robloxId) });
+    if (jobRemoved(owner, value)) return JOB_REMOVED;
+  }
   const unheld = unheldGrant(ctx, kind, value);
   if (unheld.length) return refuseUnheld(unheld);
   await db.collection('characters').updateOne({ citizenId }, { $set: { [kind]: value } });
@@ -268,6 +272,7 @@ function unheldGrant(ctx, kind, value) {
   const keys = kind === 'job' ? jobPermissions(ctx.config, value) : gangPermissions(ctx.config, value);
   return [...new Set(keys)].filter((key) => !hasPermission(ctx.perms, key)).sort();
 }
+const JOB_REMOVED = fail(409, 'job_removed_by_discord', 'Discord marks this player as fired or retired from this job; change their Discord role first.');
 const refuseUnheld = (keys) =>
   fail(403, 'permission_not_held', 'You can only give a grade whose permissions you hold yourself.', { permissions: keys });
 
@@ -310,6 +315,7 @@ async function setMember(db, ctx, { jobId, citizenId, body }) {
   }
   // The Discord floor: what the player's roles give this job.
   const owner = await db.collection('accounts').findOne({ 'roblox.id': String(character.robloxId) });
+  if (!firing && jobRemoved(owner, jobId)) return JOB_REMOVED;
   const floor = owner?.roleCharacters?.[`job:${jobId}`] === citizenId ? owner?.discordSync?.jobs?.[jobId] : undefined;
   if (floor !== undefined && (firing || grade < floor)) {
     return fail(403, 'discord_floor', 'Discord gives this player a higher grade; change their Discord role instead.', { floor });
@@ -385,10 +391,32 @@ async function pickRoleCharacter(db, { config, account, robloxId, body }) {
 }
 
 /**
+ * Fired / Retired From Police: every character of the account loses the job,
+ * whether Discord, a boss or staff gave it, and leaves the on-duty roster.
+ */
+async function stripRemovedJobs(db, account, discordSync) {
+  const removed = discordSync.removeJobs || [];
+  const robloxId = String(account.roblox?.id ?? '');
+  if (!removed.length || !robloxId) return;
+  const characters = db.collection('characters');
+  const holders = await characters.find({ robloxId, 'job.name': { $in: removed } }).toArray();
+  for (const { citizenId, job } of holders) {
+    await characters.updateOne({ citizenId }, { $set: { job: UNEMPLOYED } });
+    await db.collection('police_officers').updateOne(
+      { robloxId, citizenId },
+      { $set: { duty: false, status: '10-7', commander: false, dispatch: false, channel: 'OFF' } }
+    );
+    await db.collection('accounts').updateOne({ accountId: account.accountId }, { $unset: { [`roleCharacters.job:${job.name}`]: '' } });
+    await audit(db, { accountId: 'system' }, 'job_removed_by_discord', { type: 'character', id: citizenId }, { id: job.name }, null);
+  }
+}
+
+/**
  * After a Discord sync: the picked characters follow the roles. A lost role
  * sends the character back to civilian; a new floor lifts the grade.
  */
 async function applyRoleCharacters(db, config, account, discordSync) {
+  await stripRemovedJobs(db, account, discordSync);
   const picks = account.roleCharacters || {};
   const characters = db.collection('characters');
   for (const [key, citizenId] of Object.entries(picks)) {

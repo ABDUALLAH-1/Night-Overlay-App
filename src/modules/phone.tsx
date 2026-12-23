@@ -1,6 +1,7 @@
 import { NightPhone } from '@/components/systems/NightPhone';
 import { dispatchPhoneNotification } from '@/components/systems/DynamicIslandNotification';
 import { soundManager } from '@/lib/soundManager';
+import { permissionStore } from '@/lib/permissions';
 import type { ModuleRendererProps } from './context';
 
 /** Night Phone (vendored iframe app; unchanged). */
@@ -9,6 +10,12 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
   const { activeCharacter: character, payValetFee, setVehicleState, withdrawMoney, depositMoney, transferMoney, payFine } = game;
   const phoneOpen = ctx.isOpen('phone');
   const setPhoneOpen = ctx.set('phone');
+  // Jail and the like: the role's deny, said out loud.
+  const blocked = (key: string) => {
+    if (!permissionStore.denies(key)) return false;
+    notify({ title: 'Night Phone', description: t('ui.phone_module.blocked_by_role'), type: 'error' });
+    return true;
+  };
   return (
     <>
       {appState === 'IN_GAME' && (
@@ -16,9 +23,14 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
           isOpen={phoneOpen}
           onClose={() => setPhoneOpen(false)}
           character={character}
-          onStartCall={voice.startPhoneCall}
+          onStartCall={(number) => {
+            if (blocked('phone.call')) return false;
+            voice.startPhoneCall(number);
+            return true;
+          }}
           onEndCall={voice.endPhoneCall}
           onValetRequest={async (plate) => {
+            if (blocked('vehicle.spawn')) return { success: false, error: 'not_allowed' };
             const res = await payValetFee();
             if (!res.success) {
               notify({ title: 'Valet Service', description: res.error || 'Could not pay the $250 valet fee', type: 'error' });

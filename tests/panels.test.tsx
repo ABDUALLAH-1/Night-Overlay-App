@@ -24,6 +24,8 @@ import { RoleCharacterPicker } from '../src/components/characters/RoleCharacterP
 import { staffColumns, jobColumns, applyToJob, canChangeKey, toggleKey, type Editor } from '../src/components/admin/roles/matrix';
 import { gameStore, BLANK_CHARACTER_TEMPLATE } from '../src/lib/gameStore';
 import type { InventoryItem } from '../src/types';
+import { PhoneModule } from '../src/modules/phone';
+import type { ModuleContext } from '../src/modules/context';
 
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -793,6 +795,66 @@ await test('items: the catalogue lists items and a new item is saved with its fl
     }]);
   } finally {
     globalThis.fetch = realFetch;
+    await act(async () => r.unmount());
+  }
+});
+
+// ─── Discord discipline roles on the phone ──────────────────────────────────
+await test('phone: a jailed player cannot dial or call a vehicle; others can', async () => {
+  const dialled: string[] = [];
+  let feesPaid = 0;
+  const ctx = {
+    appState: 'IN_GAME',
+    t: (key: string) => key,
+    notify: () => {},
+    isOpen: () => true,
+    set: () => () => {},
+    voice: { startPhoneCall: (n: string) => dialled.push(n), endPhoneCall: () => {} },
+    game: {
+      activeCharacter: { ...BLANK_CHARACTER_TEMPLATE, citizenId: '801', vehicles: [{ plate: 'AAA1', label: 'Car', state: 'stored' }] },
+      payValetFee: async () => {
+        feesPaid++;
+        return { success: true };
+      },
+      setVehicleState: () => {},
+    },
+  } as unknown as ModuleContext;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({ success: true, state: {} }))) as typeof fetch;
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  try {
+    await act(async () => r.render(<PhoneModule ctx={ctx} />));
+    const frame = box.querySelector('iframe')!.contentWindow!;
+    const replies: Record<number, { success: boolean }> = {};
+    frame.postMessage = ((m: { type?: string; id: number; response: { success: boolean } }) => {
+      if (m.type === 'NUI_RESPONSE') replies[m.id] = m.response;
+    }) as typeof frame.postMessage;
+    let id = 0;
+    const call = async (endpoint: string, data: object) => {
+      const n = ++id;
+      await act(async () => {
+        window.dispatchEvent(new window.MessageEvent('message', { data: { type: 'NUI_CALL', endpoint, id: n, data }, source: frame, origin: window.location.origin }));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      return replies[n];
+    };
+
+    permissionStore.setFromAccount({ deny: ['phone.call', 'vehicle.spawn'] });
+    assert.equal((await call('calls:dial', { phoneNumber: '555-0123' })).success, false);
+    assert.equal((await call('garage:valet-request', { plate: 'AAA1' })).success, false);
+    assert.deepEqual(dialled, [], 'no call was started');
+    assert.equal(feesPaid, 0, 'no valet fee was taken');
+
+    permissionStore.setFromAccount({ deny: [] });
+    assert.equal((await call('calls:dial', { phoneNumber: '555-0123' })).success, true);
+    assert.equal((await call('garage:valet-request', { plate: 'AAA1' })).success, true);
+    assert.deepEqual(dialled, ['5550123']);
+    assert.equal(feesPaid, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+    permissionStore.clear();
     await act(async () => r.unmount());
   }
 });

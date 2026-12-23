@@ -112,6 +112,12 @@ function gangPermissions(config, characterGang) {
   return (gang.grades || []).filter((row) => grade && row.grade <= grade.grade).flatMap((row) => row.permissions || []);
 }
 
+/** True when a Discord role (Fired / Retired From Police) took this job away from the account. */
+function jobRemoved(account, job) {
+  const name = String((typeof job === 'string' ? job : job?.name) ?? '').trim().toLowerCase();
+  return Boolean(name) && (account?.discordSync?.removeJobs || []).includes(name);
+}
+
 const clean = (list) => (Array.isArray(list) ? list.filter(isValidKey) : []);
 
 /**
@@ -126,7 +132,8 @@ function effectivePermissions(config, { account, character = null, ownerDiscordI
 
   const allow = new Set(clean(permissions));
   for (const key of clean(synced.permissions)) allow.add(key);
-  for (const key of clean(jobPermissions(config, character?.job))) allow.add(key);
+  const job = jobRemoved(account, character?.job) ? null : character?.job;
+  for (const key of clean(jobPermissions(config, job))) allow.add(key);
   for (const key of clean(gangPermissions(config, character?.gang))) allow.add(key);
   for (const key of clean(overrides.grant)) allow.add(key);
 
@@ -283,6 +290,7 @@ module.exports = {
   jobGrade,
   jobOf,
   jobPermissions,
+  jobRemoved,
   gangPermissions,
   effectivePermissions,
   resolveDiscordRoles,

@@ -300,6 +300,7 @@ export interface TranslationSchema {
       transaction_rejected: string;
     };
     phone_module: {
+      blocked_by_role: string,
       withdrew_amount_from_bank: string;
       cash_withdrawal: string;
       withdrew_amount_from_account: string;

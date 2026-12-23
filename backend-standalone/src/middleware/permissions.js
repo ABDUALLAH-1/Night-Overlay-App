@@ -9,7 +9,7 @@ const { getDb } = require('../db');
 const { getAuthConfig } = require('../config');
 const logger = require('../logger');
 const { getPermissionConfig } = require('../services/permissions/store');
-const { effectivePermissions, hasPermission } = require('../services/permissions/engine');
+const { effectivePermissions, hasPermission, covers } = require('../services/permissions/engine');
 
 /** Effective permissions for this request, computed once and kept on req. */
 async function permissionsOf(req) {
@@ -45,4 +45,28 @@ function requirePermission(key) {
   };
 }
 
-module.exports = { permissionsOf, can, requirePermission };
+/**
+ * Refuses the request when a Discord modifier (Jail, a suspension) denies
+ * `key`. For things every player may do unless a role takes them away, so no
+ * grant is needed. `applies(req)` narrows it to some requests of a route.
+ */
+function refuseDenied(key, applies = () => true) {
+  return async function denyCheck(req, res, next) {
+    try {
+      if (!req.account || !applies(req)) return next();
+      const perms = await permissionsOf(req);
+      if (perms.owner || !perms.deny.some((pattern) => covers(pattern, key))) return next();
+    } catch (err) {
+      logger.error('[Permissions] Check failed:', { key, error: err.message }, req.id);
+      return res.status(500).json({ error: 'internal_error' });
+    }
+    return res.status(403).json({
+      error: 'permission_denied',
+      permission: key,
+      message: 'A role on your Discord account blocks this right now.',
+      messageAr: 'رول على حسابك في ديسكورد مانع ده حاليًا.',
+    });
+  };
+}
+
+module.exports = { permissionsOf, can, requirePermission, refuseDenied };
