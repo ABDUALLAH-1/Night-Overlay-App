@@ -11,7 +11,7 @@ const express = require('express');
 const { getDb } = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const { protectedLimiter } = require('../middleware/rateLimiter');
-const { can, requirePermission } = require('../middleware/permissions');
+const { can, permissionsOf, requirePermission } = require('../middleware/permissions');
 const { loadInventory, inventoryRevision } = require('../services/characterData');
 const { getCatalogue, publicItem, grantItem, removeItem } = require('../services/items');
 const logger = require('../logger');
@@ -41,6 +41,7 @@ function staffItemRoute(label, run) {
         citizenId,
         body: req.body || {},
         actor: req.account,
+        owner: (await permissionsOf(req)).owner,
         allowed: (key) => can(req, key),
       });
       res.status(result.status).json(result.body);

@@ -67,6 +67,12 @@ function characterSummary(c) {
   };
 }
 
+/** What a boss needs about a member: no cash, bank or other job. */
+function rosterEntry(c, kind) {
+  const { citizenId, name, [kind]: held } = characterSummary(c);
+  return { citizenId, name, [kind]: held };
+}
+
 /** Every account with a staff rank (and the Owner ids), highest level first. */
 async function listStaff(db, config, ownerDiscordIds = []) {
   const ranks = new Map((config.staffRanks || []).map((r) => [r.rankId, r]));
@@ -308,7 +314,7 @@ async function gangRoster(db, ctx, gangId) {
   const power = bossOverGang(ctx, def);
   if (!power) return fail(403, 'boss_required', 'Only a boss of this gang can see its roster.');
   const members = await db.collection('characters').find({ 'gang.name': gangId }).limit(500).toArray();
-  return ok({ gang: { gangId, label: def.label, below: belowOf(power), grades: gradeList(def) }, items: members.map(characterSummary) });
+  return ok({ gang: { gangId, label: def.label, below: belowOf(power), grades: gradeList(def) }, items: members.map((c) => rosterEntry(c, 'gang')) });
 }
 
 /** Add, promote, demote or remove (grade null), with the same guards as setMember. */
@@ -344,7 +350,7 @@ async function setGangMember(db, ctx, { gangId, citizenId, body }) {
   if (unheld.length) return refuseUnheld(unheld);
   await db.collection('characters').updateOne({ citizenId }, { $set: { gang: value } });
   await audit(db, ctx.actor, removing ? 'gang_member_removed' : 'gang_member_set', { type: 'character', id: citizenId }, { gangId, before: current, after: removing ? null : grade }, text(body?.reason, 500) || null);
-  return ok({ member: characterSummary({ ...character, gang: value }) });
+  return ok({ member: rosterEntry({ ...character, gang: value }, 'gang') });
 }
 
 async function jobRoster(db, ctx, jobId) {
@@ -352,7 +358,7 @@ async function jobRoster(db, ctx, jobId) {
   if (!def) return fail(404, 'unknown_job', 'Unknown job.');
   if (!bossOver(ctx, def)) return fail(403, 'boss_required', 'Only a boss of this job can see its roster.');
   const members = await db.collection('characters').find({ 'job.name': jobId }).limit(500).toArray();
-  return ok({ job: { jobId, label: def.label, grades: def.grades.map(({ grade, id, label, isBoss }) => ({ grade, id, label, isBoss })) }, items: members.map(characterSummary) });
+  return ok({ job: { jobId, label: def.label, grades: def.grades.map(({ grade, id, label, isBoss }) => ({ grade, id, label, isBoss })) }, items: members.map((c) => rosterEntry(c, 'job')) });
 }
 
 /**
@@ -394,7 +400,7 @@ async function setMember(db, ctx, { jobId, citizenId, body }) {
   if (unheld.length) return refuseUnheld(unheld);
   await db.collection('characters').updateOne({ citizenId }, { $set: { job: value } });
   await audit(db, ctx.actor, firing ? 'job_member_fired' : 'job_member_set', { type: 'character', id: citizenId }, { jobId, before: current, after: firing ? null : grade }, reason);
-  return ok({ member: characterSummary({ ...character, job: value }) });
+  return ok({ member: rosterEntry({ ...character, job: value }, 'job') });
 }
 
 // ---------- money ----------

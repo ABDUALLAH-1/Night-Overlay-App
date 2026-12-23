@@ -63,7 +63,8 @@ async function test(name, fn) {
     const set = (citizenId, grade, gangId = 'familia') => players.setGangMember(db, ctx, { gangId, citizenId, body: { grade } });
     assert.deepStrictEqual(players.managed(ctx).body.gangs.map((g) => [g.gangId, g.below]), [['familia', 2]]);
     assert.strictEqual((await set('11', 1)).status, 200);
-    assert.strictEqual((await players.gangRoster(db, ctx, 'familia')).body.items.length, 1);
+    const [entry] = (await players.gangRoster(db, ctx, 'familia')).body.items;
+    assert.deepStrictEqual(Object.keys(entry).sort(), ['citizenId', 'gang', 'name']);
     assert.strictEqual((await set('11', 2)).body.error, 'rank_too_high');
     assert.strictEqual((await set('12', null)).body.error, 'not_a_member');
     assert.strictEqual((await set('12', 0, 'mundo')).body.error, 'boss_required');
