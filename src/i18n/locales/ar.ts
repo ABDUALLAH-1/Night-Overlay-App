@@ -551,6 +551,7 @@ export const ar: TranslationSchema = {
     priority_request: 'طلب أولوية',
   },
   admin: {
+    error_own_character: 'ماينفعش تدي آيتمز لشخصياتك.',
     char_set_items: 'الآيتمز',
     char_item_op: 'إدي أو اسحب',
     char_item_give: 'إدي',

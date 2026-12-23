@@ -76,6 +76,21 @@
     return jsonResponse({ success: false, error: 'permission_denied', message: message || 'Not allowed.' }, 200);
   }
 
+  // Which of the account's characters is at the terminal, so the server applies
+  // that character's rank and not another police character's.
+  function asActiveCharacter(init) {
+    let citizen = null;
+    try {
+      citizen = window.frameElement && window.frameElement.getAttribute('data-mdt-citizen');
+    } catch {
+      /* no parent frame */
+    }
+    if (!citizen) return init;
+    const headers = new Headers((init && init.headers) || {});
+    headers.set('X-NightOS-Citizen', citizen);
+    return { ...init, headers };
+  }
+
   function jsonResponse(body, status) {
     return new Response(JSON.stringify(body), {
       status,
@@ -122,7 +137,7 @@
     if (!next) return nativeFetch(input, init);
     const event = eventOf(init);
     const refused = refusal(event);
-    return refused ? Promise.resolve(refused) : forward(next, init, event);
+    return refused ? Promise.resolve(refused) : forward(next, asActiveCharacter(init), event);
   };
 
   function PatchedEventSource(url, config) {
