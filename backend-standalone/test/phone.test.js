@@ -387,6 +387,18 @@ async function runTests() {
     console.log('✓ A granted phone gets its ID at once');
   }
 
+  // An old `slots` document keeps a stale copy after the phone is given away
+  {
+    const db = freshDb();
+    const old = db.docs('inventories').find((i) => i.citizenId === '101');
+    const slots = old.items;
+    old.items = Array(24).fill(null);
+    old.slots = slots;
+    db.docs('inventories').find((i) => i.citizenId === '202').items[1] = slots[0];
+    assert.strictEqual((await store.lookupNumber(db, '555-0101')).body.citizenId, '202');
+    console.log('✓ A stale slots copy is not a holder');
+  }
+
   console.log('--- All phone tests passed ---');
 }
 

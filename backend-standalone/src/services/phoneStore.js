@@ -10,7 +10,7 @@
 // ============================================================
 
 const crypto = require('node:crypto');
-const { loadInventory, replaceInventory } = require('./characterData');
+const { INVENTORY_SLOTS, loadInventory, replaceInventory } = require('./characterData');
 
 const PHONE_DATA = 'phone_data';
 const DEVICES = 'devices';
@@ -91,9 +91,20 @@ async function createDevice(db, citizenId) {
   throw new Error('could not create a phone record');
 }
 
-/** The inventory holding the phone item `deviceId`; old documents use `slots`. */
-const holderOf = (db, deviceId) =>
-  db.collection('inventories').findOne({ $or: [{ 'items.metadata.deviceId': deviceId }, { 'slots.metadata.deviceId': deviceId }] });
+/**
+ * The inventory holding the phone item `deviceId`. Old documents keep items in
+ * `slots`; once written they have `items` too, and the `slots` copy is stale.
+ */
+async function holderOf(db, deviceId) {
+  const matches = await db
+    .collection('inventories')
+    .find({ $or: [{ 'items.metadata.deviceId': deviceId }, { 'slots.metadata.deviceId': deviceId }] })
+    .toArray();
+  // Read the same array the inventory is read from (characterData.loadInventory).
+  const current = (doc) =>
+    [doc.items, doc.slots].find((v) => Array.isArray(v) && v.length === INVENTORY_SLOTS) || doc.items || doc.slots || [];
+  return matches.find((doc) => current(doc).some((item) => item?.metadata?.deviceId === deviceId)) || null;
+}
 
 /** The character's own phones that no item points to any more, or never did. */
 async function unclaimedDevices(db, citizenId) {
