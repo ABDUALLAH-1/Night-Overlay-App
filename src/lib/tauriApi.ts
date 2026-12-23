@@ -135,7 +135,7 @@ export const tauriApi: NightOSOverlayAPI = {
   onDisplaysChanged: (callback: (config: DisplayConfig) => void) =>
     onTauriEvent<DisplayConfig>('displays-changed', callback),
 
-  getVersion: async () => '1.0.0-tauri-v2',
+  getVersion: async () => '1.0.1-tauri-v2',
 
   getDiagnostics: async (): Promise<Diagnostics> => {
     return invoke('get_diagnostics');

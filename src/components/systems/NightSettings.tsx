@@ -727,7 +727,7 @@ export function NightSettings({
                       Copy diagnostics
                     </Button>
                     <Badge variant="outline" className="text-xs text-muted-foreground">
-                      v1.0.0
+                      v1.0.1
                     </Badge>
                   </div>
                 </CardContent>
