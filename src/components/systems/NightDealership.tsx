@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { toast } from 'sonner';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
 import { isPanelKeybind } from '@/lib/settingsStore';
@@ -37,8 +36,6 @@ export function NightDealership({
         if (typeof data.vehicle === 'string' && data.vehicle) {
           onBuy?.({ type: data.type === 'cash' ? 'cash' : 'bank', vehicle: data.vehicle });
         }
-      } else if (data.action === 'testDrive') {
-        toast.info(`Test Drive preview initiated for ${data.vehicle?.toUpperCase() || 'vehicle'}`);
       }
     },
     [onClose, onBuy]

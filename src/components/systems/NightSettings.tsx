@@ -17,14 +17,11 @@ import {
   Sliders,
   Info,
   User,
-  Check,
   Languages,
-  Monitor,
   LogOut,
   AlertTriangle,
   Copy,
 } from 'lucide-react';
-import type { DisplayConfig } from '@/overlayApi';
 import {
   useSettingsStore,
   settingsStore,
@@ -74,39 +71,6 @@ export function NightSettings({
 
   const [recordingAction, setRecordingAction] = useState<KeybindAction | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  const [displayConfig, setDisplayConfig] = useState<DisplayConfig | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const api = window.nightosAPI;
-    if (!api?.getDisplays) return;
-
-    api.getDisplays().then((cfg) => setDisplayConfig(cfg)).catch(console.error);
-
-    if (api.onDisplaysChanged) {
-      const unsub = api.onDisplaysChanged((cfg) => setDisplayConfig(cfg));
-      return unsub;
-    }
-  }, [isOpen]);
-
-  const handleSelectDisplay = async (id: number | 'auto') => {
-    sound.click();
-    const api = window.nightosAPI;
-    if (!api?.setDisplay) return;
-    try {
-      const updated = await api.setDisplay(id);
-      setDisplayConfig(updated);
-      toast.success(t('ui.settings.display_updated'), {
-        description:
-          id === 'auto'
-            ? t('ui.settings.set_to_auto_detect_game')
-            : (t('ui.settings.overlay_locked_to_display_id', { id })),
-      });
-    } catch (err) {
-      console.error('Failed to set display:', err);
-    }
-  };
 
   const handleCopyDiagnostics = async () => {
     sound.click();
@@ -332,107 +296,6 @@ export function NightSettings({
                     >
                       {t('settings.lang_ar')}
                     </button>
-                  </div>
-                </CardContent>
-              </Card>
-            </section>
-
-            {/* 1. DISPLAY & MONITORS SECTION */}
-            <section className="flex flex-col gap-3">
-              <div className="flex items-center gap-2 pb-1 border-b border-border/50">
-                <Monitor className="size-4 text-primary" />
-                <h2 className="text-sm font-semibold text-foreground">{t('settings.display_section')}</h2>
-              </div>
-
-              <Card className="bg-card border-border">
-                <CardContent className="p-4 flex flex-col gap-3">
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-xs font-semibold text-foreground">{t('settings.display_section')}</span>
-                    <span className="text-[11px] text-muted-foreground">{t('settings.display_desc')}</span>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-2 pt-1">
-                    {/* Auto-Detect Mode */}
-                    <div
-                      onClick={() => handleSelectDisplay('auto')}
-                      className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-3 ${
-                        displayConfig?.currentDisplayId === 'auto'
-                          ? 'bg-primary/10 border-primary shadow-sm'
-                          : 'bg-muted/20 border-border hover:bg-muted/40'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`size-8 rounded-lg flex items-center justify-center ${
-                            displayConfig?.currentDisplayId === 'auto'
-                              ? 'bg-primary text-primary-foreground'
-                              : 'bg-secondary text-muted-foreground'
-                          }`}
-                        >
-                          <Monitor className="size-4" />
-                        </div>
-                        <div className="flex flex-col">
-                          <span className="text-xs font-semibold text-foreground flex items-center gap-2">
-                            {t('settings.display_auto')}
-                            <Badge variant="outline" className="text-[10px] text-primary border-primary/30 py-0 px-1.5">
-                              Recommended
-                            </Badge>
-                          </span>
-                          <span className="text-[11px] text-muted-foreground">
-                            {t('settings.display_auto_desc')}
-                          </span>
-                        </div>
-                      </div>
-                      {displayConfig?.currentDisplayId === 'auto' && (
-                        <Check className="size-4 text-primary flex-shrink-0" />
-                      )}
-                    </div>
-
-                    {/* Individual Displays */}
-                    {displayConfig?.displays.map((disp) => {
-                      const isSelected = displayConfig.currentDisplayId === disp.id;
-                      const scalePercent = Math.round(disp.scaleFactor * 100);
-
-                      return (
-                        <div
-                          key={disp.id}
-                          onClick={() => handleSelectDisplay(disp.id)}
-                          className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-3 ${
-                            isSelected
-                              ? 'bg-primary/10 border-primary shadow-sm'
-                              : 'bg-muted/20 border-border hover:bg-muted/40'
-                          }`}
-                        >
-                          <div className="flex items-center gap-3">
-                            <div
-                              className={`size-8 rounded-lg flex items-center justify-center ${
-                                isSelected
-                                  ? 'bg-primary text-primary-foreground'
-                                  : 'bg-secondary text-muted-foreground'
-                              }`}
-                            >
-                              <Monitor className="size-4" />
-                            </div>
-                            <div className="flex flex-col">
-                              <span className="text-xs font-semibold text-foreground flex items-center gap-2">
-                                {disp.name}
-                                {disp.isPrimary && (
-                                  <Badge variant="secondary" className="text-[10px] py-0 px-1.5">
-                                    {t('settings.display_primary')}
-                                  </Badge>
-                                )}
-                              </span>
-                              <span className="text-[11px] text-muted-foreground font-mono">
-                                {disp.bounds.width}×{disp.bounds.height} • {t('settings.display_scale')}: {scalePercent}% • (x: {disp.bounds.x}, y: {disp.bounds.y})
-                              </span>
-                            </div>
-                          </div>
-                          {isSelected && (
-                            <Check className="size-4 text-primary flex-shrink-0" />
-                          )}
-                        </div>
-                      );
-                    })}
                   </div>
                 </CardContent>
               </Card>

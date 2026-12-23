@@ -274,7 +274,7 @@ export const en: TranslationSchema = {
   ui: {
     death_module: {
       emergency_services_911: 'Emergency Services (911)',
-      emergency_911_beacon_dispatched_with: 'Emergency 911 beacon dispatched with your coordinates!',
+      dispatch_not_connected: 'EMS dispatch is not connected yet. No call was sent.',
       central_medical_center: 'Central Medical Center',
       you_have_been_revived_and: 'You have been revived and transferred to the Medical Center.',
     },
@@ -323,6 +323,7 @@ export const en: TranslationSchema = {
       could_not_pay_citation: 'Could not pay citation',
     },
     map_editor: {
+      read_only: 'Read only: the live server does not accept map changes yet.',
       incomplete_region: 'Incomplete Region',
       at_least_3_points_are: 'At least 3 points are required to define a valid polygon.',
       map_editor_saved: 'Map Editor (Saved)',

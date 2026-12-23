@@ -428,8 +428,15 @@ export default function App() {
     }
   }, [setDevMenuOpen]);
 
-  // Secret Developer Hotkey Listener: Ctrl + Shift + D (DevMenuBar) and Ctrl + Shift + M (Map Editor)
+  // Developer Hotkey Listener: Ctrl + Shift + D (DevMenuBar) and Ctrl + Shift + M (Map Editor)
+  // Staff and owner only. Display gating: the server checks every write itself.
+  const canDevTools = perms.can('admin.dashboard');
   useEffect(() => {
+    if (!canDevTools) {
+      setDevMenuOpen(false);
+      setMapEditorOpen(false);
+      return;
+    }
     const handleSecretKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey) {
         if (e.key === 'D' || e.key === 'd') {
@@ -443,7 +450,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleSecretKey);
     return () => window.removeEventListener('keydown', handleSecretKey);
-  }, [setDevMenuOpen, setMapEditorOpen]);
+  }, [canDevTools, setDevMenuOpen, setMapEditorOpen]);
 
   // Auto-close ATM or Dealership when walking away from interaction coordinates
   useEffect(() => {

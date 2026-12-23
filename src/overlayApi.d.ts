@@ -150,7 +150,6 @@ export interface NightOSOverlayAPI {
     ) => Promise<{ success: boolean; error?: string; items?: any[]; revision?: string | null }>;
     updateCharacter?: (citizenId: string, updates: any) => Promise<boolean>;
     updateCharacterIban?: (citizenId: string, newIban: string) => Promise<boolean>;
-    resetDatabase?: () => Promise<{ success: boolean; dropped: string[]; error?: string }>;
   };
   setPlayerIdentity?: (username?: string, id?: string) => void;
   captureScreen?: (rect?: { x: number; y: number; width: number; height: number }) => Promise<string | null>;

@@ -2,10 +2,21 @@ import { NightDeath } from '@/components/hud/NightDeath';
 import { coordinateEngine } from '@/lib/coordinateEngine';
 import type { ModuleRendererProps } from './context';
 
+/**
+ * The one place EMS dispatch plugs into later. Until it exists, say so
+ * instead of claiming that help is on the way.
+ */
+function requestEmergencyHelp({ notify, t }: ModuleRendererProps['ctx']) {
+  notify({
+    title: t('ui.death_module.emergency_services_911'),
+    description: t('ui.death_module.dispatch_not_connected'),
+    type: 'inform',
+  });
+}
+
 /** Incapacitation screen (vendored iframe app; unchanged). */
 export function DeathModule({ ctx }: ModuleRendererProps) {
-  const { t, notify, game } = ctx;
-  const playerId = game.activeCharacter?.citizenId || '000';
+  const { t, notify } = ctx;
   const isDead = ctx.isOpen('death');
   const setIsDead = ctx.set('death');
   return (
@@ -13,14 +24,11 @@ export function DeathModule({ ctx }: ModuleRendererProps) {
       {isDead && (
         <NightDeath
           isOpen={isDead}
-          playerId={playerId}
+          robloxId={ctx.account?.robloxId}
+          avatarUrl={ctx.account?.picture}
           onEvent={(event) => {
             if (event === 'callEmergency') {
-              notify({
-                title: t('ui.death_module.emergency_services_911'),
-                description: t('ui.death_module.emergency_911_beacon_dispatched_with'),
-                type: 'inform',
-              });
+              requestEmergencyHelp(ctx);
             } else if (event === 'faceDeath' || event === 'timeExpired') {
               coordinateEngine.resetKillWatermark();
               setIsDead(false);

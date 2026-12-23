@@ -13,7 +13,7 @@ export function MapEditorModule({ ctx }: ModuleRendererProps) {
   // Stays mounted after the first open so an unsaved drawing survives closing it.
   const [mapEditorLoaded, setMapEditorLoaded] = useState(false);
   if (mapEditorOpen && !mapEditorLoaded) setMapEditorLoaded(true);
-  if (!mapEditorLoaded) return null;
+  if (!mapEditorLoaded || !ctx.can('admin.dashboard')) return null;
   return (
     <Suspense fallback={null}>
       <NightMapEditor isOpen={mapEditorOpen} onClose={() => setMapEditorOpen(false)} />

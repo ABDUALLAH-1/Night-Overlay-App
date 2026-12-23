@@ -274,7 +274,7 @@ export const ar: TranslationSchema = {
   ui: {
     death_module: {
       emergency_services_911: 'خدمات الطوارئ',
-      emergency_911_beacon_dispatched_with: 'تم إرسال نداء استغاثة 911 إلى فرق الإسعاف مع إحداثيات موقعك!',
+      dispatch_not_connected: 'بلاغات الإسعاف لسه مش متوصلة. مفيش نداء اتبعت.',
       central_medical_center: 'المستشفى المركزي',
       you_have_been_revived_and: 'تم إنعاشك ونقلك إلى المركز الطبي.',
     },
@@ -323,6 +323,7 @@ export const ar: TranslationSchema = {
       could_not_pay_citation: 'فشل سداد المخالفة',
     },
     map_editor: {
+      read_only: 'للعرض فقط: السيرفر لسه مش بيقبل تعديلات الخريطة.',
       incomplete_region: 'المنطقة غير مكتملة',
       at_least_3_points_are: 'يجب رسم 3 نقاط على الأقل لتكوين شكل مضلع مكتمل.',
       map_editor_saved: 'Map Editor (تم الحفظ)',

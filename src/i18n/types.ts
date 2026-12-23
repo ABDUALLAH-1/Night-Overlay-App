@@ -274,7 +274,7 @@ export interface TranslationSchema {
   ui: {
     death_module: {
       emergency_services_911: string;
-      emergency_911_beacon_dispatched_with: string;
+      dispatch_not_connected: string;
       central_medical_center: string;
       you_have_been_revived_and: string;
     };
@@ -323,6 +323,7 @@ export interface TranslationSchema {
       could_not_pay_citation: string;
     };
     map_editor: {
+      read_only: string;
       incomplete_region: string;
       at_least_3_points_are: string;
       map_editor_saved: string;

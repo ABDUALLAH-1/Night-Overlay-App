@@ -85,7 +85,6 @@
 
         body.player = playerId;
         notifyParent(body.label);
-        if (body.label === 'callEmergency') say('Emergency services have been called');
         if (body.label === 'faceDeath' || body.label === 'timeExpired') setTimeout(finish, 200, body.label);
 
         try {
@@ -142,6 +141,6 @@
         id = '1';
       }
     }
-    show(id || '1');
+    show(id || '1', params.get('avatar'));
   });
 })();

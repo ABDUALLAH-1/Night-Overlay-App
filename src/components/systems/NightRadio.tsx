@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { motion } from 'framer-motion';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
-import { postToFrame, useFrameCloseKeys } from '@/lib/frameBridge';
+import { postToFrame, useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
 import { isPanelKeybind } from '@/lib/settingsStore';
 
 interface NightRadioProps {
@@ -58,12 +58,26 @@ export function NightRadio({ isOpen, onClose, pttActive = false }: NightRadioPro
 
   const attachFrameCloseKeys = useFrameCloseKeys(isRadioFrameCloseKey, onClose);
 
-  // Forward the global PTT state into the iframe. `onLoad` replays the current
-  // state because the iframe may finish loading after the key was pressed.
+  // The radio's own close button only hides the page inside the iframe.
+  const handleFrameMessage = useCallback(
+    (data: FrameMessage) => {
+      if (data.action === 'radio:close') onClose();
+    },
+    [onClose]
+  );
+  useFrameMessages(iframeRef, isOpen, handleFrameMessage);
+
+  // Show the page again on reopen; on close, hand keyboard focus back.
   useEffect(() => {
-    if (!isOpen) return;
+    if (isOpen) postToFrame(iframeRef.current, { type: 'radio:show' });
+    else if (document.activeElement === iframeRef.current) iframeRef.current?.blur();
+  }, [isOpen]);
+
+  // Forward the global PTT state into the iframe, open or hidden. `onLoad` replays
+  // the current state because the iframe may finish loading after the key was pressed.
+  useEffect(() => {
     postToFrame(iframeRef.current, { type: 'radio:ptt', active: pttActive });
-  }, [isOpen, pttActive]);
+  }, [pttActive]);
 
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
@@ -110,24 +124,26 @@ export function NightRadio({ isOpen, onClose, pttActive = false }: NightRadioPro
       {isOpen && isDragging && (
         <div ref={dragLayerRef} className="fixed inset-0 z-[6501] pointer-events-auto cursor-grabbing" />
       )}
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            ref={containerRef}
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.9 }}
-            transition={{ type: 'spring', damping: 24, stiffness: 300 }}
-            className="fixed z-[6500] pointer-events-auto select-none"
-            style={{
-              left: `${position.x}px`,
-              top: `${position.y}px`,
-              width: '360px',
-              height: '480px',
-              background: 'transparent',
-              backgroundColor: 'transparent',
-            }}
-          >
+      {/* Always mounted: hiding keeps the voice connection, unmounting drops it. */}
+      <motion.div
+        ref={containerRef}
+        initial={{ opacity: 0, scale: 0.9 }}
+        animate={
+          isOpen
+            ? { opacity: 1, scale: 1, visibility: 'visible' }
+            : { opacity: 0, scale: 0.9, transitionEnd: { visibility: 'hidden' } }
+        }
+        transition={{ type: 'spring', damping: 24, stiffness: 300 }}
+        className={`fixed z-[6500] select-none ${isOpen ? 'pointer-events-auto' : 'pointer-events-none'}`}
+        style={{
+          left: `${position.x}px`,
+          top: `${position.y}px`,
+          width: '360px',
+          height: '480px',
+          background: 'transparent',
+          backgroundColor: 'transparent',
+        }}
+      >
             {/* Drag handle (top of the radio) */}
             <div
               onMouseDown={handleMouseDown}
@@ -148,9 +164,7 @@ export function NightRadio({ isOpen, onClose, pttActive = false }: NightRadioPro
                 postToFrame(iframeRef.current, { type: 'radio:ptt', active: pttActive });
               }}
             />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      </motion.div>
     </>
   );
 }
