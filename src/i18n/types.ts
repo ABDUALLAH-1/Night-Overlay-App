@@ -303,6 +303,11 @@ export interface TranslationSchema {
       transaction_rejected: string;
     };
     phone_module: {
+      valet_title: string;
+      valet_impounded: string;
+      valet_no_funds: string;
+      valet_failed: string;
+      valet_sent: string;
       blocked_by_role: string,
       withdrew_amount_from_bank: string;
       cash_withdrawal: string;

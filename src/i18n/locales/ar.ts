@@ -303,6 +303,11 @@ export const ar: TranslationSchema = {
       transaction_rejected: 'تم رفض العملية',
     },
     phone_module: {
+      valet_title: 'خدمة الفاليه',
+      valet_impounded: 'العربية دي محجوزة، ولازم الشرطة تفك حجزها. متخصمش منك حاجة.',
+      valet_no_funds: 'رصيد البنك مش كفاية لرسوم الفاليه (250$).',
+      valet_failed: 'الفاليه معرفش يجيب العربية.',
+      valet_sent: 'العربية [{plate}] في الطريق ليك (اتخصم 250$).',
       blocked_by_role: 'رول على حسابك في ديسكورد مانع ده حاليًا.',
       withdrew_amount_from_bank: 'تم سحب ${amount} من البنك',
       cash_withdrawal: 'سحب نقدي',

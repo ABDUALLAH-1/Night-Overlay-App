@@ -165,6 +165,31 @@ function persistInventory(citizenId: string | undefined) {
 let lastMoneyRequest = 0;
 const lastAppliedMoneyRequest = new Map<string, number>();
 
+/** Mirrors the server's fee (services/moneyTransactions.js), which is the one charged. */
+export const VALET_FEE = 250;
+const BANK_UNREACHABLE = 'Bank server unreachable';
+
+async function postVehicleState(plate: string, vehicleState: OwnedVehicle['state']): Promise<{ success: boolean; error?: string }> {
+  try {
+    const response = await fetch(`/api/player/vehicle/${encodeURIComponent(plate)}/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
+      body: JSON.stringify({ state: vehicleState }),
+    });
+    const body = await response.json().catch(() => ({}));
+    return response.ok ? { success: true } : { success: false, error: body.error || 'request_failed' };
+  } catch {
+    return { success: false, error: 'request_failed' };
+  }
+}
+
+function setLocalVehicle(citizenId: string, plate: string, vehicleState: OwnedVehicle['state']) {
+  updateCharacterWhere(
+    (c) => c.citizenId === citizenId,
+    (c) => ({ ...c, vehicles: (c.vehicles || []).map((v) => (v.plate === plate ? { ...v, state: vehicleState } : v)) })
+  );
+}
+
 /**
  * The server checks the balance and moves the money; the store only adopts
  * the balances it answers with, so the client never decides a balance.
@@ -189,7 +214,7 @@ async function postMoneyTransaction(tx: {
     });
     body = await response.json().catch(() => ({}));
   } catch {
-    return { success: false, error: 'Bank server unreachable' };
+    return { success: false, error: BANK_UNREACHABLE };
   }
 
   // A refused transfer that was refunded still reports the current balances.
@@ -594,8 +619,31 @@ export const gameStore = {
     }
   },
 
-  /** The fee is set by the server. */
-  payValetFee: (): Promise<MoneyResult> => postMoneyTransaction({ type: 'valet_fee' }),
+  /**
+   * Phone valet. The car moves first and the fee is taken after, so a car the
+   * server will not move (impounded, jail) is never paid for.
+   */
+  requestValet: async (plate: string): Promise<{ success: boolean; error?: string }> => {
+    const char = gameStore.getActiveCharacter();
+    const vehicle = (char.vehicles || []).find((v) => v.plate === plate);
+    if (!vehicle) return { success: false, error: 'vehicle_not_found' };
+    if (vehicle.state === 'impounded') return { success: false, error: 'vehicle_impounded' };
+    if (char.bank < VALET_FEE) return { success: false, error: 'insufficient_funds' };
+
+    const moved = await postVehicleState(plate, 'out');
+    if (!moved.success) {
+      if (moved.error === 'vehicle_impounded') setLocalVehicle(char.citizenId, plate, 'impounded');
+      return moved;
+    }
+    const paid = await postMoneyTransaction({ type: 'valet_fee' });
+    // With no answer the fee may have been taken, so the car stays delivered.
+    if (!paid.success && paid.error !== BANK_UNREACHABLE) {
+      await postVehicleState(plate, vehicle.state);
+      return { success: false, error: paid.error };
+    }
+    setLocalVehicle(char.citizenId, plate, 'out');
+    return { success: paid.success, error: paid.error };
+  },
 
   /** Development servers only; production refuses it. */
   grantDevCash: (amount: number): Promise<MoneyResult> => {
@@ -666,31 +714,6 @@ export const gameStore = {
     notify();
 
     return { success: true, vehicle };
-  },
-
-  setVehicleState: (plate: string, vehicleState: 'stored' | 'out' | 'impounded', garage?: string) => {
-    const updatedCharacters = state.characters.map((c, i) => {
-      if (i !== state.selectedCharIndex) return c;
-      const updatedVehicles = (c.vehicles || []).map((v) => {
-        if (v.plate !== plate) return v;
-        return {
-          ...v,
-          state: vehicleState,
-          garage: garage || v.garage,
-        };
-      });
-      return { ...c, vehicles: updatedVehicles };
-    });
-
-    state = { ...state, characters: updatedCharacters };
-    notify();
-
-    // Real MongoDB Atlas persistence
-    if (typeof window !== 'undefined' && window.nightosAPI?.db?.updateVehicleState) {
-      window.nightosAPI.db.updateVehicleState(plate, vehicleState, garage).catch((err) =>
-        console.error('[GameStore] Error updating vehicle state in MongoDB:', err)
-      );
-    }
   },
 
   // ==========================================
@@ -853,11 +876,10 @@ export function useGameStore() {
     depositMoney: gameStore.depositMoney,
     transferMoney: gameStore.transferMoney,
     payFine: gameStore.payFine,
-    payValetFee: gameStore.payValetFee,
+    requestValet: gameStore.requestValet,
     grantDevCash: gameStore.grantDevCash,
     refreshFines: gameStore.refreshFines,
     purchaseVehicle: gameStore.purchaseVehicle,
-    setVehicleState: gameStore.setVehicleState,
     updateInventorySlots: gameStore.updateInventorySlots,
     useInventoryItem: gameStore.useInventoryItem,
     hasItem: gameStore.hasItem,

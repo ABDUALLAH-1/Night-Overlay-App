@@ -1,4 +1,5 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
+import { VALET_FEE } from '@/lib/gameStore';
 import { motion } from 'framer-motion';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { postToFrame, useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
@@ -47,7 +48,6 @@ const fail = (error: string): NuiResult => ({ success: false, error });
 const LATE_REPLY_MS = 400;
 const BOOTSTRAP_WAIT_MS = 350;
 const BILLING_PAGE_SIZE = 20;
-const VALET_FEE = 250;
 
 // A phone with no saved settings skips the setup wizard; the phone fills
 // every other setting with its own defaults.
