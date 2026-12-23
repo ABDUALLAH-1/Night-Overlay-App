@@ -1,5 +1,4 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
-import { VALET_FEE } from '@/lib/gameStore';
 import { motion } from 'framer-motion';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { postToFrame, useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
@@ -21,7 +20,6 @@ interface NightPhoneProps {
     target?: string
   ) => Promise<MoneyCallbackResult>;
   onPayFine?: (fineId: string) => Promise<MoneyCallbackResult>;
-  onValetRequest?: (plate: string) => Promise<MoneyCallbackResult>;
   /** Returns false when the player may not call. */
   onStartCall?: (phoneNumber: string) => boolean | void;
   onEndCall?: () => void;
@@ -29,7 +27,7 @@ interface NightPhoneProps {
 
 type PhoneCallbacks = Pick<
   NightPhoneProps,
-  'onClose' | 'onTransaction' | 'onPayFine' | 'onValetRequest' | 'onStartCall' | 'onEndCall'
+  'onClose' | 'onTransaction' | 'onPayFine' | 'onStartCall' | 'onEndCall'
 >;
 
 // ------------------------------------------------------------
@@ -251,17 +249,12 @@ function toPhoneContact(c: StoredContact) {
 
 function getGarageOverview(vehicles: OwnedVehicle[]) {
   return {
+    // ER:LC cannot spawn a car for a player, so there is no valet.
     valet: {
-      enabled: true,
-      price: VALET_FEE,
+      enabled: false,
+      price: 0,
       account: 'bank',
-      vehicleTypes: {
-        car: true,
-        bike: true,
-        boat: false,
-        helicopter: false,
-        plane: false,
-      },
+      vehicleTypes: { car: false, bike: false, boat: false, helicopter: false, plane: false },
     },
     vehicles: (vehicles || []).map((v) => ({
       id: v.id,
@@ -370,7 +363,6 @@ interface PhoneHost {
   /** Reloads the saved state and re-hydrates the phone with it. */
   resync: () => void;
   push: (type: string, data?: unknown) => void;
-  setPendingValet: (order: Record<string, unknown> | null) => void;
 }
 
 type Handler = (data: NuiData, host: PhoneHost) => Promise<NuiResult> | NuiResult;
@@ -514,28 +506,6 @@ const NUI_HANDLERS: Record<string, Handler> = {
   },
 
   'garage:vehicles': (_data, host) => ok(getGarageOverview(host.character().vehicles || [])),
-  // Valet delivery is instant, so no order is ever in progress.
-  'garage:valet-state': () => ok(null),
-  'garage:valet-request': (data, host) => {
-    const plate = typeof data.plate === 'string' ? data.plate : '';
-    const vehicle = (host.character().vehicles || []).find((v) => v.plate === plate);
-    if (!vehicle) return fail('vehicle_not_found');
-    const order = {
-      status: 'delivered',
-      plate,
-      vehicleName: vehicle.label,
-      etaSeconds: 0,
-      distance: 0,
-      canCancel: false,
-    };
-    // Set before the request: the vehicle list changes before it resolves.
-    host.setPendingValet(order);
-    return moneyReply(host.callbacks().onValetRequest?.(plate), () => order).then((result) => {
-      if (!result.success) host.setPendingValet(null);
-      return result;
-    });
-  },
-
   'calls:dial': (data, host) => {
     const number = typeof data.phoneNumber === 'string' ? data.phoneNumber.replace(/\D/g, '') : '';
     const { onStartCall } = host.callbacks();
@@ -582,7 +552,6 @@ export function NightPhone({
   onClose,
   character,
   onTransaction,
-  onValetRequest,
   onStartCall,
   onEndCall,
   onPayFine,
@@ -590,11 +559,10 @@ export function NightPhone({
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<PhoneSession | null>(null);
-  const pendingValetRef = useRef<Record<string, unknown> | null>(null);
-  const latest = useRef({ character, callbacks: { onClose, onTransaction, onPayFine, onValetRequest, onStartCall, onEndCall } });
+  const latest = useRef({ character, callbacks: { onClose, onTransaction, onPayFine, onStartCall, onEndCall } });
 
   useEffect(() => {
-    latest.current = { character, callbacks: { onClose, onTransaction, onPayFine, onValetRequest, onStartCall, onEndCall } };
+    latest.current = { character, callbacks: { onClose, onTransaction, onPayFine, onStartCall, onEndCall } };
   });
 
   useRegisterWidgetRect('phone', isOpen, containerRef);
@@ -627,9 +595,6 @@ export function NightPhone({
       if (sessionRef.current) resyncSession(sessionRef.current);
     },
     push,
-    setPendingValet: (order) => {
-      pendingValetRef.current = order;
-    },
   }));
 
   // Saved phone state is loaded with the first open (before the bundle boots)
@@ -650,14 +615,6 @@ export function NightPhone({
     push('banking:changed', {});
     push('billing:changed');
   }, [character.cash, character.bank, character.fines, push]);
-
-  // A delivered valet order makes the garage app reload its vehicles.
-  useEffect(() => {
-    const order = pendingValetRef.current;
-    if (!order) return;
-    pendingValetRef.current = null;
-    push('garage:valet-status', order);
-  }, [character.vehicles, push]);
 
   // Close via Escape, X or the close key (the phone key is the overlay's toggle)
   useEffect(() => {

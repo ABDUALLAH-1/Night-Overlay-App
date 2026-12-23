@@ -805,9 +805,8 @@ await test('items: the catalogue lists items and a new item is saved with its fl
 });
 
 // ─── Discord discipline roles on the phone ──────────────────────────────────
-await test('phone: a jailed player cannot dial or call a vehicle; others can', async () => {
+await test('phone: a jailed player cannot dial; others can', async () => {
   const dialled: string[] = [];
-  let feesPaid = 0;
   const ctx = {
     appState: 'IN_GAME',
     t: (key: string) => key,
@@ -817,10 +816,6 @@ await test('phone: a jailed player cannot dial or call a vehicle; others can', a
     voice: { startPhoneCall: (n: string) => dialled.push(n), endPhoneCall: () => {} },
     game: {
       activeCharacter: { ...BLANK_CHARACTER_TEMPLATE, citizenId: '801', vehicles: [{ plate: 'AAA1', label: 'Car', state: 'stored' }] },
-      requestValet: async () => {
-        feesPaid++;
-        return { success: true };
-      },
     },
   } as unknown as ModuleContext;
   const realFetch = globalThis.fetch;
@@ -845,17 +840,13 @@ await test('phone: a jailed player cannot dial or call a vehicle; others can', a
       return replies[n];
     };
 
-    permissionStore.setFromAccount({ deny: ['phone.call', 'vehicle.spawn'] });
+    permissionStore.setFromAccount({ deny: ['phone.call'] });
     assert.equal((await call('calls:dial', { phoneNumber: '555-0123' })).success, false);
-    assert.equal((await call('garage:valet-request', { plate: 'AAA1' })).success, false);
     assert.deepEqual(dialled, [], 'no call was started');
-    assert.equal(feesPaid, 0, 'no valet fee was taken');
 
     permissionStore.setFromAccount({ deny: [] });
     assert.equal((await call('calls:dial', { phoneNumber: '555-0123' })).success, true);
-    assert.equal((await call('garage:valet-request', { plate: 'AAA1' })).success, true);
     assert.deepEqual(dialled, ['5550123']);
-    assert.equal(feesPaid, 1);
   } finally {
     globalThis.fetch = realFetch;
     permissionStore.clear();
@@ -1035,56 +1026,6 @@ await test('dev tools render nothing without the staff permission', async () => 
   await act(async () => r.render(<DevMenuModule ctx={ctx} />));
   assert.equal(box.innerHTML, '');
   await act(async () => r.unmount());
-});
-
-await test('valet: an impounded car is never charged; a failed charge puts the car back', async () => {
-  const calls: string[] = [];
-  let moveError: string | null = null;
-  let chargeOk = true;
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    const body = JSON.parse(String(init?.body ?? '{}'));
-    if (url.endsWith('/state')) {
-      calls.push(`move ${body.state}`);
-      return moveError
-        ? new Response(JSON.stringify({ error: moveError }), { status: 403 })
-        : new Response(JSON.stringify({ success: true }));
-    }
-    calls.push('charge');
-    return chargeOk
-      ? new Response(JSON.stringify({ success: true, cash: 0, bank: 750 }))
-      : new Response(JSON.stringify({ success: false, message: 'Insufficient funds' }), { status: 400 });
-  }) as typeof fetch;
-  const character = gameStore.getActiveCharacter();
-  const before = { ...character };
-  const car = { id: '1', plate: 'ABC 1', model: 'asea', label: 'Asea', state: 'stored' } as never;
-  Object.assign(character, { citizenId: '1001', bank: 1000, vehicles: [car] });
-  try {
-    moveError = 'vehicle_impounded';
-    assert.equal((await gameStore.requestValet('ABC 1')).error, 'vehicle_impounded');
-    assert.deepEqual(calls, ['move out']);
-
-    Object.assign(character, { vehicles: [{ ...(car as object), state: 'impounded' }] });
-    calls.length = 0;
-    assert.equal((await gameStore.requestValet('ABC 1')).error, 'vehicle_impounded');
-    assert.deepEqual(calls, []);
-
-    Object.assign(character, { vehicles: [car] });
-    moveError = null;
-    calls.length = 0;
-    await Promise.all([gameStore.requestValet('ABC 1'), gameStore.requestValet('ABC 1')]);
-    assert.deepEqual(calls, ['move out', 'charge'], 'two calls at once are charged once');
-
-    Object.assign(character, { bank: 1000, vehicles: [car] });
-    calls.length = 0;
-    chargeOk = false;
-    assert.equal((await gameStore.requestValet('ABC 1')).success, false);
-    assert.deepEqual(calls, ['move out', 'charge', 'move stored']);
-  } finally {
-    globalThis.fetch = realFetch;
-    Object.assign(character, before);
-  }
 });
 
 console.log(`panel behaviour: ${passed} passed`);
