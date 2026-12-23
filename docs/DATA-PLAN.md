@@ -283,10 +283,11 @@ additive, no migration. Indexes and warn-only validators are in
 - `phoneNumber` and `deviceId` are unique. If old data holds a duplicate, that
   one index is not created, a warning is logged and the server still starts.
   So a new number is checked first and the insert retried on duplicate key.
-- Citizen IDs are random and can be reused after a character is deleted. The
-  old number `555-0<citizenId>` then repeats. Every new phone, the starter one
-  too, needs the random `555-1XXXXX` with that retry, and deleting a character
-  must remove its `unlockedBy` keys and `originalOwnerCitizenId`.
+- Citizen IDs are random, and one freed by a deleted character could be given
+  out again, repeating `555-0<citizenId>`. So every new phone, the starter one
+  too, needs the random `555-1XXXXX` with that retry. Deleting a character
+  removes its `unlockedBy` keys and keeps `originalOwnerCitizenId`, which
+  marks the ID as used.
 
 ### `phone_calls`
 
