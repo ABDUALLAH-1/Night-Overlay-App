@@ -64,6 +64,12 @@ async function insertWithUniquePlate(vehicles, entry, citizenId) {
   throw new Error('Could not allocate a unique plate');
 }
 
+/** A free vehicle from a Discord role. Models outside the shop are cars named after the model. */
+async function giveVehicle(db, citizenId, model) {
+  const entry = findCatalogueVehicle(model) || { model, label: model, price: 0, category: 'car' };
+  return insertWithUniquePlate(db.collection('vehicles'), { ...entry, price: 0 }, citizenId);
+}
+
 /**
  * Buys a catalogue vehicle for a character owned by robloxId.
  * Funds are deducted atomically (only if the balance covers the price) and
@@ -130,5 +136,5 @@ async function purchaseVehicle(db, { citizenId, robloxId, model, paymentType }) 
 
 module.exports = {
   findCatalogueVehicle,
-  purchaseVehicle,
+  purchaseVehicle, giveVehicle,
 };

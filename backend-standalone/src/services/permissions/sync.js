@@ -3,7 +3,7 @@
 // Runs at sign-in and at each member re-check with the member's role ids.
 // Stores what the roles give on the account (`discordSync`, `staffRank`).
 // Characters picked to hold a Discord-given job or gang (PUT
-// /api/me/job-character) follow the roles; entitlements come later.
+// /api/me/job-character) follow the roles; vehicles and items are given once.
 // ============================================================
 
 const logger = require('../../logger');
@@ -51,6 +51,11 @@ async function syncDiscordRoles(db, ctx, account, roleIds) {
       await require('../adminPlayers').applyRoleCharacters(db, config, account, discordSync);
     } catch (err) {
       logger.warn('[Permissions] Could not update the job characters:', { accountId: account.accountId, error: err.message });
+    }
+    try {
+      await require('./entitlements').applyEntitlements(db, account, discordSync.entitlements);
+    } catch (err) {
+      logger.warn('[Permissions] Could not apply entitlements:', { accountId: account.accountId, error: err.message });
     }
     return discordSync;
   } catch (err) {

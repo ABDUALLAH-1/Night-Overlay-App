@@ -8,7 +8,10 @@ const { getDb } = require('../db');
 const { requireAuth, isPoliceJob } = require('../middleware/auth');
 const { protectedLimiter } = require('../middleware/rateLimiter');
 const logger = require('../logger');
-const { config } = require('../config');
+const { config, getAuthConfig } = require('../config');
+const { getPermissionConfig } = require('../services/permissions/store');
+const { characterSlotsFor } = require('../services/permissions/slots');
+const { applyEntitlements } = require('../services/permissions/entitlements');
 const { purchaseVehicle } = require('../services/vehiclePurchase');
 const { applyMoneyTransaction } = require('../services/moneyTransactions');
 const { listFines } = require('../services/fines');
@@ -240,10 +243,13 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
 
   try {
     const existing = await db.collection('characters').find({ robloxId: requestedRobloxId }).toArray();
-    if (existing.length >= 2) {
+    const authConfig = getAuthConfig();
+    const slots = characterSlotsFor(await getPermissionConfig(db), req.account, authConfig.ownerDiscordIds);
+    if (existing.length >= slots) {
       return res.status(403).json({
         error: 'max_characters_reached',
-        message: 'Maximum 2 characters allowed per Roblox account.',
+        message: `Maximum ${slots} characters allowed per Roblox account.`,
+        max: slots,
       });
     }
 
@@ -392,6 +398,13 @@ router.post('/api/player/:robloxId/characters', protectedLimiter, requireAuth, a
       },
       { upsert: true }
     );
+
+    // Role vehicles and items waiting for a first character.
+    if (req.account?.discordSync?.entitlements?.length) {
+      await applyEntitlements(db, req.account, req.account.discordSync.entitlements).catch((err) =>
+        logger.warn('[Characters] Could not apply entitlements:', { error: err.message }, req.id)
+      );
+    }
 
     logger.info(`[Characters] Created new character #${citizenId} for roblox:${requestedRobloxId}`, {}, req.id);
     const { pinHash: _pinHash, _id, ...publicChar } = newChar;

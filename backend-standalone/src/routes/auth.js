@@ -25,6 +25,7 @@ const loginFlow = require('../services/loginFlow');
 const { CSP, renderLoginPage, renderInvalidPage } = require('../services/loginPage');
 const { getPermissionConfig } = require('../services/permissions/store');
 const { effectivePermissions } = require('../services/permissions/engine');
+const { characterSlotsFor } = require('../services/permissions/slots');
 
 const CITIZEN_ID = /^[A-Za-z0-9_-]{1,40}$/;
 
@@ -60,6 +61,7 @@ async function accessOf(db, account, citizenId) {
     discordJobs: synced.jobs || {},
     discordGangs: synced.gangs || {},
     roleCharacters: account.roleCharacters || {},
+    characterSlots: characterSlotsFor(config, account, getAuthConfig().ownerDiscordIds),
     // The same jobs and gangs with display names, for the picker.
     discordGroups: [
       ...Object.entries(synced.jobs || {}).map(([id, grade]) => groupLabel(config.jobs, 'job', id, grade)),
