@@ -12,6 +12,8 @@ interface NightBadgeProps {
   onClose: () => void;
   rank?: string;
   isPolice?: boolean;
+  /** The signed-in player's Roblox avatar. */
+  photoUrl?: string | null;
 }
 
 /**
@@ -25,6 +27,7 @@ export function NightBadge({
   onClose,
   rank,
   isPolice = false,
+  photoUrl,
 }: NightBadgeProps) {
   const { t } = useTranslation();
   const cardRef = useRef<HTMLDivElement>(null);
@@ -83,7 +86,7 @@ export function NightBadge({
           {/* Officer Photo */}
           <img
             id="background-img"
-            src={`/api/avatar/image?player=${encodeURIComponent(character.citizenId)}`}
+            src={photoUrl || './police_badge/img/none.png'}
             onError={(e) => {
               (e.currentTarget as HTMLImageElement).src = './police_badge/img/none.png';
             }}

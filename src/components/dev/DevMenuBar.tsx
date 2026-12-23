@@ -29,6 +29,9 @@ import { toast } from 'sonner';
 import { coordinateEngine, useCoordinates } from '@/lib/coordinateEngine';
 import { useTranslation } from '@/i18n';
 
+// The live server refuses cash grants and job changes, so release builds hide them.
+const SERVER_TAKES_DEV_WRITES = import.meta.env.DEV;
+
 interface DevMenuBarProps {
   onClose?: () => void;
   onToggleATM: () => void;
@@ -225,25 +228,29 @@ export function DevMenuBar({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-white/10 text-xs">
               {/* Team Switcher & Inventory Item Toggles */}
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-semibold text-white/60">Team Gate:</span>
-                <button
-                  onClick={() => {
-                    const newJob = isCop
-                      ? { name: 'civilian', label: 'Civilian Citizen', grade: 0, gradeName: 'Citizen', isDuty: false }
-                      : { name: 'police', label: 'Night Town Police Department', grade: 2, gradeName: 'Officer II', isDuty: true };
-                    setJob(newJob);
-                    toast.info('Roleplay Team Updated', {
-                      description: isCop ? 'Switched to Civilian' : 'Switched to Night Town Police',
-                    });
-                  }}
-                  className={`px-2.5 py-1 rounded-lg font-bold transition active:scale-95 flex items-center gap-1 border ${
-                    isCop
-                      ? 'bg-blue-600 text-white border-blue-400'
-                      : 'bg-white/5 text-zinc-300 border-white/10'
-                  }`}
-                >
-                  <UserCheck size={12} /> {isCop ? 'Night Town Police' : 'Civilian (No Badge)'}
-                </button>
+                {SERVER_TAKES_DEV_WRITES && (
+                  <>
+                    <span className="text-[11px] font-semibold text-white/60">Team Gate:</span>
+                    <button
+                      onClick={() => {
+                        const newJob = isCop
+                          ? { name: 'civilian', label: 'Civilian Citizen', grade: 0, gradeName: 'Citizen', isDuty: false }
+                          : { name: 'police', label: 'Night Town Police Department', grade: 2, gradeName: 'Officer II', isDuty: true };
+                        setJob(newJob);
+                        toast.info('Roleplay Team Updated', {
+                          description: isCop ? 'Switched to Civilian' : 'Switched to Night Town Police',
+                        });
+                      }}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition active:scale-95 flex items-center gap-1 border ${
+                        isCop
+                          ? 'bg-blue-600 text-white border-blue-400'
+                          : 'bg-white/5 text-zinc-300 border-white/10'
+                      }`}
+                    >
+                      <UserCheck size={12} /> {isCop ? 'Night Town Police' : 'Civilian (No Badge)'}
+                    </button>
+                  </>
+                )}
 
                 {/* Inventory Item Toggles */}
                 <div className="flex items-center gap-1 ml-auto">
@@ -300,49 +307,26 @@ export function DevMenuBar({
               </div>
 
               {/* Economy Controls & Zones */}
-              <div className="flex items-center justify-end gap-2">
-                <span className="text-[11px] font-semibold text-white/60">Economy:</span>
-                <button
-                  onClick={() => handleQuickCash(1000)}
-                  className="px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 rounded-lg text-xs font-bold transition active:scale-95 flex items-center gap-1"
-                >
-                  <PlusCircle size={12} /> +$1K
-                </button>
-                <button
-                  onClick={() => handleQuickCash(25000)}
-                  className="px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 rounded-lg text-xs font-bold transition active:scale-95 flex items-center gap-1"
-                >
-                  <PlusCircle size={12} /> +$25K
-                </button>
-                <span className="text-[10px] font-mono text-white/40 ml-2">
-                  ${activeCharacter.cash.toLocaleString()}
-                </span>
-              </div>
-
-              {/* Database Reset */}
-              <div className="flex items-center justify-end gap-2 pt-1 border-t border-white/5">
-                <span className="text-[11px] font-semibold text-rose-400/70">⚠ DB:</span>
-                <button
-                  onClick={async () => {
-                    if (!window.confirm('🗑️ Reset ALL MongoDB data? This is irreversible!')) return;
-                    const api = window.nightosAPI;
-                    if (!api?.db?.resetDatabase) {
-                      toast.error('NightDB', { description: 'Reset function not available' });
-                      return;
-                    }
-                    toast.info('NightDB', { description: 'Resetting database...' });
-                    const result = await api.db.resetDatabase();
-                    if (result.success) {
-                      toast.success('NightDB ✓', { description: `Database cleared (${result.dropped.length} collections)` });
-                    } else {
-                      toast.error('NightDB ✗', { description: result.error || 'Failed to reset database' });
-                    }
-                  }}
-                  className="px-2 py-1 bg-rose-500/10 hover:bg-rose-500/25 border border-rose-500/30 text-rose-400 rounded-lg text-xs font-bold transition active:scale-95 flex items-center gap-1"
-                >
-                  🗑️ Reset DB
-                </button>
-              </div>
+              {SERVER_TAKES_DEV_WRITES && (
+                <div className="flex items-center justify-end gap-2">
+                  <span className="text-[11px] font-semibold text-white/60">Economy:</span>
+                  <button
+                    onClick={() => handleQuickCash(1000)}
+                    className="px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 rounded-lg text-xs font-bold transition active:scale-95 flex items-center gap-1"
+                  >
+                    <PlusCircle size={12} /> +$1K
+                  </button>
+                  <button
+                    onClick={() => handleQuickCash(25000)}
+                    className="px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 rounded-lg text-xs font-bold transition active:scale-95 flex items-center gap-1"
+                  >
+                    <PlusCircle size={12} /> +$25K
+                  </button>
+                  <span className="text-[10px] font-mono text-white/40 ml-2">
+                    ${activeCharacter.cash.toLocaleString()}
+                  </span>
+                </div>
+              )}
             </div>
           </motion.div>
         )}

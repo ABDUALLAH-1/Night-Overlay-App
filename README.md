@@ -159,7 +159,7 @@ All keys are rebindable in **Settings → Keybinds** (`src/lib/settingsStore.ts`
 | `V` (hold) | Proximity voice push-to-talk | |
 | `G` (hold) | Radio push-to-talk | |
 | `H` | Cycle voice range | WHISPER ($5\,\text{m}$) $\to$ NORMAL ($15\,\text{m}$) $\to$ SHOUT ($35\,\text{m}$) |
-| `Ctrl+Shift+D` / `Ctrl+Shift+M` | Developer menu / map editor | Only while the overlay is focused |
+| `Ctrl+Shift+D` / `Ctrl+Shift+M` | Developer menu / map editor | Staff and owner only, while the overlay is focused |
 
 ### Global hotkey rules
 
@@ -219,7 +219,7 @@ The backend reads `backend-standalone/.env` (see `.env.example`): `MONGO_URI`, L
 | Full desktop app (Tauri dev window) | `npm run tauri:dev` (start the backend first: `cd backend-standalone && node index.js`, port `20025`) |
 | UI only, in any browser | `npm run dev:web`, then open `http://localhost:5173` |
 
-In the browser preview there is no Tauri runtime. The app starts awake, Tauri events are no-ops, and `/api` is proxied to `http://127.0.0.1:20025` (override with `VITE_BACKEND_URL`). Use **Fast Login** on the sign-in screen, then press **Ctrl+Shift+D** in game for the dev bar, which opens every panel, switches team, and toggles items. **Ctrl+Shift+M** opens the map editor.
+In the browser preview there is no Tauri runtime. The app starts awake, Tauri events are no-ops, and `/api` is proxied to `http://127.0.0.1:20025` (override with `VITE_BACKEND_URL`). After signing in with a staff account, **Ctrl+Shift+D** opens the dev bar and **Ctrl+Shift+M** the map editor. Cash grants, the team switch and map saves show only in development builds, because the live server refuses them.
 
 ### 3. Check
 | Check | Command |

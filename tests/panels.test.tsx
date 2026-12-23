@@ -28,6 +28,8 @@ import { staffColumns, jobColumns, applyToJob, canChangeKey, toggleKey, type Edi
 import { gameStore, BLANK_CHARACTER_TEMPLATE } from '../src/lib/gameStore';
 import type { InventoryItem } from '../src/types';
 import { PhoneModule } from '../src/modules/phone';
+import { RadioModule } from '../src/modules/radio';
+import { DevMenuModule } from '../src/modules/devMenu';
 import type { ModuleContext } from '../src/modules/context';
 
 let passed = 0;
@@ -976,6 +978,64 @@ await test('boss menu: lists what the character manages, offers only lower grade
     globalThis.fetch = realFetch;
     await act(async () => r.unmount());
   }
+});
+
+await test('radio: closing keeps it on the channel; sign-out and losing the item disconnect', async () => {
+  let open = false;
+  let appState = 'IN_GAME';
+  let items = ['radio'];
+  const ctx = () =>
+    ({
+      appState,
+      voice: { isRadioPttActive: false },
+      game: { activeCharacter: { citizenId: '1001' }, hasItem: (n: string) => items.includes(n) },
+      isOpen: () => open,
+      set: () => () => {},
+    }) as unknown as ModuleContext;
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  const render = () => act(async () => r.render(<RadioModule ctx={ctx()} />));
+  const frame = () => box.querySelector('iframe');
+
+  await render();
+  assert.equal(frame(), null, 'no connection before the first open');
+  open = true;
+  await render();
+  const first = frame();
+  assert.ok(first);
+  open = false;
+  await render();
+  assert.equal(frame(), first, 'closing must not reload the radio');
+
+  appState = 'SIGN_IN';
+  await render();
+  assert.equal(frame(), null);
+
+  appState = 'IN_GAME';
+  await render();
+  assert.equal(frame(), null, 'signing in again does not reconnect by itself');
+  open = true;
+  await render();
+  open = false;
+  items = [];
+  await render();
+  assert.equal(frame(), null);
+  await act(async () => r.unmount());
+});
+
+await test('dev tools render nothing without the staff permission', async () => {
+  const ctx = {
+    appState: 'IN_GAME',
+    can: () => false,
+    isOpen: () => true,
+    set: () => () => {},
+  } as unknown as ModuleContext;
+  const box = document.createElement('div');
+  const r = createRoot(box);
+  await act(async () => r.render(<DevMenuModule ctx={ctx} />));
+  assert.equal(box.innerHTML, '');
+  await act(async () => r.unmount());
 });
 
 console.log(`panel behaviour: ${passed} passed`);

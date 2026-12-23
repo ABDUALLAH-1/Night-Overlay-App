@@ -4,8 +4,9 @@ import { postToFrame, useFrameMessages, type FrameMessage } from '@/lib/frameBri
 
 interface NightDeathProps {
   isOpen: boolean;
-  playerId: string;
-  avatarUrl?: string;
+  /** The player's Roblox user id (not the citizen id). */
+  robloxId?: string;
+  avatarUrl?: string | null;
   onEvent: (event: 'callEmergency' | 'faceDeath' | 'timeExpired') => void;
 }
 
@@ -21,23 +22,24 @@ interface NightDeathProps {
  * 6. "FACE DEATH" Button (strictly locked during the 5:00 min timer).
  * 7. Keypress Locking: Blocks Escape and X keys from closing the overlay.
  */
-export function NightDeath({ isOpen, playerId, avatarUrl, onEvent }: NightDeathProps) {
+export function NightDeath({ isOpen, robloxId, avatarUrl, onEvent }: NightDeathProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Register interactive rect so mouse clicks are captured in Tauri overlay
   useRegisterWidgetRect('deathScreen', isOpen, containerRef);
 
+  const playerId = robloxId || '1';
   const resolvedAvatar =
     avatarUrl ||
-    `https://www.roblox.com/headshot-thumbnail/image?userId=${encodeURIComponent(playerId || '1')}&width=420&height=420&format=png`;
+    `https://www.roblox.com/headshot-thumbnail/image?userId=${encodeURIComponent(playerId)}&width=420&height=420&format=png`;
 
   // Tell the iframe which player to show. Sent again on load because the
   // mount-time message reaches the blank document before the page loads.
   const showDeathscreen = useCallback(() => {
     postToFrame(iframeRef.current, {
       action: 'showDeathscreen',
-      playerId: playerId || '1',
+      playerId,
       avatarUrl: resolvedAvatar,
     });
   }, [playerId, resolvedAvatar]);
@@ -88,7 +90,8 @@ export function NightDeath({ isOpen, playerId, avatarUrl, onEvent }: NightDeathP
     >
       <iframe
         ref={iframeRef}
-        src={`./deathscreen/index.html?player=${encodeURIComponent(playerId || '1')}`}
+        // The page opens itself on load, so the avatar has to be in the address too.
+        src={`./deathscreen/index.html?player=${encodeURIComponent(playerId)}&avatar=${encodeURIComponent(resolvedAvatar)}`}
         className="w-full h-full border-none select-none bg-transparent"
         title="NightDeath • NightOS"
         allow="autoplay"

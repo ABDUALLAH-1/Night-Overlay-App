@@ -12,6 +12,7 @@ export function BadgeModule({ ctx }: ModuleRendererProps) {
         <NightBadge
           isOpen={badgeOpen}
           character={character}
+          photoUrl={ctx.account?.picture}
           isPolice={isPolice()}
           onClose={() => setBadgeOpen(false)}
         />

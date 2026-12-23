@@ -21,7 +21,7 @@ export function DevMenuModule({ ctx }: ModuleRendererProps) {
   const setMapEditorOpen = ctx.set('mapEditor');
   return (
     <>
-      {appState === 'IN_GAME' && devMenuOpen && (
+      {appState === 'IN_GAME' && devMenuOpen && ctx.can('admin.dashboard') && (
         <Suspense fallback={null}>
           <DevMenuBar
             onClose={() => setDevMenuOpen(false)}

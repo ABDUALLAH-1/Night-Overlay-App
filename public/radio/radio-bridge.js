@@ -184,7 +184,10 @@
       slots.forEach((s) => { if (s) { s.room.localParticipant.setName(profile.displayName); s.room.localParticipant.setMetadata(meta()); } });
       sendSnapshot();
     },
-    'radio:close': () => setVisible(false),
+    'radio:close': () => {
+      setVisible(false);
+      window.parent.postMessage({ action: 'radio:close' }, window.location.origin);
+    },
     'radio:ackVisibility': () => {},
     'radio:diagnostic': () => {},
   };
@@ -225,7 +228,9 @@
     const message = event.data;
     if (!message || typeof message !== 'object') return;
 
-    if (message.type === 'radio:ptt') {
+    if (message.type === 'radio:show') {
+      if (!visible) setVisible(true);
+    } else if (message.type === 'radio:ptt') {
       setPtt(Boolean(message.active));
     } else if (message.type === 'radio:setPttKey' && typeof message.key === 'string' && message.key) {
       pttKey = message.key;

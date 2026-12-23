@@ -280,7 +280,7 @@ All keys are rebindable in **Settings → Keybinds** (`src/lib/settingsStore.ts`
 | `V` (hold) | — | Proximity push-to-talk |
 | `G` (hold) | — | Radio push-to-talk |
 | `H` | — | Cycle voice range |
-| `Ctrl+Shift+D` / `Ctrl+Shift+M` | — | Developer menu / map editor (overlay interactive only) |
+| `Ctrl+Shift+D` / `Ctrl+Shift+M` | — | Developer menu / map editor (staff with `admin.dashboard`, overlay interactive only) |
 
 F9, F11 and F12 cannot be bound: Roblox uses them.
 

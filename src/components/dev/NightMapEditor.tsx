@@ -39,6 +39,9 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { useTranslation } from '@/i18n';
 
+// The live server refuses map saves and deletes, so release builds are view only.
+const SERVER_TAKES_MAP_WRITES = import.meta.env.DEV;
+
 interface NightMapEditorProps {
   isOpen: boolean;
   onClose: () => void;
@@ -981,13 +984,17 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
               Clear
             </Button>
 
-            <Button
-              onClick={handleSave}
-              className="h-10 px-6 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold gap-2 shadow-md active:scale-95 transition"
-            >
-              <Check size={16} />
-              <span>Save</span>
-            </Button>
+            {SERVER_TAKES_MAP_WRITES ? (
+              <Button
+                onClick={handleSave}
+                className="h-10 px-6 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold gap-2 shadow-md active:scale-95 transition"
+              >
+                <Check size={16} />
+                <span>Save</span>
+              </Button>
+            ) : (
+              <span className="text-xs text-amber-300">{t('ui.map_editor.read_only')}</span>
+            )}
           </div>
         </div>
 
@@ -1086,14 +1093,16 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
                               <PenTool size={10} />
                               <span>{t('ui.map_editor.edit')}</span>
                             </button>
-                            <button
-                              onClick={() => handleDeleteItem(zone.id, 'zone')}
-                              className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-[10px] flex items-center gap-1 transition"
-                              title={t('ui.map_editor.delete')}
-                            >
-                              <Trash2 size={10} />
-                              <span>{t('ui.map_editor.del')}</span>
-                            </button>
+                            {SERVER_TAKES_MAP_WRITES && (
+                              <button
+                                onClick={() => handleDeleteItem(zone.id, 'zone')}
+                                className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-[10px] flex items-center gap-1 transition"
+                                title={t('ui.map_editor.delete')}
+                              >
+                                <Trash2 size={10} />
+                                <span>{t('ui.map_editor.del')}</span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -1155,13 +1164,15 @@ export function NightMapEditor({ isOpen, onClose }: NightMapEditorProps) {
                               <PenTool size={10} />
                               <span>{t('ui.map_editor.edit')}</span>
                             </button>
-                            <button
-                              onClick={() => handleDeleteItem(pt.id, 'point')}
-                              className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-[10px] flex items-center gap-1 transition"
-                            >
-                              <Trash2 size={10} />
-                              <span>{t('ui.map_editor.del')}</span>
-                            </button>
+                            {SERVER_TAKES_MAP_WRITES && (
+                              <button
+                                onClick={() => handleDeleteItem(pt.id, 'point')}
+                                className="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-[10px] flex items-center gap-1 transition"
+                              >
+                                <Trash2 size={10} />
+                                <span>{t('ui.map_editor.del')}</span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       ))}
