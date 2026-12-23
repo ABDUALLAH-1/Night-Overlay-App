@@ -261,6 +261,67 @@ The new fields are all optional and there is no backfill.
 - The role is removed only when the account has no other open sentence.
 - The length of a sentence month is a server setting, not stored data.
 
+## 6e. Phones, calls and text messages
+
+The number and data follow the phone (`deviceId`), not the character. All
+additive, no migration. Indexes and warn-only validators are in
+`src/schema.js`; validators never refuse, so the routes enforce every limit.
+
+### Phone item and `devices`
+
+- The item `{ name: 'phone', metadata: { deviceId, imei, phoneNumber,
+  ownerCitizenId, label } }` in `inventories` says who holds the phone.
+- **A phone without a `deviceId`** is a `phone` item with no `metadata`, or
+  metadata without `deviceId` (one granted by staff or a role), possibly in an
+  old document's `slots`. It may have no `devices` record at all. On first use
+  it gets a `deviceId`, number and record. Exception: if the holder has a
+  `devices` record as `originalOwnerCitizenId` that no held item points to, the
+  item takes that record, so the old number and data are not lost. Claim the
+  item with a compare-and-set on the inventory, so two requests make one phone.
+- `devices.unlockedBy`: `{ "<citizenId>": true }`, the holders who entered the
+  passcode.
+- `phoneNumber` and `deviceId` are unique. If old data holds a duplicate, that
+  one index is not created, a warning is logged and the server still starts.
+  So a new number is checked first and the insert retried on duplicate key.
+- Citizen IDs are random and can be reused after a character is deleted. The
+  old number `555-0<citizenId>` then repeats. Every new phone, the starter one
+  too, needs the random `555-1XXXXX` with that retry, and deleting a character
+  must remove its `unlockedBy` keys and `originalOwnerCitizenId`.
+
+### `phone_calls`
+
+`callId`, `fromDeviceId`, `toDeviceId`, `fromNumber`, `toNumber`, `status`
+(`ringing`, `active`, `ended`, `missed`, `declined`, `unavailable`),
+`startedAt`, `answeredAt`, `endedAt`.
+
+- `activeDevices: [from, to]` is set while `ringing` or `active` and **unset**
+  when the call ends. Its unique index refuses a second live call (busy).
+- A `ringing` call older than 30 seconds becomes `missed`.
+- `hiddenFor`: phones that do not list the call (a blocked caller).
+- A number that no phone has creates no record.
+
+### `phone_conversations` and `phone_messages`
+
+One conversation per pair of phones; each message is stored once.
+
+- Conversation: `conversationId`, `pairKey` (the two device IDs sorted, joined
+  by `|`), `members` (two of `{ deviceId, number, unread, clearedAt }`),
+  `lastMessage` (`fromDeviceId`, first 100 characters, `createdAt`), `lastAt`,
+  `createdAt`.
+- Message: `messageId`, `conversationId`, `fromDeviceId`, `type` (`text`),
+  `text` (1 to 1000 characters), `createdAt`, `deletedFor`.
+- Nothing is removed from the database. Deleting a message adds the phone to
+  `deletedFor`; deleting a conversation sets that member's `clearedAt`.
+- Threads are read newest first, 50 at a time.
+
+### Growth
+
+A short message costs a few hundred bytes with its indexes, so the free
+Atlas 512 MB holds hundreds of thousands. The first limit is the daily backup:
+past `DB_BACKUP_MAX_MB` (50, compressed) it fails for the whole database.
+Routes must rate-limit sending. Removing old calls or messages is not built
+and needs the owner's approval.
+
 ## 7. Backups
 
 Atlas's free tier keeps no backups, and the Awtad panel can only schedule

@@ -30,9 +30,23 @@ const INDEXES = {
     // citizen. Duplicate IBANs make this one fail alone; the rest still run.
     [{ iban: 1 }, { unique: true, sparse: true }],
   ],
-  inventories: [[{ citizenId: 1 }, { unique: true }], [{ characterCitizenId: 1 }, { sparse: true }]],
+  inventories: [
+    [{ citizenId: 1 }, { unique: true }],
+    [{ characterCitizenId: 1 }, { sparse: true }],
+    // Who holds a phone. Old documents keep their items in `slots`.
+    [{ 'items.metadata.deviceId': 1 }, { sparse: true }],
+    [{ 'slots.metadata.deviceId': 1 }, { sparse: true }],
+  ],
   vehicles: [[{ plate: 1 }, { unique: true }], [{ ownerCitizenId: 1 }]],
-  devices: [[{ imei: 1 }, { sparse: true }], [{ originalOwnerCitizenId: 1 }], [{ phoneNumber: 1 }, { sparse: true }]],
+  devices: [
+    [{ imei: 1 }, { sparse: true }],
+    [{ originalOwnerCitizenId: 1 }],
+    [{ phoneNumber: 1 }, { sparse: true }],
+    // One phone per number and per device ID. Old data with a duplicate makes
+    // only the unique index fail (a warning at startup); the plain one stays.
+    [{ phoneNumber: 1 }, { name: 'phoneNumber_unique', unique: true, partialFilterExpression: { phoneNumber: { $type: 'string' } } }],
+    [{ deviceId: 1 }, { unique: true, partialFilterExpression: { deviceId: { $type: 'string' } } }],
+  ],
   bank_accounts: [[{ citizenId: 1 }, { unique: true }]],
   money_transfers: [[{ status: 1, createdAt: -1 }], [{ from: 1, createdAt: -1 }], [{ to: 1, createdAt: -1 }]],
   fines: [
@@ -89,6 +103,20 @@ const INDEXES = {
     [{ ownerCitizenId: 1, status: 1 }],
   ],
   phone_data: [[{ deviceId: 1, namespace: 1 }, { unique: true }], [{ citizenId: 1 }]],
+  phone_calls: [
+    [{ callId: 1 }, { unique: true }],
+    [{ fromDeviceId: 1, startedAt: -1 }],
+    [{ toDeviceId: 1, startedAt: -1 }],
+    // A phone is in one live call at a time: `activeDevices` exists only then.
+    [{ activeDevices: 1 }, { unique: true, partialFilterExpression: { activeDevices: { $exists: true } } }],
+    [{ status: 1, startedAt: 1 }],
+  ],
+  phone_conversations: [
+    [{ conversationId: 1 }, { unique: true }],
+    [{ pairKey: 1 }, { unique: true }],
+    [{ 'members.deviceId': 1, lastAt: -1 }],
+  ],
+  phone_messages: [[{ messageId: 1 }, { unique: true }], [{ conversationId: 1, createdAt: -1 }]],
   map_regions: [[{ regionId: 1 }, { unique: true }]],
   map_interactives: [[{ pointId: 1 }, { unique: true }]],
   // Old Electron device tokens, still checked by hash when the
@@ -246,6 +274,62 @@ const VALIDATORS = {
       releasedAt: date,
       releaseReason: str(200),
       override: { bsonType: 'bool' },
+      createdAt: date,
+    },
+  },
+  // No required fields: records from the old apps have different shapes.
+  devices: {
+    properties: {
+      deviceId: str(80),
+      phoneNumber: { bsonType: ['string', 'null'], maxLength: 20 },
+      unlockedBy: { bsonType: 'object', additionalProperties: { bsonType: 'bool' } },
+    },
+  },
+  phone_calls: {
+    required: ['callId', 'fromDeviceId', 'toDeviceId', 'fromNumber', 'toNumber', 'status', 'startedAt'],
+    properties: {
+      callId: str(40),
+      fromDeviceId: str(80),
+      toDeviceId: str(80),
+      fromNumber: str(20),
+      toNumber: str(20),
+      status: { enum: ['ringing', 'active', 'ended', 'missed', 'declined', 'unavailable'] },
+      activeDevices: { bsonType: 'array', maxItems: 2, items: str(80) },
+      hiddenFor: { bsonType: 'array', maxItems: 2, items: str(80) },
+      startedAt: date,
+      answeredAt: date,
+      endedAt: date,
+    },
+  },
+  phone_conversations: {
+    required: ['conversationId', 'pairKey', 'members', 'lastAt', 'createdAt'],
+    properties: {
+      conversationId: str(40),
+      pairKey: str(161),
+      members: {
+        bsonType: 'array',
+        minItems: 2,
+        maxItems: 2,
+        items: {
+          bsonType: 'object',
+          required: ['deviceId', 'number', 'unread'],
+          properties: { deviceId: str(80), number: str(20), unread: int(0, 1e9), clearedAt: date },
+        },
+      },
+      lastMessage: { bsonType: 'object', properties: { fromDeviceId: str(80), text: str(100), createdAt: date } },
+      lastAt: date,
+      createdAt: date,
+    },
+  },
+  phone_messages: {
+    required: ['messageId', 'conversationId', 'fromDeviceId', 'type', 'text', 'createdAt'],
+    properties: {
+      messageId: str(40),
+      conversationId: str(40),
+      fromDeviceId: str(80),
+      type: { enum: ['text'] },
+      text: str(1000),
+      deletedFor: { bsonType: 'array', maxItems: 2, items: str(80) },
       createdAt: date,
     },
   },

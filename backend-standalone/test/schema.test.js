@@ -82,6 +82,16 @@ async function runTests() {
     console.log('✓ Old jail records stay valid');
   }
 
+  {
+    const numbers = INDEXES.devices.filter(([k]) => JSON.stringify(k) === '{"phoneNumber":1}');
+    assert.strictEqual(numbers.length, 2, 'the plain lookup index stays beside the unique one');
+    assert.strictEqual(numbers[1][1].name, 'phoneNumber_unique');
+    assert.ok(!VALIDATORS.devices.required, 'old device records have no fixed shape');
+    const live = INDEXES.phone_calls.find(([k]) => 'activeDevices' in k)[1];
+    assert.ok(live.unique, 'a phone is in one live call at a time');
+    console.log('✓ Phone numbers and live calls are unique');
+  }
+
   console.log('--- All schema tests passed ---');
 }
 
