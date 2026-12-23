@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from '@/i18n';
 import { usePermissions } from '@/lib/permissions';
+import { useGameStore } from '@/lib/gameStore';
 import { rolesApi } from '@/lib/adminApi';
 import { GroupRoster } from '@/components/roster/GroupRoster';
 import { LoadState, useApi, useLocalLabel } from '../common';
@@ -16,6 +17,8 @@ export function DepartmentsSection() {
   const { t } = useTranslation();
   const label = useLocalLabel();
   const { can } = usePermissions();
+  // Law-enforcement access depends on the character the staff member is playing.
+  const citizenId = useGameStore().activeCharacter.citizenId;
   const catalogue = useApi(() => rolesApi.catalogue(), []);
   const jobs = (catalogue.data?.jobs ?? []).filter(
     (j) => j.jobId !== 'unemployed' && (can('jobs.assign.any') || j.category === 'police')
@@ -42,7 +45,7 @@ export function DepartmentsSection() {
             ))}
           </select>
         )}
-        {jobId && <GroupRoster key={jobId} kind="job" id={jobId} />}
+        {jobId && <GroupRoster key={jobId} kind="job" id={jobId} citizenId={citizenId || undefined} />}
       </div>
     </LoadState>
   );
