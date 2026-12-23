@@ -249,6 +249,9 @@ async function getCitizen(db, officer, data) {
   const citizenId = requireId(data.citizenid ?? data.citizenId, CITIZEN_ID, 'citizen ID');
   const character = await db.collection('characters').findOne({ citizenId }, { projection: CITIZEN_PROJECTION });
   if (!character) return fail(404, 'citizen_not_found', 'No citizen has that ID.');
+  // Kept out of CITIZEN_PROJECTION: only the full profile shows these.
+  const extra = await db.collection('characters').findOne({ citizenId }, { projection: { robloxId: 1, mdtNotes: 1, licences: 1 } });
+  const account = extra.robloxId ? await db.collection('accounts').findOne({ 'roblox.id': String(extra.robloxId) }) : null;
 
   const [records, warrants, bolos, vehicles, reports] = await Promise.all([
     citizenRecords(db, [citizenId]),
@@ -263,8 +266,13 @@ async function getCitizen(db, officer, data) {
     success: true,
     profile: {
       ...withRecords(citizenSummary(character), records),
-      notes: '',
-      licenses: {},
+      notes: extra.mdtNotes?.text || '',
+      // A character with no record holds a valid driver licence. The weapon
+      // licence is a Discord role, so the MDT only reads it.
+      licenses: {
+        driver: extra.licences?.driver?.valid !== false,
+        weapon: Boolean(account?.discordSync?.licences?.includes('weapon')),
+      },
       customLicenses: [],
       occupations: jobLabel ? [jobLabel] : [],
       activeWarrants: warrants.map(warrantView),
@@ -277,6 +285,40 @@ async function getCitizen(db, officer, data) {
       gallery: [],
     },
   });
+}
+
+/** Writes one MDT-owned field on a citizen; false when there is no such citizen. */
+async function setCitizenField(db, citizenId, set) {
+  const result = await db.collection('characters').updateOne({ citizenId }, { $set: set });
+  return result.matchedCount > 0;
+}
+
+const noCitizen = () => fail(404, 'citizen_not_found', 'No citizen has that ID.');
+
+/** Saves the profile notes. Nothing else on a citizen can be edited here. */
+async function updateCitizen(db, officer, data) {
+  const citizenId = requireId(data.citizenid ?? data.citizenId, CITIZEN_ID, 'citizen ID');
+  if (typeof data.notes !== 'string') return badInput('Notes must be text.');
+  const text = cleanMultiline(data.notes).trim();
+  if (text.length > MAX_NOTES) return badInput(`Notes must be at most ${MAX_NOTES} characters.`);
+  const mdtNotes = { text, updatedBy: officerSummary(officer), updatedAt: new Date() };
+  if (!(await setCitizenField(db, citizenId, { mdtNotes }))) return noCitizen();
+  return ok({ success: true, message: 'Notes saved.' });
+}
+
+async function updateCitizenLicense(db, officer, data) {
+  const citizenId = requireId(data.citizenid ?? data.citizenId, CITIZEN_ID, 'citizen ID');
+  if (data.license === 'weapon') return fail(400, 'licence_from_discord', 'The weapon licence comes from Discord roles.');
+  if (data.license !== 'driver') return badInput('Unknown licence.');
+  if (typeof data.enabled !== 'boolean') return badInput('Choose on or off.');
+  const citizen = await db.collection('characters').findOne({ citizenId }, { projection: { robloxId: 1 } });
+  if (!citizen) return noCitizen();
+  if (String(citizen.robloxId) === String(officer.robloxId)) {
+    return fail(400, 'self_licence', 'Officers cannot change their own licence.');
+  }
+  const driver = { valid: data.enabled, updatedBy: officerSummary(officer), updatedAt: new Date() };
+  await setCitizenField(db, citizenId, { 'licences.driver': driver });
+  return ok({ success: true, message: data.enabled ? 'Licence restored.' : 'Licence revoked.' });
 }
 
 // ------------------------------------------------------------ vehicles
@@ -856,6 +898,8 @@ const HANDLERS = {
 
   searchCitizens,
   searchPlayers: searchCitizens,
+  updateCitizen,
+  updateCitizenLicense,
   getCitizens,
   getCitizen,
 
@@ -930,6 +974,8 @@ const EVENT_KEYS = {
   impoundVehicle: 'mdt.write',
   releaseImpound: 'mdt.write',
   payImpoundFee: 'mdt.write',
+  updateCitizen: 'mdt.write',
+  updateCitizenLicense: 'mdt.write',
   addCharge: 'mdt.write',
   updateCharge: 'mdt.write',
   deleteCharge: 'mdt.write',
@@ -938,7 +984,7 @@ const EVENT_KEYS = {
 /** The terminal's permission names behind each of ours. */
 const TERMINAL_PERMISSIONS = {
   'mdt.read': ['citizens_search', 'vehicles_search', 'reports_view', 'bolos_view', 'warrants_view', 'charges_view'],
-  'mdt.write': ['reports_create', 'bolos_create', 'vehicle_impound', 'vehicle_impound_release'],
+  'mdt.write': ['citizens_edit_licenses', 'reports_create', 'bolos_create', 'vehicle_impound', 'vehicle_impound_release'],
   'mdt.warrant.issue': ['warrants_issue', 'warrants_close'],
   'police.supervise': ['vehicle_impound_override'],
 };
