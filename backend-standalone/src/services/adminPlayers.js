@@ -281,6 +281,72 @@ const refuseUnheld = (keys) =>
 const ownCharacter = (ctx, character) => !ctx.perms.owner && String(character.robloxId) === String(ctx.actor?.roblox?.id ?? '');
 const NOT_YOURS = fail(403, 'own_character', 'You cannot do this to your own characters.');
 
+/** The caller's boss powers over a gang: its boss with gang.manage, or jobs.assign.any. */
+function bossOverGang(ctx, def) {
+  const { perms, character } = ctx;
+  if (hasPermission(perms, 'jobs.assign.any')) return { any: true };
+  const mine = character?.gang?.name === def.gangId ? jobGrade(def, character.gang.grade) : null;
+  return mine?.isBoss && hasPermission(perms, 'gang.manage') ? { below: mine.grade } : null;
+}
+
+const gradeList = (def) => def.grades.map(({ grade, id, label, labelAr, isBoss }) => ({ grade, id, label, labelAr, isBoss: Boolean(isBoss) }));
+const belowOf = (power) => (power.below === undefined ? null : power.below);
+
+/** The jobs and gangs whose rosters the caller may change. */
+function managed(ctx) {
+  const pick = (defs, idKey, over) =>
+    (defs || []).flatMap((def) => {
+      const power = def[idKey] === 'unemployed' ? null : over(ctx, def);
+      return power ? [{ [idKey]: def[idKey], label: def.label, labelAr: def.labelAr, below: belowOf(power), grades: gradeList(def) }] : [];
+    });
+  return ok({ jobs: pick(ctx.config.jobs, 'jobId', bossOver), gangs: pick(ctx.config.gangs, 'gangId', bossOverGang) });
+}
+
+async function gangRoster(db, ctx, gangId) {
+  const def = ctx.config.gangs.find((g) => g.gangId === gangId);
+  if (!def) return fail(404, 'unknown_gang', 'Unknown gang.');
+  const power = bossOverGang(ctx, def);
+  if (!power) return fail(403, 'boss_required', 'Only a boss of this gang can see its roster.');
+  const members = await db.collection('characters').find({ 'gang.name': gangId }).limit(500).toArray();
+  return ok({ gang: { gangId, label: def.label, below: belowOf(power), grades: gradeList(def) }, items: members.map(characterSummary) });
+}
+
+/** Add, promote, demote or remove (grade null), with the same guards as setMember. */
+async function setGangMember(db, ctx, { gangId, citizenId, body }) {
+  const def = ctx.config.gangs.find((g) => g.gangId === gangId);
+  if (!def) return fail(404, 'unknown_gang', 'Unknown gang.');
+  const power = bossOverGang(ctx, def);
+  if (!power) return fail(403, 'boss_required', 'Only a boss of this gang can change its members.');
+  if (!CITIZEN_ID.test(String(citizenId))) return fail(400, 'invalid_target', 'A citizen ID is required.');
+  if (citizenId === ctx.character?.citizenId && !power.any) return fail(400, 'not_yourself', 'You cannot change your own grade.');
+  const character = await db.collection('characters').findOne({ citizenId });
+  if (!character) return fail(404, 'target_not_found', 'No citizen has that ID.');
+  if (ownCharacter(ctx, character)) return NOT_YOURS;
+  const grade = body?.grade;
+  const removing = grade === null;
+  if (!removing && (!Number.isInteger(grade) || !def.grades.some((g) => g.grade === grade))) return fail(400, 'invalid_grade', 'That grade does not exist.');
+  const current = character.gang?.name === gangId ? character.gang.grade ?? 0 : null;
+  if (removing && current === null) return fail(409, 'not_a_member', 'This citizen is not a member.');
+  if (!removing && character.gang?.name && character.gang.name !== gangId && !power.any) {
+    return fail(409, 'has_other_gang', 'This citizen is already in another gang.');
+  }
+  if (power.below !== undefined) {
+    if (current !== null && current >= power.below) return fail(403, 'rank_too_high', 'This member is at or above your grade.');
+    if (!removing && grade >= power.below) return fail(403, 'rank_too_high', 'You can only set grades below your own.');
+  }
+  const owner = await db.collection('accounts').findOne({ 'roblox.id': String(character.robloxId) });
+  const floor = owner?.roleCharacters?.[`gang:${gangId}`] === citizenId ? owner?.discordSync?.gangs?.[gangId] : undefined;
+  if (floor !== undefined && (removing || grade < floor)) {
+    return fail(403, 'discord_floor', 'Discord gives this player a higher grade; change their Discord role instead.', { floor });
+  }
+  const value = removing ? null : jobRecord(def, grade, { source: character.gang?.source === 'discord' && current !== null ? 'discord' : 'app' });
+  const unheld = removing ? [] : unheldGrant(ctx, 'gang', value);
+  if (unheld.length) return refuseUnheld(unheld);
+  await db.collection('characters').updateOne({ citizenId }, { $set: { gang: value } });
+  await audit(db, ctx.actor, removing ? 'gang_member_removed' : 'gang_member_set', { type: 'character', id: citizenId }, { gangId, before: current, after: removing ? null : grade }, text(body?.reason, 500) || null);
+  return ok({ member: characterSummary({ ...character, gang: value }) });
+}
+
 async function jobRoster(db, ctx, jobId) {
   const def = ctx.config.jobs.find((j) => j.jobId === jobId);
   if (!def) return fail(404, 'unknown_job', 'Unknown job.');
@@ -307,6 +373,7 @@ async function setMember(db, ctx, { jobId, citizenId, body }) {
   const firing = grade === null;
   if (!firing && (!Number.isInteger(grade) || !def.grades.some((g) => g.grade === grade))) return fail(400, 'invalid_grade', 'That grade does not exist.');
   const current = character.job?.name === jobId ? character.job.grade ?? 0 : null;
+  if (firing && current === null) return fail(409, 'not_a_member', 'This citizen does not work this job.');
   if (!firing && character.job?.name && character.job.name !== jobId && character.job.name !== 'unemployed' && !power.any) {
     return fail(409, 'has_other_job', 'This citizen already works another job.');
   }
@@ -449,6 +516,9 @@ module.exports = {
   moderate,
   assignGroup,
   jobRoster,
+  gangRoster,
+  setGangMember,
+  managed,
   setMember,
   adjustMoney,
   pickRoleCharacter,
