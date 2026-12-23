@@ -65,3 +65,17 @@ npm run test:rust
 New UI text goes through `t()` and `src/i18n/locales/`, never a new inline `language === 'ar'`.
 
 A PR that changes a contract (API, DB, IPC, module) says so in its description under **Handoffs**.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are GitHub issues on `ABDUALLAH-1/Night-Overlay-App`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
