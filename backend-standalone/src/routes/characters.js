@@ -25,6 +25,7 @@ const {
 } = require('../services/characterData');
 const { hashPin, isValidPin } = require('../services/pinHash');
 const { useItem } = require('../services/items');
+const { refuseDenied } = require('../middleware/permissions');
 const { createRateLimiter } = require('../middleware/rateLimiter');
 
 // PIN guesses are also capped per IP, on top of the per-character lock.
@@ -474,7 +475,10 @@ router.put('/api/player/character/:citizenId', protectedLimiter, requireAuth, as
  * Body: { type, amount, target? }. The server checks and moves the money and
  * answers with the character's balances afterwards.
  */
-router.post('/api/player/character/:citizenId/money/transaction', protectedLimiter, requireAuth, async (req, res) => {
+// Jail: the valet fee pays for taking a vehicle out, so it is refused with it.
+const valetDenied = refuseDenied('vehicle.spawn', (req) => req.body?.type === 'valet_fee');
+
+router.post('/api/player/character/:citizenId/money/transaction', protectedLimiter, requireAuth, valetDenied, async (req, res) => {
   const db = getDb();
   if (!db) return res.status(503).json({ error: 'database_unavailable' });
 
@@ -665,6 +669,8 @@ router.post(
   '/api/player/vehicle/:plate/state',
   protectedLimiter,
   requireAuth,
+  // Jail: no taking a vehicle out. Storing or impounding stays possible.
+  refuseDenied('vehicle.spawn', (req) => req.body?.state === 'out'),
   characterDataRoute('Vehicle state', (db, req) =>
     setVehicleState(db, {
       robloxId: req.robloxUser.id,

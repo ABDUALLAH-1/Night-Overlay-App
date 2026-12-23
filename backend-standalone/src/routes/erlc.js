@@ -8,7 +8,7 @@ const { fetchLiveServerData, runServerCommand } = require('../services/erlcServi
 const { erlcShiftEngine } = require('../services/erlcShiftEngine');
 const { erlcEventWorker } = require('../services/erlcEventWorker');
 const { protectedLimiter } = require('../middleware/rateLimiter');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, policeSuspended } = require('../middleware/auth');
 const { getDb } = require('../db');
 const { checkCommand, auditCommand, commandPermission, COMMAND_LEVELS } = require('../services/serverCommands');
 const { can } = require('../middleware/permissions');
@@ -34,7 +34,8 @@ async function seesWholeServer(req) {
   const db = getDb();
   if (!db) return false;
   const police = await findPoliceCharacter(db, req.robloxUser.id, req.citizen?.citizenId);
-  return Boolean(police);
+  // Suspended, fired or retired officers see only themselves.
+  return Boolean(police) && !(await policeSuspended(req));
 }
 
 async function requireStaffOrPolice(req, res, next) {

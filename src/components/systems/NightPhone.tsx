@@ -21,7 +21,8 @@ interface NightPhoneProps {
   ) => Promise<MoneyCallbackResult>;
   onPayFine?: (fineId: string) => Promise<MoneyCallbackResult>;
   onValetRequest?: (plate: string) => Promise<MoneyCallbackResult>;
-  onStartCall?: (phoneNumber: string) => void;
+  /** Returns false when the player may not call. */
+  onStartCall?: (phoneNumber: string) => boolean | void;
   onEndCall?: () => void;
 }
 
@@ -538,7 +539,7 @@ const NUI_HANDLERS: Record<string, Handler> = {
     const { onStartCall } = host.callbacks();
     if (!number) return fail('invalid_number');
     if (!onStartCall) return fail('not_supported');
-    onStartCall(number);
+    if (onStartCall(number) === false) return fail('not_allowed');
     return ok({ id: `call-${Date.now()}`, state: 'ringing', direction: 'outgoing', otherNumber: number, startedAt: Date.now() });
   },
   'calls:hangup': (_data, host) => {

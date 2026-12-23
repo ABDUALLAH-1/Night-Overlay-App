@@ -363,16 +363,20 @@ function requireCitizen(req, res, next) {
 }
 
 /**
- * True when the account's Discord modifiers deny police powers (Suspended
- * From Police). Only a deny counts, so officers whose grade predates the
- * grade ladder keep their access. Every police route checks it.
+ * True when the account's Discord modifiers take police powers away:
+ * Suspended From Police (a deny), or Fired / Retired From Police (a removed
+ * police job, whatever job the character still has stored). Officers whose
+ * grade predates the grade ladder keep their access. Every police route
+ * checks it.
  */
 async function policeSuspended(req) {
   if (!req.account) return false;
   const { permissionsOf } = require('./permissions');
   const { covers } = require('../services/permissions/engine');
   const perms = await permissionsOf(req);
-  return !perms.owner && perms.deny.some((key) => covers(key, 'police.powers'));
+  if (perms.owner) return false;
+  const removed = req.account.discordSync?.removeJobs || [];
+  return removed.some(isPoliceJob) || perms.deny.some((key) => covers(key, 'police.powers'));
 }
 
 /**

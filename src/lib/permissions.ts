@@ -153,6 +153,8 @@ export const permissionStore = {
     return () => listeners.delete(listener);
   },
   can: (key: string) => hasPermission(state.permissions, key, state.deny),
+  /** A Discord modifier (Jail, a suspension) takes this away, whatever else is granted. */
+  denies: (key: string) => matchesKey(state.deny, key),
 
   /** From the account answer at sign-in (account-level keys). */
   setFromAccount(account: unknown, citizenId: string | null = null) {

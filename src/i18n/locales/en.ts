@@ -300,6 +300,7 @@ export const en: TranslationSchema = {
       transaction_rejected: 'Transaction rejected',
     },
     phone_module: {
+      blocked_by_role: 'A role on your Discord account blocks this right now.',
       withdrew_amount_from_bank: 'Withdrew ${amount} from Bank',
       cash_withdrawal: 'Cash Withdrawal',
       withdrew_amount_from_account: 'Withdrew ${amount} from account',
