@@ -293,6 +293,8 @@ export const ar: TranslationSchema = {
       wire_transfer_failed: 'فشلت عملية التحويل البنكي',
     },
     mdt_module: {
+      read_only: 'قراءة فقط: رتبتك تقدر تشوف الـ MDT ومتقدرش تغيّر فيه.',
+      not_allowed: 'رتبتك مش مسموح لها تعمل كده.',
       new_citation_issued: 'مخالفة مرورية جديدة',
     },
     vehicle_shop_module: {

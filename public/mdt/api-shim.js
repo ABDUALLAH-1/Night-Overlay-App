@@ -49,6 +49,48 @@
     }
   }
 
+  // Which key each change needs. Anything else that changes data needs mdt.write.
+  // The overlay lists the keys the officer holds on the iframe element; the
+  // server still checks every action, this only stops the obvious ones early.
+  const EVENT_KEY = {
+    issueWarrant: 'mdt.warrant.issue',
+    closeWarrant: 'mdt.warrant.issue',
+    giveCitation: 'fines.issue',
+  };
+  const UI_EVENT =
+    /^(closeUI|setVisible|setTopBarHover|toggleDuty|login|logout|signOut|radioPTT|radioConfig|syncAwareness|setWaypoint|routeToDispatch|generateReportId)$/;
+
+  function refusal(event) {
+    if (!event || READ_EVENT.test(event) || UI_EVENT.test(event)) return null;
+    let held;
+    let message;
+    try {
+      const frame = window.frameElement;
+      held = frame && frame.getAttribute('data-mdt-keys');
+      message = frame && frame.getAttribute('data-mdt-refusal');
+    } catch {
+      return null;
+    }
+    if (held === null || held === undefined) return null;
+    if (held.split(' ').includes(EVENT_KEY[event] || 'mdt.write')) return null;
+    return jsonResponse({ success: false, error: 'permission_denied', message: message || 'Not allowed.' }, 200);
+  }
+
+  // Which of the account's characters is at the terminal, so the server applies
+  // that character's rank and not another police character's.
+  function asActiveCharacter(init) {
+    let citizen = null;
+    try {
+      citizen = window.frameElement && window.frameElement.getAttribute('data-mdt-citizen');
+    } catch {
+      /* no parent frame */
+    }
+    if (!citizen) return init;
+    const headers = new Headers((init && init.headers) || {});
+    headers.set('X-NightOS-Citizen', citizen);
+    return { ...init, headers };
+  }
+
   function jsonResponse(body, status) {
     return new Response(JSON.stringify(body), {
       status,
@@ -93,7 +135,9 @@
           : input && input.url;
     const next = raw ? rewrite(raw) : null;
     if (!next) return nativeFetch(input, init);
-    return forward(next, init, eventOf(init));
+    const event = eventOf(init);
+    const refused = refusal(event);
+    return refused ? Promise.resolve(refused) : forward(next, asActiveCharacter(init), event);
   };
 
   function PatchedEventSource(url, config) {

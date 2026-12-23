@@ -293,6 +293,8 @@ export interface TranslationSchema {
       wire_transfer_failed: string;
     };
     mdt_module: {
+      read_only: string;
+      not_allowed: string;
       new_citation_issued: string;
     };
     vehicle_shop_module: {

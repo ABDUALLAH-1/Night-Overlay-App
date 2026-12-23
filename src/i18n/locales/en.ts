@@ -293,6 +293,8 @@ export const en: TranslationSchema = {
       wire_transfer_failed: 'Wire transfer failed',
     },
     mdt_module: {
+      read_only: 'Read only: your grade can view the MDT but not change it.',
+      not_allowed: "Your grade isn't allowed to do this.",
       new_citation_issued: 'New Citation Issued',
     },
     vehicle_shop_module: {
