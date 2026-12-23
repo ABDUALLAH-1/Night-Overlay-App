@@ -551,6 +551,12 @@ export const en: TranslationSchema = {
     priority_request: 'Request a priority',
   },
   admin: {
+    error_own_character: "You can't give items to your own characters.",
+    char_set_items: 'Items',
+    char_item_op: 'Give or take',
+    char_item_give: 'Give',
+    char_item_take: 'Take',
+    char_item_count: 'Amount',
     map_search: 'Search roles',
     map_unmapped_only: 'Unmapped only ({count})',
     map_resync: 'Re-sync everyone',

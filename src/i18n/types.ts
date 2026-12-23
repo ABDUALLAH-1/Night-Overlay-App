@@ -551,6 +551,12 @@ export interface TranslationSchema {
     priority_request: string;
   };
   admin: {
+    error_own_character: string;
+    char_set_items: string;
+    char_item_op: string;
+    char_item_give: string;
+    char_item_take: string;
+    char_item_count: string;
     map_search: string;
     map_unmapped_only: string;
     map_resync: string;

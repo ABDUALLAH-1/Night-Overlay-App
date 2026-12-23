@@ -3,10 +3,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useTranslation } from '@/i18n';
 import { usePermissions } from '@/lib/permissions';
-import { dashboardApi, rolesApi, type PlayerCharacter } from '@/lib/adminApi';
+import { adminApi, dashboardApi, rolesApi, type PlayerCharacter } from '@/lib/adminApi';
 import { failureText, useApi, useLocalLabel } from '../common';
 
-type Mode = 'job' | 'gang' | 'money';
+type Mode = 'job' | 'gang' | 'money' | 'items';
 const NONE = '';
 const SELECT = 'h-8 rounded-md border border-border bg-card px-2 text-xs text-foreground';
 
@@ -17,9 +17,16 @@ const SELECT = 'h-8 rounded-md border border-border bg-card px-2 text-xs text-fo
  */
 export function CharacterActions({ c, onDone }: { c: PlayerCharacter; onDone: () => void }) {
   const { t } = useTranslation();
-  const { can } = usePermissions();
+  const { can, permissions } = usePermissions();
   const [mode, setMode] = useState<Mode | null>(null);
-  const modes = (['job', 'gang', 'money'] as Mode[]).filter((m) => can(m === 'money' ? 'money.adjust' : 'jobs.assign.any'));
+  const allowed: Record<Mode, boolean> = {
+    job: can('jobs.assign.any'),
+    gang: can('jobs.assign.any'),
+    money: can('money.adjust'),
+    // Grant and remove keys are per category; any one of them shows the form.
+    items: permissions.some((k) => k === '*' || k.startsWith('items.grant.') || k.startsWith('items.remove.') || k === 'items.*'),
+  };
+  const modes = (['job', 'gang', 'money', 'items'] as Mode[]).filter((m) => allowed[m]);
   if (modes.length === 0) return null;
 
   return (
@@ -38,6 +45,7 @@ export function CharacterActions({ c, onDone }: { c: PlayerCharacter; onDone: ()
         ))}
       </div>
       {mode === 'money' && <MoneyForm c={c} onDone={onDone} onCancel={() => setMode(null)} />}
+      {mode === 'items' && <ItemsForm c={c} onCancel={() => setMode(null)} />}
       {(mode === 'job' || mode === 'gang') && (
         <GroupForm key={mode} kind={mode} c={c} onDone={onDone} onCancel={() => setMode(null)} />
       )}
@@ -211,5 +219,80 @@ function MoneyForm({ c, onDone, onCancel }: { c: PlayerCharacter; onDone: () => 
         className="h-8 text-xs flex-1 min-w-[180px]"
       />
     </FormShell>
+  );
+}
+
+/** Give or take an item. The server checks the key for the item's category. */
+function ItemsForm({ c, onCancel }: { c: PlayerCharacter; onCancel: () => void }) {
+  const { t, language } = useTranslation();
+  const { can } = usePermissions();
+  const catalogue = useApi(() => adminApi.catalogue(), []);
+  const held = useApi(() => adminApi.characterItems(c.citizenId), [c.citizenId]);
+  const [op, setOp] = useState<'grant' | 'remove'>('grant');
+  const [itemId, setItemId] = useState('');
+  const [amount, setAmount] = useState('1');
+  const [reason, setReason] = useState('');
+  const { busy, result, run } = useSubmit(() => void held.reload());
+
+  const name = (i: { label: string; labelAr?: string }) => (language === 'en' ? i.label : i.labelAr || i.label);
+  const items = (catalogue.data?.items ?? []).filter((i) => can(`items.${op}.${i.category}`) || can(`items.${op}.any`));
+  const chosen = items.some((i) => i.itemId === itemId) ? itemId : (items[0]?.itemId ?? '');
+  const count = Number(amount);
+  const slots = (held.data?.items ?? []).filter((s) => s !== null);
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="text-xs text-muted-foreground">
+        <span>{t('admin.player_inventory')}: </span>
+        {held.error ? (
+          <span className="text-destructive">{failureText(t, held.error)}</span>
+        ) : !held.data ? (
+          '…'
+        ) : slots.length === 0 ? (
+          t('admin.none')
+        ) : (
+          slots.map((s, n) => (
+            <span key={n} className="me-2 text-foreground">
+              {s.label} ×{s.count}
+            </span>
+          ))
+        )}
+      </div>
+      {catalogue.error && <p className="text-xs text-destructive">{failureText(t, catalogue.error)}</p>}
+      <FormShell
+        busy={busy}
+        canSubmit={chosen !== '' && Number.isInteger(count) && count > 0 && reason.trim().length >= 3}
+        result={result}
+        onCancel={onCancel}
+        onSubmit={() =>
+          void run(() => adminApi.changeItems(c.citizenId, op, { itemId: chosen, amount: count, reason: reason.trim() }))
+        }
+      >
+        <select aria-label={t('admin.char_item_op')} value={op} onChange={(e) => setOp(e.target.value === 'remove' ? 'remove' : 'grant')} className={SELECT}>
+          <option value="grant">{t('admin.char_item_give')}</option>
+          <option value="remove">{t('admin.char_item_take')}</option>
+        </select>
+        <select aria-label={t('admin.item_name')} value={chosen} onChange={(e) => setItemId(e.target.value)} className={SELECT}>
+          {items.map((i) => (
+            <option key={i.itemId} value={i.itemId}>
+              {name(i)}
+            </option>
+          ))}
+        </select>
+        <Input
+          aria-label={t('admin.char_item_count')}
+          value={amount}
+          onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))}
+          className="h-8 text-xs w-20"
+          inputMode="numeric"
+        />
+        <Input
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder={t('admin.reason')}
+          className="h-8 text-xs flex-1 min-w-[180px]"
+        />
+      </FormShell>
+    </div>
   );
 }

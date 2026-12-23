@@ -11,13 +11,18 @@ export type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; 
 export async function apiRequest<T>(
   method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
-  body?: unknown
+  body?: unknown,
+  /** The active character, for routes that act as it (boss menus). */
+  citizenId?: string | null
 ): Promise<ApiResult<T>> {
   let res: Response;
   try {
     res = await fetch(path, {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers: {
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(citizenId ? { 'X-NightOS-Citizen': citizenId } : {}),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -37,12 +42,26 @@ export async function apiRequest<T>(
 
 const enc = encodeURIComponent;
 
+export interface PublicItem {
+  itemId: string;
+  label: string;
+  labelAr?: string;
+  category: string;
+}
+
 export interface InventoryAnswer {
   items?: (InventoryItem | null)[];
   revision?: string | null;
 }
 
 export const adminApi = {
+  /** A character's 24 slots (`admin.players.view`). */
+  characterItems: (citizenId: string) =>
+    apiRequest<InventoryAnswer>('GET', `/api/admin/characters/${enc(citizenId)}/items`),
+
+  /** The item catalogue, readable by any session. */
+  catalogue: () => apiRequest<{ items: PublicItem[] }>('GET', '/api/items'),
+
   /** Staff: give or take items (`items.grant.<category>` / `items.remove.<category>`). */
   changeItems: (
     citizenId: string,
