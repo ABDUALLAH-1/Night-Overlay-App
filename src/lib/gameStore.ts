@@ -77,7 +77,7 @@ function notify() {
   listeners.forEach((listener) => listener());
 }
 
-type MoneyTransactionType = 'withdraw' | 'deposit' | 'transfer' | 'fine_payment' | 'valet_fee' | 'dev_grant';
+type MoneyTransactionType = 'withdraw' | 'deposit' | 'transfer' | 'fine_payment' | 'dev_grant';
 
 export interface MoneyResult {
   success: boolean;
@@ -165,31 +165,6 @@ function persistInventory(citizenId: string | undefined) {
 let lastMoneyRequest = 0;
 const lastAppliedMoneyRequest = new Map<string, number>();
 
-/** Mirrors the server's fee (services/moneyTransactions.js), which is the one charged. */
-export const VALET_FEE = 250;
-const BANK_UNREACHABLE = 'Bank server unreachable';
-
-async function postVehicleState(plate: string, vehicleState: OwnedVehicle['state']): Promise<{ success: boolean; error?: string }> {
-  try {
-    const response = await fetch(`/api/player/vehicle/${encodeURIComponent(plate)}/state`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-nightos-client': 'desktop' },
-      body: JSON.stringify({ state: vehicleState }),
-    });
-    const body = await response.json().catch(() => ({}));
-    return response.ok ? { success: true } : { success: false, error: body.error || 'request_failed' };
-  } catch {
-    return { success: false, error: 'request_failed' };
-  }
-}
-
-function setLocalVehicle(citizenId: string, plate: string, vehicleState: OwnedVehicle['state']) {
-  updateCharacterWhere(
-    (c) => c.citizenId === citizenId,
-    (c) => ({ ...c, vehicles: (c.vehicles || []).map((v) => (v.plate === plate ? { ...v, state: vehicleState } : v)) })
-  );
-}
-
 /**
  * The server checks the balance and moves the money; the store only adopts
  * the balances it answers with, so the client never decides a balance.
@@ -214,7 +189,7 @@ async function postMoneyTransaction(tx: {
     });
     body = await response.json().catch(() => ({}));
   } catch {
-    return { success: false, error: BANK_UNREACHABLE };
+    return { success: false, error: 'Bank server unreachable' };
   }
 
   // A refused transfer that was refunded still reports the current balances.
@@ -238,30 +213,6 @@ export function isPoliceJob(job: CharacterJob | string | undefined | null): bool
   if (!job) return false;
   const id = String(typeof job === 'string' ? job : (job.name ?? '')).trim().toLowerCase();
   return id !== '' && POLICE_JOB_IDS.includes(id);
-}
-
-let valetOrder: { plate: string; result: Promise<{ success: boolean; error?: string }> } | null = null;
-
-async function deliverByValet(plate: string): Promise<{ success: boolean; error?: string }> {
-  const char = gameStore.getActiveCharacter();
-  const vehicle = (char.vehicles || []).find((v) => v.plate === plate);
-  if (!vehicle) return { success: false, error: 'vehicle_not_found' };
-  if (vehicle.state === 'impounded') return { success: false, error: 'vehicle_impounded' };
-  if (char.bank < VALET_FEE) return { success: false, error: 'insufficient_funds' };
-
-  const moved = await postVehicleState(plate, 'out');
-  if (!moved.success) {
-    if (moved.error === 'vehicle_impounded') setLocalVehicle(char.citizenId, plate, 'impounded');
-    return moved;
-  }
-  const paid = await postMoneyTransaction({ type: 'valet_fee' });
-  // With no answer the fee may have been taken, so the car stays delivered.
-  if (!paid.success && paid.error !== BANK_UNREACHABLE) {
-    await postVehicleState(plate, vehicle.state);
-    return { success: false, error: paid.error };
-  }
-  setLocalVehicle(char.citizenId, plate, 'out');
-  return { success: paid.success, error: paid.error };
 }
 
 export const gameStore = {
@@ -643,22 +594,6 @@ export const gameStore = {
     }
   },
 
-  /**
-   * Phone valet. The car moves first and the fee is taken after, so a car the
-   * server will not move (impounded, jail) is never paid for.
-   */
-  requestValet: (plate: string): Promise<{ success: boolean; error?: string }> => {
-    // One order at a time: a second call would be charged again.
-    if (valetOrder) {
-      return valetOrder.plate === plate ? valetOrder.result : Promise.resolve({ success: false, error: 'valet_busy' });
-    }
-    const result = deliverByValet(plate).finally(() => {
-      valetOrder = null;
-    });
-    valetOrder = { plate, result };
-    return result;
-  },
-
   /** Development servers only; production refuses it. */
   grantDevCash: (amount: number): Promise<MoneyResult> => {
     const validAmount = sanitizeAmount(amount);
@@ -890,7 +825,6 @@ export function useGameStore() {
     depositMoney: gameStore.depositMoney,
     transferMoney: gameStore.transferMoney,
     payFine: gameStore.payFine,
-    requestValet: gameStore.requestValet,
     grantDevCash: gameStore.grantDevCash,
     refreshFines: gameStore.refreshFines,
     purchaseVehicle: gameStore.purchaseVehicle,

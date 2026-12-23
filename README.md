@@ -22,7 +22,7 @@ A high-performance, transparent **Windows Desktop Overlay Application** built fo
 | Subsystem | Keybind / Trigger | Description | Technology |
 |---|---|---|---|
 | **Voice Engine** | `V` (Proximity), `G` (Radio PTT) | 2D Proximity Spatial Audio, Telephone bandpass, Police Radio VHF crunch & dual-routing | LiveKit + Web Audio API + Rust keyboard hook (radio PTT) |
-| **Night Phone** | `F1` *(Req. Item)* | Smartphone OS (Dynamic Island, Maze Bank, Valet Garage, Live Calls, SMS, Camera Viewfinder) | Vue 3 app in an iframe (`public/phone`) |
+| **Night Phone** | `F1` *(Req. Item)* | Smartphone OS (Dynamic Island, Maze Bank, Garage, Live Calls, SMS, Camera Viewfinder) | Vue 3 app in an iframe (`public/phone`) |
 | **Tactical Radio** | `F5` *(Req. Item)* | Realistic walkie-talkie chassis with LCD channel display, active transmissions & PTT | React app in an iframe (`public/radio`) + LiveKit |
 | **Police Hub** | `F10` *(Police Only)* | Department roster, on-duty status switcher, real-time SSE officer tracking | React 19 + Tailwind CSS (Native) |
 | **Police MDT** | `F6` *(Police Only)* | Tactical Police Terminal: 911 Dispatch, Citizens DB, Vehicles, BOLOs, Warrants, Incidents | Svelte app in an iframe (`public/mdt`) |
