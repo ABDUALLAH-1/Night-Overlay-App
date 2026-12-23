@@ -51,6 +51,8 @@ const INDEXES = {
     [{ status: 1, createdAt: -1 }],
     [{ 'suspects.citizenId': 1 }],
     [{ 'createdBy.name': 1 }],
+    // A citizen's charge history is read from the reports that name them.
+    [{ 'charges.citizenId': 1, createdAt: -1 }],
   ],
   mdt_warrants: [
     [{ status: 1, createdAt: -1 }],
@@ -68,6 +70,17 @@ const INDEXES = {
     [{ type: 1, subjectId: 1, status: 1 }],
   ],
   mdt_jail_records: [[{ recordId: 1 }, { unique: true }], [{ citizenId: 1, createdAt: -1 }]],
+  // The penal code. Deleting a charge only deactivates it.
+  mdt_charges: [[{ code: 1 }, { unique: true }]],
+  // One document per impound, kept as history; the vehicle only carries its state.
+  vehicle_impounds: [
+    [{ impoundId: 1 }, { unique: true }],
+    // A vehicle is held at most once, even when two officers impound it at once.
+    [{ plate: 1 }, { unique: true, partialFilterExpression: { status: 'held' } }],
+    [{ plate: 1, createdAt: -1 }],
+    [{ status: 1, createdAt: -1 }],
+    [{ ownerCitizenId: 1, status: 1 }],
+  ],
   phone_data: [[{ deviceId: 1, namespace: 1 }, { unique: true }], [{ citizenId: 1 }]],
   map_regions: [[{ regionId: 1 }, { unique: true }]],
   map_interactives: [[{ pointId: 1 }, { unique: true }]],
@@ -127,6 +140,22 @@ const VALIDATORS = {
       cash: int(0, 1e12),
       bank: int(0, 1e12),
       pin: str(8),
+      // Written by the MDT only; kept out of `metadata`, which the player can replace.
+      mdtNotes: {
+        bsonType: 'object',
+        required: ['text', 'updatedBy', 'updatedAt'],
+        properties: { text: str(2000), updatedBy: officer, updatedAt: date },
+      },
+      licences: {
+        bsonType: 'object',
+        properties: {
+          driver: {
+            bsonType: 'object',
+            required: ['valid', 'updatedBy', 'updatedAt'],
+            properties: { valid: { bsonType: 'bool' }, updatedBy: officer, updatedAt: date },
+          },
+        },
+      },
       createdAt: date,
     },
   },
@@ -154,6 +183,47 @@ const VALIDATORS = {
   mdt_reports: {
     required: ['reportId', 'createdBy', 'createdAt'],
     properties: { reportId: str(40), title: str(150), content: str(20000), createdBy: officer, createdAt: date },
+  },
+  mdt_charges: {
+    required: ['code', 'label', 'type', 'fine', 'time', 'active', 'createdBy', 'createdAt'],
+    properties: {
+      code: str(20),
+      label: str(120),
+      type: { enum: ['felony', 'misdemeanor', 'infraction'] },
+      category: str(60),
+      fine: int(0, 1_000_000),
+      time: int(0, 1000),
+      color: str(7),
+      description: str(500),
+      active: { bsonType: 'bool' },
+      createdBy: officer,
+      updatedBy: officer,
+      createdAt: date,
+    },
+  },
+  vehicle_impounds: {
+    required: ['impoundId', 'plate', 'ownerCitizenId', 'status', 'reason', 'lot', 'fee', 'holdType', 'impoundedBy', 'createdAt'],
+    properties: {
+      impoundId: str(40),
+      plate: str(12),
+      ownerCitizenId: str(12),
+      status: { enum: ['held', 'released'] },
+      reason: str(200),
+      lot: str(40),
+      fee: int(0, 1_000_000),
+      fineId: str(64),
+      holdType: { enum: ['immediate', 'timed', 'indefinite'] },
+      holdUntil: date,
+      notes: str(2000),
+      photo: str(500),
+      reportId: str(40),
+      impoundedBy: officer,
+      releasedBy: officer,
+      releasedAt: date,
+      releaseReason: str(200),
+      override: { bsonType: 'bool' },
+      createdAt: date,
+    },
   },
   phone_data: {
     required: ['deviceId', 'namespace', 'updatedAt'],
