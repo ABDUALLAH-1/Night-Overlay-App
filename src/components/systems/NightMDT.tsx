@@ -5,6 +5,11 @@ import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
 import { Button } from '@/components/ui/button';
 import { isPanelKeybind } from '@/lib/settingsStore';
+import { usePermissions } from '@/lib/permissions';
+import { useTranslation } from '@/i18n';
+
+/** The keys the terminal's changes can need (see public/mdt/api-shim.js). */
+const MDT_WRITE_KEYS = ['mdt.write', 'mdt.warrant.issue', 'fines.issue'];
 
 /** A fine the server saved after a citation was given in the MDT. */
 export interface IssuedFine {
@@ -72,6 +77,12 @@ const isMdtFrameCloseKey = (e: KeyboardEvent) => isMdtCloseKey(e) || isPanelKeyb
 export function NightMDT({ isOpen, onClose, onFineIssued }: NightMDTProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const { t } = useTranslation();
+  const { permissions, can } = usePermissions();
+  // Without keys from the server (older backend, offline) nothing is limited
+  // here; the server still refuses what the officer may not do.
+  const heldKeys = permissions.length ? MDT_WRITE_KEYS.filter(can) : null;
+  const readOnly = heldKeys !== null && heldKeys.length === 0;
 
   useRegisterWidgetRect('mdt-window', isOpen, containerRef);
 
@@ -154,10 +165,18 @@ export function NightMDT({ isOpen, onClose, onFineIssued }: NightMDTProps) {
             <X className="size-3.5" />
           </Button>
 
+          {readOnly && (
+            <div role="status" className="shrink-0 border-b border-border bg-amber-500/15 px-3 py-1.5 text-center text-xs text-amber-300">
+              {t('ui.mdt_module.read_only')}
+            </div>
+          )}
+
           {/* Iframe directly loading NightMDT without any portal wrapper */}
-          <div className="relative w-full h-full bg-[#080a0e] overflow-hidden">
+          <div className="relative w-full flex-1 min-h-0 bg-[#080a0e] overflow-hidden">
             <iframe
               ref={iframeRef}
+              data-mdt-keys={heldKeys?.join(' ')}
+              data-mdt-refusal={t('ui.mdt_module.not_allowed')}
               src="./mdt/index.html#/mdt"
               className="w-full h-full border-none"
               title="NightMDT • NightOS"

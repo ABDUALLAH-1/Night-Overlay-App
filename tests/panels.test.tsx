@@ -4,6 +4,7 @@
  */
 import './helpers/dom-setup';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast } from 'sonner';
@@ -857,6 +858,38 @@ await test('phone: a jailed player cannot dial or call a vehicle; others can', a
     permissionStore.clear();
     await act(async () => r.unmount());
   }
+});
+
+// ─── MDT: actions follow the officer's keys ─────────────────────────────────
+await test('mdt shim: a change needing a key the officer lacks is refused before it is sent', async () => {
+  const sent: string[] = [];
+  const attrs: Record<string, string> = {};
+  const fake = {
+    frameElement: { getAttribute: (n: string) => attrs[n] ?? null },
+    fetch: async (_u: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)).event);
+      return new Response(JSON.stringify({ success: true }));
+    },
+    EventSource: Object.assign(function () {}, { prototype: {} }),
+  } as unknown as { fetch: (u: string, i: RequestInit) => Promise<Response> };
+  new Function('window', 'location', readFileSync('public/mdt/api-shim.js', 'utf8'))(fake, {
+    href: 'http://127.0.0.1/mdt/index.html',
+    origin: 'http://127.0.0.1',
+  });
+  const act_ = async (event: string) =>
+    (await (await fake.fetch('http://127.0.0.1:8787/api/action', { method: 'POST', body: JSON.stringify({ event }) })).json()).success;
+
+  attrs['data-mdt-keys'] = '';
+  attrs['data-mdt-refusal'] = 'no';
+  assert.equal(await act_('getReports'), true, 'a cadet reads');
+  for (const e of ['saveReport', 'createBolo', 'giveCitation', 'issueWarrant', 'sendToJail']) assert.equal(await act_(e), false, e);
+  assert.deepEqual(sent, ['getReports']);
+  attrs['data-mdt-keys'] = 'mdt.write fines.issue';
+  assert.equal(await act_('saveReport'), true);
+  assert.equal(await act_('giveCitation'), true);
+  assert.equal(await act_('closeWarrant'), false, 'an officer cannot close warrants');
+  delete attrs['data-mdt-keys'];
+  assert.equal(await act_('issueWarrant'), true, 'without keys the server decides');
 });
 
 console.log(`panel behaviour: ${passed} passed`);
