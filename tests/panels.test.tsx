@@ -1069,4 +1069,23 @@ await test('phone: the handset last used is the one opened; another one starts o
   }
 });
 
+await test('give: only nearby players are offered and a refusal is explained', async () => {
+  const character = gameStore.getActiveCharacter();
+  const before = { ...character };
+  Object.assign(character, { citizenId: '1001', inventory: [{ id: 'w1', name: 'water', label: 'Water', count: 2, icon: 'x', weight: 1 }] });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ success: true, players: [{ citizenId: '2002', name: 'Sam', distance: 3 }] }))) as typeof fetch;
+  try {
+    const res = await gameStore.nearbyPlayers();
+    assert.deepEqual(res.players.map((p) => p.citizenId), ['2002']);
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ success: false, error: 'position_unavailable' }), { status: 503 })) as typeof fetch;
+    assert.deepEqual(await gameStore.nearbyPlayers(), { success: false, players: [], code: 'position_unavailable' });
+  } finally {
+    globalThis.fetch = realFetch;
+    Object.assign(character, before);
+  }
+});
+
 console.log(`panel behaviour: ${passed} passed`);

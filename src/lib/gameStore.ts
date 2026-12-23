@@ -215,6 +215,12 @@ export function isPoliceJob(job: CharacterJob | string | undefined | null): bool
   return id !== '' && POLICE_JOB_IDS.includes(id);
 }
 
+export interface NearbyPlayer {
+  citizenId: string;
+  name: string;
+  distance: number;
+}
+
 export const gameStore = {
   // Snapshot getter for useSyncExternalStore
   getState: (): GameStoreState => state,
@@ -718,7 +724,7 @@ export const gameStore = {
     targetCitizenId: string,
     slotIndex: number,
     amount = 1
-  ): Promise<{ success: boolean; error?: string }> => {
+  ): Promise<{ success: boolean; error?: string; code?: string }> => {
     const char = gameStore.getActiveCharacter();
     if (!char.citizenId) return { success: false, error: 'No active character' };
     if (char.citizenId === targetCitizenId) return { success: false, error: 'Cannot transfer to yourself' };
@@ -735,9 +741,26 @@ export const gameStore = {
     try {
       const res = await window.nightosAPI.db.transferItem(char.citizenId, targetCitizenId, slotIndex, safeAmount);
       if (res.success) adoptServerInventory(char.citizenId, res.items, res.revision);
-      return { success: res.success, error: res.error };
+      return { success: res.success, error: res.error, code: res.code };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Transfer failed' };
+    }
+  },
+
+  /** Who stands close enough in the game to be given an item. The server decides. */
+  nearbyPlayers: async (): Promise<{ success: boolean; players: NearbyPlayer[]; code?: string }> => {
+    const char = gameStore.getActiveCharacter();
+    try {
+      const response = await fetch(`/api/player/character/${encodeURIComponent(char.citizenId)}/inventory/nearby`, {
+        headers: { 'x-nightos-client': 'desktop' },
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || !Array.isArray(body.players)) {
+        return { success: false, players: [], code: typeof body.error === 'string' ? body.error : undefined };
+      }
+      return { success: true, players: body.players };
+    } catch {
+      return { success: false, players: [] };
     }
   },
 
@@ -837,6 +860,7 @@ export function useGameStore() {
     syncFromMongo: gameStore.syncFromMongo,
     pinSaved: gameStore.pinSaved,
     transferInventoryItem: gameStore.transferInventoryItem,
+    nearbyPlayers: gameStore.nearbyPlayers,
     resetSession: gameStore.resetSession,
   };
 }
