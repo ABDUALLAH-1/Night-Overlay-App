@@ -6,6 +6,8 @@
 // bundle reads. Records are never physically deleted.
 // ============================================================
 
+const { currentConfig } = require('./permissions/store');
+const { effectivePermissions, hasPermission, covers, jobOf } = require('./permissions/engine');
 const crypto = require('node:crypto');
 const { isPoliceJob } = require('../middleware/auth');
 const { issueFine } = require('./fines');
@@ -151,12 +153,13 @@ function displayName(character) {
   return `${first} ${last}`.trim();
 }
 
-async function findOfficer(db, robloxId) {
+/** The account's police characters, lowest grade first. */
+async function policeCharacters(db, robloxId) {
   const characters = await db
     .collection('characters')
     .find({ robloxId }, { projection: { ...CITIZEN_PROJECTION, robloxId: 1 } })
     .toArray();
-  return characters.find((c) => isPoliceJob(c.job)) || null;
+  return characters.filter((c) => isPoliceJob(c.job)).sort((a, b) => (Number(a.job?.grade) || 0) - (Number(b.job?.grade) || 0));
 }
 
 // ------------------------------------------------------------ citizens
@@ -867,6 +870,34 @@ const HANDLERS = {
   sendToJail,
 };
 
+// The permission each event needs; every other handled event reads (mdt.read).
+const EVENT_KEYS = {
+  saveReport: 'mdt.write',
+  createReport: 'mdt.write',
+  updateReport: 'mdt.write',
+  deleteReport: 'mdt.write',
+  createBolo: 'mdt.write',
+  updateBoloStatus: 'mdt.write',
+  deleteBolo: 'mdt.write',
+  sendToJail: 'mdt.write',
+  issueWarrant: 'mdt.warrant.issue',
+  closeWarrant: 'mdt.warrant.issue',
+  giveCitation: 'fines.issue',
+};
+
+/**
+ * True when this officer character may use `key`. Officers whose job isn't in
+ * the permission config, or who were saved without a grade, predate the grade
+ * ladder: they keep their access unless a Discord role denies the key.
+ */
+function officerAllowed(character, key, account = null, ownerDiscordIds = []) {
+  const config = currentConfig();
+  const perms = effectivePermissions(config, { account, character, ownerDiscordIds });
+  const graded = jobOf(config, character?.job?.name) && character?.job?.grade !== undefined && character?.job?.grade !== null;
+  if (graded || perms.owner) return hasPermission(perms, key);
+  return !perms.deny.some((pattern) => covers(pattern, key));
+}
+
 // Events that read or only drive the bundle's own UI; unimplemented ones are
 // acknowledged. Every other unimplemented event would be a write, and is
 // refused so the terminal never shows unsaved work as saved.
@@ -880,12 +911,17 @@ const UI_EVENTS = new Set([
  * Runs one MDT action for the account `robloxId`. Returns { status, body }
  * for the route to send.
  */
-async function handleMdtAction(db, robloxId, event, data) {
+async function handleMdtAction(db, robloxId, event, data, { account = null, ownerDiscordIds = [], citizenId = null } = {}) {
   if (typeof event !== 'string' || !/^[A-Za-z]{1,60}$/.test(event)) return badInput('Unknown event.');
   if (data != null && !isPlainObject(data)) return badInput('Event data must be an object.');
   const input = data || {};
 
-  const officer = await findOfficer(db, robloxId);
+  // The active character (verified by requireAuth) acts alone. When the caller
+  // names none, only what every police character on the account may do is
+  // allowed, so a cadet can't borrow a chief's rank.
+  const police = await policeCharacters(db, robloxId);
+  const acting = citizenId ? police.filter((c) => String(c.citizenId) === String(citizenId)) : police;
+  const officer = acting[0];
   if (!officer) return fail(403, 'police_required', 'Only law enforcement officers may use the MDT.');
 
   const handler = Object.hasOwn(HANDLERS, event) ? HANDLERS[event] : null;
@@ -894,7 +930,15 @@ async function handleMdtAction(db, robloxId, event, data) {
     return fail(501, 'not_supported', 'This MDT action is not available yet.');
   }
 
+  const allowed = (key) => acting.every((c) => officerAllowed(c, key, account, ownerDiscordIds));
+  const needed = EVENT_KEYS[event] || 'mdt.read';
+  if (!allowed(needed)) return fail(403, 'permission_required', 'Your rank does not allow this.');
+
   try {
+    // The terminal shows its "close warrant" button only with this entry.
+    if (handler === HANDLERS.checkAuth || handler === HANDLERS.getMyPermissions) {
+      return ok({ ...authState(officer), permissions: allowed('mdt.warrant.issue') ? ['warrants_close'] : [] });
+    }
     return await handler(db, officer, input);
   } catch (err) {
     if (err instanceof InputError) return badInput(err.message);
@@ -902,4 +946,4 @@ async function handleMdtAction(db, robloxId, event, data) {
   }
 }
 
-module.exports = { handleMdtAction };
+module.exports = { handleMdtAction, officerAllowed };

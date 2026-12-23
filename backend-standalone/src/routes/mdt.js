@@ -6,17 +6,31 @@
 const express = require('express');
 const { getDb } = require('../db');
 const { requireAuth, requireCitizen, requirePolice, policeSuspended } = require('../middleware/auth');
-const { handleMdtAction } = require('../services/mdtStore');
+const { handleMdtAction, officerAllowed } = require('../services/mdtStore');
+const { getPermissionConfig } = require('../services/permissions/store');
+const { getAuthConfig } = require('../config');
 const { protectedLimiter } = require('../middleware/rateLimiter');
 const logger = require('../logger');
 
 const router = express.Router();
 
+/** After requirePolice: the officer's rank must still hold mdt.read. */
+async function requireMdtRead(req, res, next) {
+  try {
+    await getPermissionConfig(getDb());
+    if (officerAllowed(req.citizen, 'mdt.read', req.account, getAuthConfig().ownerDiscordIds)) return next();
+  } catch (err) {
+    logger.error('[MDT] Permission check failed:', { error: err.message }, req.id);
+    return res.status(500).json({ error: 'internal_error' });
+  }
+  res.status(403).json({ error: 'permission_required', permission: 'mdt.read', message: 'Your rank does not allow this.' });
+}
+
 /**
  * GET /api/mdt/incidents
  * Read-only police incidents/reports
  */
-router.get('/api/mdt/incidents', protectedLimiter, requireAuth, requireCitizen, requirePolice, async (req, res) => {
+router.get('/api/mdt/incidents', protectedLimiter, requireAuth, requireCitizen, requirePolice, requireMdtRead, async (req, res) => {
   const db = getDb();
   if (!db) return res.status(503).json({ error: 'database_unavailable' });
 
@@ -33,7 +47,7 @@ router.get('/api/mdt/incidents', protectedLimiter, requireAuth, requireCitizen, 
  * GET /api/mdt/warrants
  * Read-only active arrest warrants
  */
-router.get('/api/mdt/warrants', protectedLimiter, requireAuth, requireCitizen, requirePolice, async (req, res) => {
+router.get('/api/mdt/warrants', protectedLimiter, requireAuth, requireCitizen, requirePolice, requireMdtRead, async (req, res) => {
   const db = getDb();
   if (!db) return res.status(503).json({ error: 'database_unavailable' });
 
@@ -50,7 +64,7 @@ router.get('/api/mdt/warrants', protectedLimiter, requireAuth, requireCitizen, r
  * GET /api/mdt/bolos
  * Read-only active BOLO notices
  */
-router.get('/api/mdt/bolos', protectedLimiter, requireAuth, requireCitizen, requirePolice, async (req, res) => {
+router.get('/api/mdt/bolos', protectedLimiter, requireAuth, requireCitizen, requirePolice, requireMdtRead, async (req, res) => {
   const db = getDb();
   if (!db) return res.status(503).json({ error: 'database_unavailable' });
 
@@ -77,7 +91,12 @@ router.post('/api/mdt/action', protectedLimiter, requireAuth, async (req, res) =
     if (await policeSuspended(req)) {
       return res.status(403).json({ success: false, error: 'police_required', message: 'Only registered Law Enforcement Officers may use the MDT.' });
     }
-    const { status, body } = await handleMdtAction(db, req.robloxUser.id, event, data);
+    await getPermissionConfig(db);
+    const { status, body } = await handleMdtAction(db, req.robloxUser.id, event, data, {
+      account: req.account || null,
+      citizenId: req.citizen?.citizenId ?? null,
+      ownerDiscordIds: getAuthConfig().ownerDiscordIds,
+    });
     res.status(status).json(body);
   } catch (err) {
     logger.error('[MDT] Action failed:', { event: typeof event === 'string' ? event.slice(0, 60) : null, error: err.message }, req.id);
