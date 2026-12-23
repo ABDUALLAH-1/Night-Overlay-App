@@ -41,9 +41,16 @@ export interface PermissionState {
   roleCharacters: Readonly<Record<string, string>>;
   /** The same jobs and gangs with their names and grade names (Backend #31 `discordGroups`). */
   discordGroups: readonly DiscordGroup[];
+  /** How many characters the account may have (1 or 2). */
+  characterSlots: number;
   /** The character the keys were computed for, if any. */
   citizenId: string | null;
 }
+
+/** The persona screen has two places; a server that sends no number means two. */
+export const MAX_CHARACTER_SLOTS = 2;
+const readSlots = (v: unknown) =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 1 ? Math.min(v, MAX_CHARACTER_SLOTS) : MAX_CHARACTER_SLOTS;
 
 const EMPTY: PermissionState = {
   permissions: [],
@@ -56,6 +63,7 @@ const EMPTY: PermissionState = {
   discordGangs: {},
   roleCharacters: {},
   discordGroups: [],
+  characterSlots: MAX_CHARACTER_SLOTS,
   citizenId: null,
 };
 
@@ -138,6 +146,7 @@ export function readPermissionFields(source: unknown): Omit<PermissionState, 'ci
     discordGangs: numbers(src.discordGangs),
     roleCharacters,
     discordGroups: readGroups(src.discordGroups),
+    characterSlots: readSlots(src.characterSlots),
   };
 }
 

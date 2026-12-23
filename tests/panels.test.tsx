@@ -931,4 +931,16 @@ await test('player items: shows the slots and gives an item with a reason; only 
   }
 });
 
+await test('character slots: the account number limits creation; no number means two', async () => {
+  assert.equal(readPermissionFields({ characterSlots: 1 }).characterSlots, 1);
+  assert.equal(readPermissionFields({ characterSlots: 5 }).characterSlots, 2);
+  assert.equal(readPermissionFields({ characterSlots: null }).characterSlots, 2);
+  gameStore.resetSession();
+  permissionStore.setFromAccount({ characterSlots: 1 });
+  gameStore.setCharactersFromServer([{ ...BLANK_CHARACTER_TEMPLATE, citizenId: '1001', name: 'Sam Cole' }]);
+  assert.equal(await gameStore.createCharacter({ name: 'Max Ray' }, '42'), null);
+  permissionStore.clear();
+  gameStore.resetSession();
+});
+
 console.log(`panel behaviour: ${passed} passed`);

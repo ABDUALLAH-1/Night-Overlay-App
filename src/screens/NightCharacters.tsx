@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { useTranslation } from '@/i18n';
 import { gameStore } from '@/lib/gameStore';
+import { usePermissions } from '@/lib/permissions';
 import { RoleCharacterPicker } from '@/components/characters/RoleCharacterPicker';
 
 interface NightCharactersProps {
@@ -50,6 +51,7 @@ export function NightCharacters({
   robloxSession,
 }: NightCharactersProps) {
   const { t } = useTranslation();
+  const { characterSlots } = usePermissions();
   const [viewMode, setViewMode] = useState<'select' | 'create'>(
     characters.length === 0 ? 'create' : 'select'
   );
@@ -281,7 +283,7 @@ export function NightCharacters({
             className="font-mono text-[11px] gap-1.5 py-0.5 px-2.5 bg-card border-border text-foreground"
           >
             <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            <span>{characters.length} / 2 Personas</span>
+            <span>{characters.length} / {Math.max(characterSlots, characters.length)} Personas</span>
           </Badge>
         </div>
       </header>
@@ -402,7 +404,8 @@ export function NightCharacters({
                 )}
               </div>
 
-              {/* Slot 2: Secondary */}
+              {/* Slot 2: Secondary, only with a second slot (or a character already in it) */}
+              {(characterSlots >= 2 || secondaryChar) && (
               <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between text-[11px] font-mono text-muted-foreground uppercase px-1">
                   <span className="text-muted-foreground font-semibold">Slot 2 — Secondary [2]</span>
@@ -498,6 +501,7 @@ export function NightCharacters({
                   </Button>
                 )}
               </div>
+              )}
 
               {/* Which character holds the job the Discord role gives */}
               <RoleCharacterPicker
