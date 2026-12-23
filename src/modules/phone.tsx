@@ -7,7 +7,7 @@ import type { ModuleRendererProps } from './context';
 /** Night Phone (vendored iframe app; unchanged). */
 export function PhoneModule({ ctx }: ModuleRendererProps) {
   const { appState, t, notify, voice, game } = ctx;
-  const { activeCharacter: character, payValetFee, setVehicleState, withdrawMoney, depositMoney, transferMoney, payFine } = game;
+  const { activeCharacter: character, requestValet, withdrawMoney, depositMoney, transferMoney, payFine } = game;
   const phoneOpen = ctx.isOpen('phone');
   const setPhoneOpen = ctx.set('phone');
   // Jail and the like: the role's deny, said out loud.
@@ -31,13 +31,19 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
           onEndCall={voice.endPhoneCall}
           onValetRequest={async (plate) => {
             if (blocked('vehicle.spawn')) return { success: false, error: 'not_allowed' };
-            const res = await payValetFee();
+            const res = await requestValet(plate);
             if (!res.success) {
-              notify({ title: 'Valet Service', description: res.error || 'Could not pay the $250 valet fee', type: 'error' });
+              const known = res.error === 'vehicle_impounded' || res.error === 'insufficient_funds';
+              notify({
+                title: t('ui.phone_module.valet_title'),
+                description: known
+                  ? t(res.error === 'vehicle_impounded' ? 'ui.phone_module.valet_impounded' : 'ui.phone_module.valet_no_funds')
+                  : res.error || t('ui.phone_module.valet_failed'),
+                type: 'error',
+              });
               return { success: false, error: res.error };
             }
-            setVehicleState(plate, 'out');
-            notify({ title: 'Valet Service', description: `Vehicle [${plate}] dispatched to your location ($250 fee paid).`, type: 'success' });
+            notify({ title: t('ui.phone_module.valet_title'), description: t('ui.phone_module.valet_sent', { plate }), type: 'success' });
             return { success: true };
           }}
           onTransaction={async (type, amount, target) => {

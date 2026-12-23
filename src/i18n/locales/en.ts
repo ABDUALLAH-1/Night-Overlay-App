@@ -303,6 +303,11 @@ export const en: TranslationSchema = {
       transaction_rejected: 'Transaction rejected',
     },
     phone_module: {
+      valet_title: 'Valet Service',
+      valet_impounded: 'This vehicle is impounded. The police have to release it. You were not charged.',
+      valet_no_funds: 'Not enough money in the bank for the $250 valet fee.',
+      valet_failed: 'The valet could not bring your vehicle.',
+      valet_sent: 'Vehicle [{plate}] is on its way ($250 fee paid).',
       blocked_by_role: 'A role on your Discord account blocks this right now.',
       withdrew_amount_from_bank: 'Withdrew ${amount} from Bank',
       cash_withdrawal: 'Cash Withdrawal',

@@ -817,11 +817,10 @@ await test('phone: a jailed player cannot dial or call a vehicle; others can', a
     voice: { startPhoneCall: (n: string) => dialled.push(n), endPhoneCall: () => {} },
     game: {
       activeCharacter: { ...BLANK_CHARACTER_TEMPLATE, citizenId: '801', vehicles: [{ plate: 'AAA1', label: 'Car', state: 'stored' }] },
-      payValetFee: async () => {
+      requestValet: async () => {
         feesPaid++;
         return { success: true };
       },
-      setVehicleState: () => {},
     },
   } as unknown as ModuleContext;
   const realFetch = globalThis.fetch;
@@ -1036,6 +1035,50 @@ await test('dev tools render nothing without the staff permission', async () => 
   await act(async () => r.render(<DevMenuModule ctx={ctx} />));
   assert.equal(box.innerHTML, '');
   await act(async () => r.unmount());
+});
+
+await test('valet: an impounded car is never charged; a failed charge puts the car back', async () => {
+  const calls: string[] = [];
+  let moveError: string | null = null;
+  let chargeOk = true;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const body = JSON.parse(String(init?.body ?? '{}'));
+    if (url.endsWith('/state')) {
+      calls.push(`move ${body.state}`);
+      return moveError
+        ? new Response(JSON.stringify({ error: moveError }), { status: 403 })
+        : new Response(JSON.stringify({ success: true }));
+    }
+    calls.push('charge');
+    return chargeOk
+      ? new Response(JSON.stringify({ success: true, cash: 0, bank: 750 }))
+      : new Response(JSON.stringify({ success: false, message: 'Insufficient funds' }), { status: 400 });
+  }) as typeof fetch;
+  const character = gameStore.getActiveCharacter();
+  const before = { ...character };
+  const car = { id: '1', plate: 'ABC 1', model: 'asea', label: 'Asea', state: 'stored' } as never;
+  Object.assign(character, { citizenId: '1001', bank: 1000, vehicles: [car] });
+  try {
+    moveError = 'vehicle_impounded';
+    assert.equal((await gameStore.requestValet('ABC 1')).error, 'vehicle_impounded');
+    assert.deepEqual(calls, ['move out']);
+
+    Object.assign(character, { vehicles: [{ ...(car as object), state: 'impounded' }] });
+    calls.length = 0;
+    assert.equal((await gameStore.requestValet('ABC 1')).error, 'vehicle_impounded');
+    assert.deepEqual(calls, []);
+
+    Object.assign(character, { vehicles: [car] });
+    moveError = null;
+    chargeOk = false;
+    assert.equal((await gameStore.requestValet('ABC 1')).success, false);
+    assert.deepEqual(calls, ['move out', 'charge', 'move stored']);
+  } finally {
+    globalThis.fetch = realFetch;
+    Object.assign(character, before);
+  }
 });
 
 console.log(`panel behaviour: ${passed} passed`);
