@@ -130,4 +130,4 @@ async function giveNearby(db, args) {
   });
 }
 
-module.exports = { giveNearby, nearbyPlayers, recordActive, setLiveData };
+module.exports = { jailed, giveNearby, nearbyPlayers, recordActive, setLiveData };
