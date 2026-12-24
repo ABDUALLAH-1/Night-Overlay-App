@@ -99,6 +99,15 @@ async function runTests() {
     console.log('✓ Media messages and dispatch calls are described');
   }
 
+  {
+    for (const [name, id] of [['news_articles', 'articleId'], ['citywarn_alerts', 'alertId']]) {
+      const spec = INDEXES[name].find(([k]) => id in k);
+      assert.ok(spec[1].unique, `${name} has one document per ${id}`);
+      assert.ok(VALIDATORS[name].required.includes(id));
+    }
+    console.log('✓ Articles and alerts are described');
+  }
+
   console.log('--- All schema tests passed ---');
 }
 
