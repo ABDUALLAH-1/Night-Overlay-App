@@ -461,6 +461,8 @@ interface PhoneHost {
   capture: () => Promise<Blob | null>;
   /** Uploads and recordings the app has started. */
   uploads: Map<string, PendingUpload>;
+  /** Message id → the media id of its attachment. */
+  messageMedia: Map<string, string>;
   /** The app asked for its saved state: it is running. */
   booted: () => void;
 }
@@ -600,6 +602,19 @@ const report911 = (host: PhoneHost) =>
     onEmergency?.();
     return ok({ id: String(r.body.callId ?? '911'), state: 'completed', direction: 'outgoing', otherNumber: '911', startedAt: Date.now() });
   });
+
+/**
+ * A message for the app's thread. Its bubble draws a picture only from an
+ * address, and it asks for a voice note by the message's id.
+ */
+async function threadMessage(host: PhoneHost, session: PhoneSession, m: Record<string, unknown>, own: string, other: string) {
+  const message = toAppMessage(m, own, other);
+  const mediaId = message.media_asset_id;
+  if (!mediaId) return message;
+  host.messageMedia.set(message.id, mediaId);
+  if (message.message_type !== 'image') return message;
+  return { ...message, media_asset_id: (await mediaUrl(mediaPhone(session), mediaId)) || null };
+}
 
 const messageError = (r: ApiResult) => (r.status === 429 ? fail('rate_limited') : apiError(r));
 
@@ -750,7 +765,8 @@ const NUI_HANDLERS: Record<string, Handler> = {
       if (!thread.ok) return apiError(thread);
       const messages: Record<string, unknown>[] = Array.isArray(thread.body.messages) ? thread.body.messages : [];
       // The server lists newest first; the app reads top to bottom.
-      return ok([...messages].reverse().map((m) => toAppMessage(m, digits(state.phoneNumber), number)));
+      const own = digits(state.phoneNumber);
+      return ok(await Promise.all([...messages].reverse().map((m) => threadMessage(host, session, m, own, number))));
     }),
   'messages:send': (data, host) =>
     withState(host, async (session, state) => {
@@ -774,7 +790,7 @@ const NUI_HANDLERS: Record<string, Handler> = {
       }
       const r = await session.api('messages', 'POST', { number, text, ...(mediaId ? { mediaId } : {}) });
       if (!r.ok) return messageError(r);
-      return ok(toAppMessage(r.body.message ?? {}, digits(state.phoneNumber), number));
+      return ok(await threadMessage(host, session, r.body.message ?? {}, digits(state.phoneNumber), number));
     }),
   'messages:delete': (data, host) =>
     withState(host, async (session) => {
@@ -789,7 +805,9 @@ const NUI_HANDLERS: Record<string, Handler> = {
     }),
   'messages:media': (data, host) =>
     withState(host, async (session) => {
-      const blob = await mediaBlob(mediaPhone(session), String(data.id ?? ''));
+      // The app asks by message id.
+      const mediaId = host.messageMedia.get(String(data.id ?? ''));
+      const blob = mediaId ? await mediaBlob(mediaPhone(session), mediaId) : null;
       return blob ? ok({ mime: blob.type, payload: await toBase64(blob) }) : fail('not_found');
     }),
 
@@ -999,6 +1017,7 @@ export function NightPhone({
     push,
     booted: () => setBootCount((n) => n + 1),
     uploads: new Map(),
+    messageMedia: new Map(),
     capture: async () => {
       const take = window.nightosAPI?.takeCameraPhoto;
       const phone = containerRef.current;
