@@ -11,6 +11,7 @@ const { protectedLimiter } = require('../middleware/rateLimiter');
 const logger = require('../logger');
 const phoneStore = require('../services/phoneStore');
 const calls = require('../services/callStore');
+const messages = require('../services/messageStore');
 const { createRateLimiter } = require('../middleware/rateLimiter');
 
 const router = express.Router();
@@ -131,6 +132,29 @@ router.delete(
   `${base}/blocked/:number`,
   guard,
   phoneRoute('Unblock number', (db, phone, req) => calls.changeBlocked(db, phone, req.params.number, false))
+);
+
+// Text messages
+const sendLimit = createRateLimiter({ windowMs: 60000, maxRequests: 30, name: 'messages' });
+
+router.get(`${base}/messages`, guard, phoneRoute('Conversations', (db, phone) => messages.conversations(db, phone)));
+router.get(
+  `${base}/messages/:conversationId`,
+  guard,
+  phoneRoute('Thread', (db, phone, req) => messages.thread(db, phone, req.params.conversationId, req.query.before))
+);
+router.post(`${base}/messages`, guard, sendLimit, phoneRoute('Send', (db, phone, req) => messages.send(db, phone, body(req))));
+router.delete(
+  `${base}/messages/:conversationId`,
+  guard,
+  phoneRoute('Conversation delete', (db, phone, req) => messages.deleteConversation(db, phone, req.params.conversationId))
+);
+router.delete(
+  `${base}/messages/:conversationId/:messageId`,
+  guard,
+  phoneRoute('Message delete', (db, phone, req) =>
+    messages.deleteMessage(db, phone, req.params.conversationId, req.params.messageId)
+  )
 );
 
 module.exports = router;

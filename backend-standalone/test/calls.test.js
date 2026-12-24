@@ -98,6 +98,19 @@ async function runTests() {
   await poll(db, B);
   assert.strictEqual((await dial(db, A, '555-10002')).call.status, 'unavailable');
   console.log('✓ A locked phone does not ring');
+
+  db = createDb();
+  time += 60_000;
+  await poll(db, B);
+  ({ call } = await dial(db, A, '555-10002'));
+  await calls.act(db, B, call.callId, 'answer');
+  time += 120_000;
+  calls.restart();
+  assert.strictEqual((await poll(db, A)).status, 'active');
+  await poll(db, B);
+  await calls.changeBlocked(db, await phone(db, B), '555-10003', true);
+  assert.strictEqual((await dial(db, C, '555-10002')).call.status, 'unavailable');
+  console.log('✓ A restart ends no call; a blocked caller is not told "busy"');
   console.log('--- All call tests passed ---');
 }
 

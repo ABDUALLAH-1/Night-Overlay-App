@@ -36,7 +36,7 @@ function valueMatches(value, cond) {
   return Object.entries(cond).every(([op, arg]) => {
     switch (op) {
       case '$exists': return (value !== undefined) === Boolean(arg);
-      case '$ne': return !equals(value, arg);
+      case '$ne': return Array.isArray(value) ? !value.some((v) => equals(v, arg)) : !equals(value, arg);
       case '$in': return arg.some((a) => equals(value, a));
       case '$nin': return !arg.some((a) => equals(value, a));
       case '$gte': return value != null && value >= arg;
