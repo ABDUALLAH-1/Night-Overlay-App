@@ -30,3 +30,17 @@ A call that was not answered, including one made to an unavailable number.
 **Give**:
 A holder handing an item, including a phone, to a player standing near them, chosen by ID.
 _Avoid_: transfer (that is money)
+
+### Phone apps
+
+**App account**:
+A username and password inside one phone app, made by one character. A phone stays signed in to it.
+_Avoid_: account (that is the Discord and Roblox sign-in)
+
+**Company**:
+A job as players see it in the Companies app.
+_Avoid_: business (that is one category of job), gang
+
+**Advert**:
+A free, time-limited offer in CityMarkt or LocalPages. It moves no money or items.
+_Avoid_: listing, sale
