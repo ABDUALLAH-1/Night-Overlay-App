@@ -23,12 +23,8 @@ export interface VoiceEngineStatus {
   isSpeakerphone: boolean;
   radioFrequency: string;
   connectionState: 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error' | 'disconnected';
-  isInPhoneCall: boolean;
-  activeCallTarget: string | null;
   cycleVoiceRange: () => void;
   setRadioFrequency: (freq: string) => void;
-  startPhoneCall: (targetNumberOrCitizenId: string) => void;
-  endPhoneCall: () => void;
 }
 
 export function useVoiceEngine({ appState, character, coords }: UseVoiceEngineProps): VoiceEngineStatus {
@@ -46,7 +42,6 @@ export function useVoiceEngine({ appState, character, coords }: UseVoiceEnginePr
   const [connectionState, setConnectionState] = useState<
     'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error' | 'disconnected'
   >('idle');
-  const [activeCallTarget, setActiveCallTarget] = useState<string | null>(null);
 
   const languageRef = useRef(language);
   useEffect(() => {
@@ -207,54 +202,6 @@ export function useVoiceEngine({ appState, character, coords }: UseVoiceEnginePr
     serviceRef.current?.setRadioFrequency(freq);
   }, []);
 
-  const startPhoneCall = useCallback((targetNumberOrCitizenId: string) => {
-    const raw = String(targetNumberOrCitizenId || '').trim();
-    if (!raw) return;
-
-    // Character phone numbers are generated as `555-0<citizenId>`, so
-    // 555-0123 belongs to citizen 123 (not citizen 5550123). Raw citizen ids
-    // and already-formatted `citizen-*` identities are accepted as well.
-    let targetPeerId: string;
-    if (raw.startsWith('citizen-')) {
-      targetPeerId = raw;
-    } else {
-      const digits = raw.replace(/\D/g, '');
-      const local = /^5550(\d{1,8})$/.exec(digits);
-      const citizenId = local ? local[1] : digits;
-      if (!citizenId) {
-        toast.error('NightPhone', {
-          description: t('ui.use_voice_engine.invalid_phone_number'),
-        });
-        return;
-      }
-      targetPeerId = `citizen-${citizenId}`;
-    }
-
-    setActiveCallTarget(targetPeerId);
-    if (serviceRef.current) {
-      serviceRef.current.setAudioMode('PHONE_CALL');
-      serviceRef.current.setActiveCallPeerId(targetPeerId);
-      serviceRef.current.setPushToTalk(true);
-    }
-
-    toast.success(t('ui.use_voice_engine.phone_call'), {
-      description: t('ui.use_voice_engine.connected_voice_call_with_citizen', { citizen: targetPeerId.replace('citizen-', '') }),
-    });
-  }, [t]);
-
-  const endPhoneCall = useCallback(() => {
-    setActiveCallTarget(null);
-    if (serviceRef.current) {
-      serviceRef.current.setAudioMode('SPATIAL_2D');
-      serviceRef.current.setActiveCallPeerId(null);
-      serviceRef.current.setPushToTalk(false);
-    }
-
-    toast.info(t('ui.use_voice_engine.phone_call'), {
-      description: t('ui.use_voice_engine.phone_call_ended_returned_to'),
-    });
-  }, [t]);
-
   return {
     isTalking,
     isRadioActive,
@@ -263,11 +210,7 @@ export function useVoiceEngine({ appState, character, coords }: UseVoiceEnginePr
     isSpeakerphone,
     radioFrequency,
     connectionState,
-    isInPhoneCall: Boolean(activeCallTarget),
-    activeCallTarget,
     cycleVoiceRange,
     setRadioFrequency,
-    startPhoneCall,
-    endPhoneCall,
   };
 }

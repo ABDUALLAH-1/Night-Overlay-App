@@ -217,7 +217,9 @@ export class LiveKitService {
 
     room.on(
       RoomEvent.DataReceived,
-      (payload: Uint8Array, participant?: RemoteParticipant) => {
+      (payload: Uint8Array, participant?: RemoteParticipant, _kind?: unknown, topic?: string) => {
+        // The server says a call changed; the phone asks what happened.
+        if (topic === 'phone') return void window.dispatchEvent(new CustomEvent('night:phone-signal'));
         if (!participant) return;
         try {
           const str = this.textDecoder.decode(payload);

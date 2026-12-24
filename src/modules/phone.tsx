@@ -3,12 +3,21 @@ import { dispatchPhoneNotification } from '@/components/systems/DynamicIslandNot
 import { soundManager } from '@/lib/soundManager';
 import { permissionStore } from '@/lib/permissions';
 import { heldPhones } from '@/lib/activePhone';
-import { useEffect } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { IncomingCallBanner } from '@/components/systems/IncomingCallBanner';
+import { callCenter } from '@/lib/phoneCall';
+import type { TranslationKey } from '@/i18n';
 import type { ModuleRendererProps } from './context';
+
+/** Why the server would not dial, where the phone app has no words for it. */
+const CALL_REFUSALS: Record<string, TranslationKey> = {
+  jailed: 'ui.incoming_call.jailed',
+  passcode_required: 'ui.incoming_call.locked',
+};
 
 /** Night Phone (vendored iframe app; unchanged). */
 export function PhoneModule({ ctx }: ModuleRendererProps) {
-  const { appState, t, notify, voice, game } = ctx;
+  const { appState, t, notify, game } = ctx;
   const { activeCharacter: character, withdrawMoney, depositMoney, transferMoney, payFine } = game;
   const phoneOpen = ctx.isOpen('phone');
   const setPhoneOpen = ctx.set('phone');
@@ -17,6 +26,26 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
   useEffect(() => {
     if (lost) setPhoneOpen(false);
   }, [lost, setPhoneOpen]);
+  // Calls reach a living character who holds a phone, open or not.
+  const citizenId = String(character.citizenId || '');
+  const reachable = appState === 'IN_GAME' && Boolean(citizenId) && !ctx.isOpen('death') && heldPhones(character).length > 0;
+  useEffect(() => {
+    if (reachable) return callCenter.watch(citizenId);
+  }, [reachable, citizenId]);
+  const call = useSyncExternalStore(callCenter.subscribe, callCenter.current);
+  const [appRings, setAppRings] = useState(false);
+  const ringing = call?.direction === 'in' && call.status === 'ringing' ? call : null;
+  useEffect(() => {
+    callCenter.onAudioError = () => notify({ title: 'Night Phone', description: t('ui.incoming_call.no_audio'), type: 'error' });
+  }, [notify, t]);
+  const rang = useRef<string | null>(null);
+  useEffect(() => {
+    if (ringing) rang.current = ringing.id;
+    else if (call?.status === 'missed' && rang.current === call.id) {
+      rang.current = null;
+      dispatchPhoneNotification({ app: 'calls', title: t('ui.incoming_call.missed'), subtitle: call.number });
+    }
+  }, [ringing, call, t]);
   // Jail and the like: the role's deny, said out loud.
   const blocked = (key: string) => {
     if (!permissionStore.denies(key)) return false;
@@ -25,17 +54,27 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
   };
   return (
     <>
+      {/* With the phone open, its own call screen answers. */}
+      <IncomingCallBanner
+        call={phoneOpen ? null : ringing}
+        silent={appRings}
+        onAnswer={(id) => {
+          void callCenter.act('answer', id);
+          setPhoneOpen(true);
+        }}
+        onDecline={(id) => void callCenter.act('decline', id)}
+      />
       {appState === 'IN_GAME' && (
         <NightPhone
           isOpen={phoneOpen}
           onClose={() => setPhoneOpen(false)}
           character={character}
-          onStartCall={(number) => {
-            if (blocked('phone.call')) return false;
-            voice.startPhoneCall(number);
-            return true;
+          canCall={() => !blocked('phone.call')}
+          onCallRefused={(error) => {
+            if (Object.hasOwn(CALL_REFUSALS, error))
+              notify({ title: 'Night Phone', description: t(CALL_REFUSALS[error]), type: 'error' });
           }}
-          onEndCall={voice.endPhoneCall}
+          onRinger={setAppRings}
           onTransaction={async (type, amount, target) => {
             if (type === 'withdraw') {
               const res = await withdrawMoney(amount);
