@@ -44,6 +44,9 @@ const setHint = (fake) => { hint = fake; };
 
 const digitsOf = (number) => String(number ?? '').replace(/\D/g, '');
 
+/** How the directory writes a number: "555-100001". */
+const dashed = (digits) => (digits.length > 3 ? `${digits.slice(0, 3)}-${digits.slice(3)}` : digits);
+
 /** The character holding a phone, or null. */
 async function holderId(db, deviceId) {
   const inventory = await phoneStore.holderOf(db, deviceId);
@@ -125,7 +128,7 @@ async function dial(db, phone, { number } = {}) {
   if (digits === digitsOf(phone.phoneNumber)) return fail(400, 'own_number', 'That is this phone.');
   const device = await db
     .collection('devices')
-    .findOne({ phoneNumber: { $in: [digits, `${digits.slice(0, 3)}-${digits.slice(3)}`] } });
+    .findOne({ phoneNumber: { $in: [digits, dashed(digits)] } });
   if (!device) return fail(404, 'number_not_found', 'No phone has that number.');
   const toDeviceId = String(device.deviceId ?? device._id);
 
@@ -263,7 +266,7 @@ async function recents(db, phone) {
 
 async function blockedList(db, phone) {
   if (phone.locked) return fail(423, 'passcode_required', 'Unlock this phone first.');
-  return ok({ numbers: (await phoneStore.readList(db, phone, BLOCKED)).list.map((e) => e.number) });
+  return ok({ numbers: (await phoneStore.readList(db, phone, BLOCKED)).list.map((e) => dashed(e.number)) });
 }
 
 async function changeBlocked(db, phone, number, add) {
@@ -275,7 +278,7 @@ async function changeBlocked(db, phone, number, add) {
     if (add && rest.length >= MAX_BLOCKED) return { error: fail(400, 'too_many', 'The block list is full.') };
     return { list: add ? [...rest, { number: digits }] : rest };
   });
-  return result.status === 200 ? ok({ numbers: result.body[BLOCKED].map((e) => e.number) }) : result;
+  return result.status === 200 ? ok({ numbers: result.body[BLOCKED].map((e) => dashed(e.number)) }) : result;
 }
 
 module.exports = { dial, current, act, voice, recents, blockedList, changeBlocked, setClock, setHint };

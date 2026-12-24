@@ -71,7 +71,7 @@ async function runTests() {
   await poll(db, B);
   await calls.changeBlocked(db, await phone(db, B), '555-10001', true);
   await calls.changeBlocked(db, await phone(db, B), '555-10003', true);
-  assert.deepStrictEqual((await calls.blockedList(db, await phone(db, B))).body.numbers, ['55510001', '55510003']);
+  assert.deepStrictEqual((await calls.blockedList(db, await phone(db, B))).body.numbers, ['555-10001', '555-10003']);
   ({ call } = await dial(db, A, '555-10002'));
   assert.strictEqual(call.status, 'unavailable');
   assert.deepStrictEqual(await recent(db, B), []);
