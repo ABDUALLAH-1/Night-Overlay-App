@@ -34,6 +34,7 @@ import { RadioModule } from '../src/modules/radio';
 import { DevMenuModule } from '../src/modules/devMenu';
 import type { ModuleContext } from '../src/modules/context';
 import { CallCenter, toAppCall, toRecent } from '../src/lib/phoneCall';
+import { watchInbox } from '../src/lib/phoneMessages';
 
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -1190,6 +1191,34 @@ await test('calls: sound only while active, leaving hangs up, the app gets its o
   assert.equal(toAppCall(done).state, 'no_answer');
   assert.equal(toAppCall({ ...done, status: 'active' }).state, 'connected');
   assert.equal(toRecent({ ...done, status: 'ended', answeredAt: 1000, endedAt: 4000 }).duration_seconds, 3);
+});
+
+await test('messages: only what arrives after the start is announced, and only from others', async () => {
+  const row = (lastAt: string, mine: boolean, unread: number) => ({ conversationId: 'k', number: '555-100001', unread, lastAt, lastMessage: { mine, text: lastAt, createdAt: lastAt } });
+  let rows = [row('1', false, 1)];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({ success: true, conversations: rows }))) as typeof fetch;
+  const heard: string[] = [];
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+  const signal = async () => {
+    window.dispatchEvent(new window.CustomEvent('night:phone-signal'));
+    await settle();
+  };
+  const stop = watchInbox('1001', 'd1', (_from, text) => heard.push(text));
+  try {
+    await settle();
+    await signal();
+    assert.deepEqual(heard, [], 'what was already there');
+    rows = [row('2', false, 2)];
+    await signal();
+    await signal();
+    rows = [row('3', true, 0)];
+    await signal();
+    assert.deepEqual(heard, ['2']);
+  } finally {
+    stop();
+    globalThis.fetch = realFetch;
+  }
 });
 
 console.log(`panel behaviour: ${passed} passed`);

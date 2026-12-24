@@ -2,10 +2,11 @@ import { NightPhone } from '@/components/systems/NightPhone';
 import { dispatchPhoneNotification } from '@/components/systems/DynamicIslandNotification';
 import { soundManager } from '@/lib/soundManager';
 import { permissionStore } from '@/lib/permissions';
-import { heldPhones } from '@/lib/activePhone';
+import { activePhone, heldPhones, phoneDeviceId } from '@/lib/activePhone';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { IncomingCallBanner } from '@/components/systems/IncomingCallBanner';
 import { callCenter } from '@/lib/phoneCall';
+import { NEW_MESSAGE_EVENT, watchInbox } from '@/lib/phoneMessages';
 import type { TranslationKey } from '@/i18n';
 import type { ModuleRendererProps } from './context';
 
@@ -32,6 +33,15 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
   useEffect(() => {
     if (reachable) return callCenter.watch(citizenId);
   }, [reachable, citizenId]);
+  // New messages on the phone in use, announced even while it is closed.
+  const deviceId = phoneDeviceId(activePhone(character));
+  useEffect(() => {
+    if (!reachable) return;
+    return watchInbox(citizenId, deviceId, (from, text) => {
+      dispatchPhoneNotification({ app: 'messages', title: from, subtitle: text });
+      window.dispatchEvent(new CustomEvent(NEW_MESSAGE_EVENT));
+    });
+  }, [reachable, citizenId, deviceId]);
   const call = useSyncExternalStore(callCenter.subscribe, callCenter.current);
   const [appRings, setAppRings] = useState(false);
   const ringing = call?.direction === 'in' && call.status === 'ringing' ? call : null;
