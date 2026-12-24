@@ -23,6 +23,6 @@ inferred from the files themselves; none of the folders ships a license file.
 | `vendor/jquery-3.6.0.min.js` | jQuery for `vehicleshop/`; taken from the npm tarball `jquery@3.6.0` (`package/dist/jquery.min.js`), SHA-256 `/xUj+3OJU5yExlq6GSYGSHk7tPXikynS7ogEvDej/m4=` (base64), the same hash as the code.jquery.com SRI it replaced | 3.6.0 | MIT (jQuery) |
 | `vendor/livekit-client.umd.js` | LiveKit client UMD bundle used by `radio/radio-bridge.js` | probably 2.23.0 (the root `package.json` uses `livekit-client` ^2.23.0) | Apache-2.0 (LiveKit) — verify against the bundle's origin |
 
-**Local patches to `phone/`:** the Crypto, Health, Music, FlipTok, House and SkyRide entries in `assets/sky-index-*.js` load `assets/sky-not-available.js` instead of their own screens. The Weather entry loads `assets/sky-weather-now.js` (the last weather and time set in the game; ER:LC has no forecast). Reapply these if the bundle is ever replaced.
+**Local patches to `phone/`:** the Crypto, Health, Music, FlipTok, House and SkyRide entries in `assets/sky-index-*.js` load `assets/sky-not-available.js` instead of their own screens. The Weather entry loads `assets/sky-weather-now.js` (the last weather and time set in the game; ER:LC has no forecast). The message bubble in `assets/sky-MessagesApp-*.js` also draws `blob:` pictures, not only `https://` ones. Reapply these if the bundle is ever replaced.
 
 Other static folders (`fonts/`, `zones/`, icons) are assets, not apps.

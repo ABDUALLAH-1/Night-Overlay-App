@@ -12,16 +12,20 @@ export interface Conversation {
   conversationId: string;
   number: string;
   unread: number;
-  lastMessage: { mine: boolean; text: string; createdAt: string } | null;
+  lastMessage: { mine: boolean; text: string; type?: MessageType; createdAt: string } | null;
   lastAt: string;
 }
+
+type MessageType = 'text' | 'photo' | 'voice';
+/** The phone app calls a photo an image. */
+const appType = (type: unknown) => (type === 'photo' ? 'image' : type === 'voice' ? 'voice' : 'text');
 
 /** A conversation as a row of the phone app's list. */
 export const toAppConversation = (c: Conversation) => ({
   phoneNumber: digits(c.number),
   unread: c.unread,
   lastMessage: c.lastMessage?.text ?? '',
-  lastMessageType: 'text',
+  lastMessageType: appType(c.lastMessage?.type),
   lastMessageAt: c.lastAt,
 });
 
@@ -29,7 +33,8 @@ export const toAppConversation = (c: Conversation) => ({
 export const toAppMessage = (m: Record<string, unknown>, ownNumber: string, otherNumber: string) => ({
   id: String(m.messageId ?? ''),
   direction: m.mine ? 'sent' : 'received',
-  message_type: 'text',
+  message_type: appType(m.type),
+  media_asset_id: m.mediaId ? String(m.mediaId) : null,
   body: String(m.text ?? ''),
   created_at: String(m.createdAt ?? ''),
   sender_number: m.mine ? ownNumber : otherNumber,

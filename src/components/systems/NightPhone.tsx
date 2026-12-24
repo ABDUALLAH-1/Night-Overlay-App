@@ -1,5 +1,20 @@
-import { useEffect, useRef, useCallback, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useCallback, useState, useSyncExternalStore, type SyntheticEvent } from 'react';
 import { callCenter, toAppCall, toCall, toRecent } from '@/lib/phoneCall';
+import {
+  UPLOAD_PREFIX,
+  catchUploads,
+  compressPhoto,
+  fromBase64,
+  mediaBlob,
+  mediaUrl,
+  toAppMemo,
+  toAppPhoto,
+  toBase64,
+  uploadMedia,
+  waveformParam,
+  type Media,
+  type MediaPhone,
+} from '@/lib/phoneMedia';
 import { NEW_MESSAGE_EVENT, digits, toAppConversation, toAppMessage, type Conversation } from '@/lib/phoneMessages';
 import { motion } from 'framer-motion';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
@@ -178,8 +193,12 @@ class PhoneSession {
     this.deviceId = deviceId;
   }
 
+  get device() {
+    return this.deviceId;
+  }
+
   api(path: string, method = 'GET', payload?: unknown): Promise<ApiResult> {
-    const query = this.deviceId ? `?device=${encodeURIComponent(this.deviceId)}` : '';
+    const query = this.deviceId ? `${path.includes('?') ? '&' : '?'}device=${encodeURIComponent(this.deviceId)}` : '';
     return phoneApi(this.citizenId, `${path}${query}`, method, payload);
   }
 
@@ -438,6 +457,12 @@ interface PhoneHost {
   /** Reloads the saved state and re-hydrates the phone with it. */
   resync: () => void;
   push: (type: string, data?: unknown) => void;
+  /** Takes a photo of the game; null when it can't (no game window). */
+  capture: () => Promise<Blob | null>;
+  /** Uploads and recordings the app has started. */
+  uploads: Map<string, PendingUpload>;
+  /** Message id → the media id of its attachment. */
+  messageMedia: Map<string, string>;
   /** The app asked for its saved state: it is running. */
   booted: () => void;
 }
@@ -494,6 +519,61 @@ async function moneyReply(pending: Promise<MoneyCallbackResult> | undefined, onS
   return res.success ? ok(onSuccess()) : fail(res.error || 'request_failed');
 }
 
+interface PendingUpload {
+  kind: 'photo' | 'voice';
+  correlationId: string;
+  /** What the server stores beside the file. */
+  params: Record<string, string>;
+  media?: Media;
+  error?: string;
+}
+
+const mediaPhone = (session: PhoneSession): MediaPhone => ({ citizenId: session.citizenId, deviceId: session.device });
+
+/** The app hands over the file it recorded; a photo is taken from the game instead. */
+async function receiveUpload(host: PhoneHost, token: string, file: Blob): Promise<{ id: string; url: string } | { error: string }> {
+  const pending = host.uploads.get(token);
+  const session = host.session();
+  if (!pending || !session) return { error: 'upload_failed' };
+  const blob = pending.kind === 'photo' ? await host.capture() : file;
+  const { media, error } = blob ? await uploadMedia(mediaPhone(session), blob, pending.params) : { media: undefined, error: 'capture_failed' };
+  if (!media) {
+    pending.error = error;
+    return { error: error ?? 'upload_failed' };
+  }
+  pending.media = media;
+  return { id: media.mediaId, url: await mediaUrl(mediaPhone(session), media.mediaId) };
+}
+
+/** Tells the app how an upload ended. */
+async function finishUpload(host: PhoneHost, requestId: unknown, error?: string): Promise<NuiResult> {
+  const pending = host.uploads.get(String(requestId));
+  const session = host.session();
+  if (!pending || !session) return ok();
+  host.uploads.delete(String(requestId));
+  const { correlationId, media, kind } = pending;
+  const type = kind === 'photo' ? 'media:uploadResult' : 'memos:uploadResult';
+  if (error || !media) {
+    host.push(type, { correlationId, success: false, error: pending.error ?? error ?? 'upload_failed' });
+    return ok();
+  }
+  const url = await mediaUrl(mediaPhone(session), media.mediaId);
+  host.push(
+    type,
+    kind === 'photo'
+      ? { correlationId, success: true, ...toAppPhoto(media, url) }
+      : { correlationId, success: true, memo: toAppMemo(media, url) }
+  );
+  return ok();
+}
+
+async function listMedia(session: PhoneSession, kind: 'photo' | 'voice') {
+  const r = await session.api(`media?kind=${kind}`);
+  return { r, list: (Array.isArray(r.body.media) ? r.body.media : []) as Media[] };
+}
+
+const mediaPath = (id: unknown) => `media/${encodeURIComponent(String(id ?? ''))}`;
+
 /** Server refusals that the phone app has its own words for. */
 const DIAL_ERRORS: Record<string, string> = { own_number: 'self_call', number_not_found: 'recipient_not_found' };
 
@@ -522,6 +602,19 @@ const report911 = (host: PhoneHost) =>
     onEmergency?.();
     return ok({ id: String(r.body.callId ?? '911'), state: 'completed', direction: 'outgoing', otherNumber: '911', startedAt: Date.now() });
   });
+
+/**
+ * A message for the app's thread. Its bubble draws a picture only from an
+ * address, and it asks for a voice note by the message's id.
+ */
+async function threadMessage(host: PhoneHost, session: PhoneSession, m: Record<string, unknown>, own: string, other: string) {
+  const message = toAppMessage(m, own, other);
+  const mediaId = message.media_asset_id;
+  if (!mediaId) return message;
+  host.messageMedia.set(message.id, mediaId);
+  if (message.message_type !== 'image') return message;
+  return { ...message, media_asset_id: (await mediaUrl(mediaPhone(session), mediaId)) || null };
+}
 
 const messageError = (r: ApiResult) => (r.status === 429 ? fail('rate_limited') : apiError(r));
 
@@ -672,16 +765,32 @@ const NUI_HANDLERS: Record<string, Handler> = {
       if (!thread.ok) return apiError(thread);
       const messages: Record<string, unknown>[] = Array.isArray(thread.body.messages) ? thread.body.messages : [];
       // The server lists newest first; the app reads top to bottom.
-      return ok([...messages].reverse().map((m) => toAppMessage(m, digits(state.phoneNumber), number)));
+      const own = digits(state.phoneNumber);
+      return ok(await Promise.all([...messages].reverse().map((m) => threadMessage(host, session, m, own, number))));
     }),
   'messages:send': (data, host) =>
     withState(host, async (session, state) => {
-      // Photos, voice notes and shared items have nowhere to be stored yet.
-      if (data.messageType !== 'text') return fail('sms_text_only');
       const number = digits(data.phoneNumber);
-      const r = await session.api('messages', 'POST', { number, text: String(data.body ?? '').trim() });
+      const text = String(data.body ?? '').trim();
+      let mediaId: string | undefined;
+      if (data.messageType === 'image') mediaId = String(data.mediaAssetId ?? '');
+      else if (data.messageType === 'voice') {
+        const blob = fromBase64(String(data.mediaPayload ?? ''), String(data.mediaMime ?? 'audio/webm'));
+        const upload = await uploadMedia(mediaPhone(session), blob, {
+          kind: 'voice',
+          source: 'message',
+          durationMs: String(Math.round(Number(data.mediaDurationMs) || 0)),
+          waveform: waveformParam(data.mediaWaveform),
+        });
+        if (!upload.media) return fail(upload.error ?? 'request_failed');
+        mediaId = upload.media.mediaId;
+      } else if (data.messageType !== 'text') {
+        // Video, GIFs, contact cards and shared items have nowhere to be stored.
+        return fail('sms_text_only');
+      }
+      const r = await session.api('messages', 'POST', { number, text, ...(mediaId ? { mediaId } : {}) });
       if (!r.ok) return messageError(r);
-      return ok(toAppMessage(r.body.message ?? {}, digits(state.phoneNumber), number));
+      return ok(await threadMessage(host, session, r.body.message ?? {}, digits(state.phoneNumber), number));
     }),
   'messages:delete': (data, host) =>
     withState(host, async (session) => {
@@ -694,6 +803,119 @@ const NUI_HANDLERS: Record<string, Handler> = {
       }
       return ok();
     }),
+  'messages:media': (data, host) =>
+    withState(host, async (session) => {
+      // The app asks by message id.
+      const mediaId = host.messageMedia.get(String(data.id ?? ''));
+      const blob = mediaId ? await mediaBlob(mediaPhone(session), mediaId) : null;
+      return blob ? ok({ mime: blob.type, payload: await toBase64(blob) }) : fail('not_found');
+    }),
+
+  // The camera: the app asks to upload, we answer with an address it "uploads" to.
+  'media:requestUpload': (data, host) => {
+    if (data.mediaType !== 'photo') return fail('unsupported');
+    const requestId = `photo-${Date.now()}-${host.uploads.size}`;
+    const correlationId = String(data.correlationId ?? '');
+    host.uploads.set(requestId, { kind: 'photo', correlationId, params: { kind: 'photo', source: 'camera' } });
+    host.push('media:uploadReady', {
+      correlationId,
+      requestId,
+      mediaType: 'photo',
+      presignedUrl: `${UPLOAD_PREFIX}${requestId}`,
+      photo: { Encoding: 'jpg' },
+    });
+    return ok();
+  },
+  'media:completeUpload': (data, host) => finishUpload(host, data.requestId),
+  'media:failUpload': (data, host) => finishUpload(host, data.requestId, String(data.error ?? 'upload_failed')),
+
+  'memos:requestUpload': (data, host) => {
+    const requestId = `memo-${Date.now()}-${host.uploads.size}`;
+    const correlationId = String(data.correlationId ?? '');
+    host.uploads.set(requestId, {
+      kind: 'voice',
+      correlationId,
+      params: {
+        kind: 'voice',
+        source: 'memo',
+        durationMs: String(Math.round(Number(data.durationMs) || 0)),
+        waveform: waveformParam(data.waveform),
+        title: String(data.title ?? ''),
+      },
+    });
+    host.push('memos:uploadReady', { correlationId, requestId, presignedUrl: `${UPLOAD_PREFIX}${requestId}` });
+    return ok();
+  },
+  'memos:completeUpload': (data, host) => finishUpload(host, data.requestId),
+  'memos:failUpload': (data, host) => finishUpload(host, data.requestId, String(data.error ?? 'upload_failed')),
+  'memos:cancelUpload': (data, host) => {
+    host.uploads.delete(String(data.requestId));
+    return ok();
+  },
+  'memos:list': (_data, host) =>
+    withState(host, async (session) => {
+      const { r, list } = await listMedia(session, 'voice');
+      if (!r.ok) return apiError(r);
+      return ok(await Promise.all(list.map(async (m) => toAppMemo(m, await mediaUrl(mediaPhone(session), m.mediaId)))));
+    }),
+  'memos:update': (data, host) =>
+    withState(host, async (session) => {
+      const r = await session.api(mediaPath(data.id), 'PUT', {
+        ...(typeof data.title === 'string' ? { title: data.title } : {}),
+        ...(typeof data.pinned === 'boolean' ? { favorite: data.pinned } : {}),
+      });
+      if (!r.ok) return apiError(r);
+      const { list } = await listMedia(session, 'voice');
+      const found = list.find((m) => m.mediaId === data.id);
+      return found ? ok(toAppMemo(found, await mediaUrl(mediaPhone(session), found.mediaId))) : fail('not_found');
+    }),
+  'memos:delete': (data, host) =>
+    withState(host, async (session) => {
+      const r = await session.api(mediaPath(data.id), 'DELETE');
+      return r.ok ? ok() : apiError(r);
+    }),
+
+  'gallery:list': (data, host) =>
+    withState(host, async (session) => {
+      const { r, list } = await listMedia(session, 'photo');
+      if (!r.ok) return apiError(r);
+      if (data.mediaType === 'video') return ok([]);
+      const offset = Math.max(0, Number(data.offset) || 0);
+      const page = list.filter((m) => !data.favoriteOnly || m.favorite).slice(offset, offset + (Number(data.limit) || list.length));
+      return ok(await Promise.all(page.map(async (m) => toAppPhoto(m, await mediaUrl(mediaPhone(session), m.mediaId)))));
+    }),
+  'gallery:counts': (_data, host) =>
+    withState(host, async (session) => {
+      const { r, list } = await listMedia(session, 'photo');
+      if (!r.ok) return apiError(r);
+      const favorites = list.filter((m) => m.favorite).length;
+      return ok({ all: list.length, photos: list.length, videos: 0, favorites, favoritePhotos: favorites, favoriteVideos: 0 });
+    }),
+  'gallery:favorite': (data, host) =>
+    withState(host, async (session) => {
+      const favorite = data.favorite === true;
+      const r = await session.api(mediaPath(data.id), 'PUT', { favorite });
+      return r.ok ? ok({ id: data.id, favorite }) : apiError(r);
+    }),
+  'gallery:delete': (data, host) =>
+    withState(host, async (session) => {
+      const r = await session.api(mediaPath(data.id), 'DELETE');
+      host.push('media:deleteResult', { correlationId: data.correlationId, id: data.id, success: r.ok, error: r.body.error });
+      return ok();
+    }),
+  'gallery:delete-many': (data, host) =>
+    withState(host, async (session) => {
+      const deletedIds: unknown[] = [];
+      let error: unknown;
+      for (const id of Array.isArray(data.ids) ? data.ids : []) {
+        const r = await session.api(mediaPath(id), 'DELETE');
+        if (r.ok) deletedIds.push(id);
+        else error = r.body.error;
+      }
+      host.push('media:deleteManyResult', { correlationId: data.correlationId, deletedIds, success: !error, error });
+      return ok();
+    }),
+
   'calls:recents': (_data, host) =>
     withState(host, async (session) => {
       const r = await session.api('calls');
@@ -794,6 +1016,24 @@ export function NightPhone({
     },
     push,
     booted: () => setBootCount((n) => n + 1),
+    uploads: new Map(),
+    messageMedia: new Map(),
+    capture: async () => {
+      const take = window.nightosAPI?.takeCameraPhoto;
+      const phone = containerRef.current;
+      if (!take) return null;
+      // The photo is of the game window; hiding covers the screen-copy fallback.
+      if (phone) phone.style.opacity = '0';
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        return await compressPhoto(await take());
+      } catch (err) {
+        console.warn('[NightPhone] no photo:', err);
+        return null;
+      } finally {
+        if (phone) phone.style.opacity = '1';
+      }
+    },
   }));
 
   // The call, shown (and rung) by the phone app once it runs.
@@ -861,6 +1101,11 @@ export function NightPhone({
   }, [isOpen, onClose]);
 
   const attachFrameCloseKeys = useFrameCloseKeys(isPhoneFrameCloseKey, onClose);
+  const onFrameLoad = useCallback((e: SyntheticEvent<HTMLIFrameElement>) => {
+    attachFrameCloseKeys(e);
+    const frame = e.currentTarget.contentWindow;
+    if (frame?.fetch) catchUploads(frame, (token, file) => receiveUpload(host, token, file));
+  }, [attachFrameCloseKeys, host]);
 
   const handleMessage = useCallback(
     (message: FrameMessage) => {
@@ -920,7 +1165,7 @@ export function NightPhone({
             backgroundColor: 'transparent',
             overflow: 'hidden',
           }}
-          onLoad={attachFrameCloseKeys}
+          onLoad={onFrameLoad}
         />
       )}
     </motion.div>
