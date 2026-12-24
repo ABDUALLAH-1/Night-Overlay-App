@@ -462,8 +462,6 @@ Additive; no migration. A person is `{ robloxId, citizenId, name }`.
   `members` (with `robloxId` for the live ER:LC location), `invites`, up to 20
   `pings`. Locations are never stored.
 - Deleting a character should remove its memberships and invites.
-- `phone_media.public` (7a): true on a picture attached to something every
-  player can read, such as a news article.
 
 ## 6i. Accounts, Picstagram, Feather, DarkChat and Mail (phone part 7c)
 

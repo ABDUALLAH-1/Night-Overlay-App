@@ -432,7 +432,6 @@ const VALIDATORS = {
       citizenId: str(12),
       kind: { enum: ['photo', 'voice'] },
       source: { enum: ['camera', 'memo', 'message'] },
-      public: { bsonType: 'bool' }, // shown to every player, e.g. a picture on a news article
       file: str(80),
       mime: { enum: ['image/jpeg', 'image/webp', 'audio/webm', 'audio/ogg'] },
       bytes: int(1, 1_048_576),
