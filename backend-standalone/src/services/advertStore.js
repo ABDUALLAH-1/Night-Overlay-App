@@ -71,8 +71,7 @@ async function checkPhotos(db, phone, ids, kept = []) {
   return null;
 }
 
-async function saveProfile(db, phone, me, app, input) {
-  if (!APPS.includes(app)) return invalid('Unknown app.');
+async function writeProfile(db, phone, me, app, input) {
   const displayName = line(input?.displayName, 40);
   if (displayName.length < 2) return fail(400, 'invalid_profile', 'Choose a name of at least 2 letters.');
   const existing = await findProfile(db, app, me.ref.citizenId);
@@ -89,6 +88,10 @@ async function saveProfile(db, phone, me, app, input) {
     { upsert: true }
   );
   return ok({ profile: profileView({ ...set, avatarMediaId }) });
+}
+
+async function saveProfile(db, phone, me, app, input) {
+  return APPS.includes(app) ? writeProfile(db, phone, me, app, input) : invalid('Unknown app.');
 }
 
 /** Shown names come from the app profile, never from the character. */
@@ -333,5 +336,6 @@ module.exports = {
   shareListing: usable(shareListing),
   likePost: usable(likePost),
   deletePost: usable(deletePost),
+  writeProfile,
   setClock,
 };

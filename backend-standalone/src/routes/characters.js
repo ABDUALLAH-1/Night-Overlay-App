@@ -13,6 +13,7 @@ const { getPermissionConfig } = require('../services/permissions/store');
 const { characterSlotsFor } = require('../services/permissions/slots');
 const { applyEntitlements } = require('../services/permissions/entitlements');
 const { purchaseVehicle } = require('../services/vehiclePurchase');
+const crew = require('../services/crewStore');
 const { applyMoneyTransaction } = require('../services/moneyTransactions');
 const { listFines } = require('../services/fines');
 const {
@@ -424,6 +425,7 @@ router.delete('/api/player/character/:citizenId', protectedLimiter, requireAuth,
     );
     await db.collection('avatar_baselines').deleteOne({ citizenId });
     await forgetCitizen(db, citizenId);
+    await crew.forget(db, citizenId);
 
     logger.info(`[Characters] Deleted character #${citizenId}`, {}, req.id);
     res.json({ success: true });
