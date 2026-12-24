@@ -59,6 +59,7 @@ const usable = (action) => async (db, phone, who = {}, ...args) => {
   const me = {
     ref: { robloxId: String(character.robloxId), citizenId: String(character.citizenId), name },
     job: character.job,
+    account: who.account,
     perms,
     draft: hasPermission(perms, 'news.draft') || hasPermission(perms, 'news.publish'),
     publish: hasPermission(perms, 'news.publish'),

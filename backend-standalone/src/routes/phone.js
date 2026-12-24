@@ -18,6 +18,7 @@ const apps = require('../services/phoneApps');
 const city = require('../services/cityApps');
 const ads = require('../services/advertStore');
 const crew = require('../services/crewStore');
+const companies = require('../services/companyStore');
 const { getAuthConfig } = require('../config');
 const { createRateLimiter } = require('../middleware/rateLimiter');
 
@@ -323,5 +324,20 @@ crewRoute('post', '/groups/:groupId/owner', 'CrewLink owner', (db, phone, me, re
 crewRoute('post', '/groups/:groupId/leave', 'CrewLink leave', (db, phone, me, req) => crew.leave(db, phone, me, group(req)));
 crewRoute('post', '/groups/:groupId/pings', 'CrewLink ping', (db, phone, me, req) => crew.addPing(db, phone, me, group(req), body(req)));
 crewRoute('delete', '/groups/:groupId/pings/:pingId', 'CrewLink ping delete', (db, phone, me, req) => crew.removePing(db, phone, me, group(req), req.params.pingId));
+
+// ---------------- Companies
+const companyRoute = (method, path, label, action) =>
+  router[method](`${base}/companies${path}`, guard, ...(method === 'post' ? [sendLimit] : []), phoneRoute(label, (db, phone, req) => action(db, phone, who(req), req)));
+companyRoute('get', '', 'Companies', (db, phone, me) => companies.list(db, phone, me));
+companyRoute('get', '/work', 'Company work', (db, phone, me) => companies.context(db, phone, me));
+companyRoute('get', '/work/queue', 'Company queue', (db, phone, me, req) => companies.queue(db, phone, me, req.query));
+companyRoute('get', '/work/members', 'Company members', (db, phone, me) => companies.members(db, phone, me));
+companyRoute('get', '/requests', 'My requests', (db, phone, me, req) => companies.myRequests(db, phone, me, req.query));
+companyRoute('post', '/requests', 'Request save', (db, phone, me, req) => companies.create(db, phone, me, body(req)));
+companyRoute('get', '/requests/:id', 'Request', (db, phone, me, req) => companies.request(db, phone, me, req.params.id));
+companyRoute('get', '/requests/:id/number', 'Request number', (db, phone, me, req) => companies.callNumber(db, phone, me, req.params.id));
+companyRoute('post', '/requests/:id/:action', 'Request change', (db, phone, me, req) => companies.act(db, phone, me, req.params.id, req.params.action, body(req)));
+companyRoute('get', '/:companyId', 'Company', (db, phone, me, req) => companies.get(db, phone, me, req.params.companyId));
+companyRoute('put', '/:companyId', 'Company save', (db, phone, me, req) => companies.update(db, phone, me, req.params.companyId, body(req)));
 
 module.exports = router;
