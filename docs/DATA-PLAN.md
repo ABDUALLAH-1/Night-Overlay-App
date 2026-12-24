@@ -300,6 +300,8 @@ additive, no migration. Indexes and warn-only validators are in
 - A `ringing` call older than 30 seconds becomes `missed`.
 - `hiddenFor`: phones that do not list the call (a blocked caller).
 - A number that no phone has creates no record.
+- A phone's blocked numbers are its `phone_data` namespace `blocked`
+  (`[{ number }]`, digits only).
 
 ### `phone_conversations` and `phone_messages`
 

@@ -10,6 +10,8 @@ const { requireAuth } = require('../middleware/auth');
 const { protectedLimiter } = require('../middleware/rateLimiter');
 const logger = require('../logger');
 const phoneStore = require('../services/phoneStore');
+const calls = require('../services/callStore');
+const { createRateLimiter } = require('../middleware/rateLimiter');
 
 const router = express.Router();
 
@@ -88,6 +90,47 @@ router.get(
       ? { status: 423, body: { success: false, error: 'passcode_required' } }
       : phoneStore.lookupNumber(db, req.params.number)
   )
+);
+
+// Calls. `current`, answering and audio cover every phone the character holds.
+const dialLimit = createRateLimiter({ windowMs: 60000, maxRequests: 20, name: 'calls' });
+
+function callRoute(label, action) {
+  return async (req, res) => {
+    const db = getDb();
+    if (!db) return res.status(503).json({ success: false, error: 'database_unavailable' });
+    try {
+      const who = { citizenId: String(req.params.citizenId), robloxId: req.robloxUser.id };
+      const result = await action(db, who, req);
+      res.status(result.status).json(result.body);
+    } catch (err) {
+      logger.error(`[Phone] ${label} failed:`, { error: err.message }, req.id);
+      res.status(500).json({ success: false, error: 'internal_error' });
+    }
+  };
+}
+
+router.get(`${base}/calls/current`, guard, callRoute('Call poll', (db, who) => calls.current(db, who)));
+for (const action of ['answer', 'decline', 'hangup']) {
+  router.post(
+    `${base}/calls/:callId/${action}`,
+    guard,
+    callRoute(`Call ${action}`, (db, who, req) => calls.act(db, who, req.params.callId, action))
+  );
+}
+router.get(`${base}/calls/:callId/voice`, guard, callRoute('Call voice', (db, who, req) => calls.voice(db, who, req.params.callId)));
+router.post(`${base}/calls`, guard, dialLimit, phoneRoute('Dial', (db, phone, req) => calls.dial(db, phone, body(req))));
+router.get(`${base}/calls`, guard, phoneRoute('Recent calls', (db, phone) => calls.recents(db, phone)));
+router.get(`${base}/blocked`, guard, phoneRoute('Block list', (db, phone) => calls.blockedList(db, phone)));
+router.put(
+  `${base}/blocked`,
+  guard,
+  phoneRoute('Block number', (db, phone, req) => calls.changeBlocked(db, phone, body(req).number, true))
+);
+router.delete(
+  `${base}/blocked/:number`,
+  guard,
+  phoneRoute('Unblock number', (db, phone, req) => calls.changeBlocked(db, phone, req.params.number, false))
 );
 
 module.exports = router;

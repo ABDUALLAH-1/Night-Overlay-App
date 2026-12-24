@@ -52,7 +52,22 @@ async function mintToken({ identity, name, room, ttl = '6h', metadata = '' }) {
   };
 }
 
+/** Tells one participant of `room` to look at `topic` now. A hint: the app also polls. */
+async function sendHint(room, identity, topic, message) {
+  if (!isLiveKitAvailable() || !livekit.RoomServiceClient) return;
+  const client = new livekit.RoomServiceClient(
+    config.livekit.url.replace(/^ws/, 'http'),
+    config.livekit.apiKey,
+    config.livekit.apiSecret
+  );
+  await client.sendData(room, new TextEncoder().encode(JSON.stringify(message)), livekit.DataPacket_Kind.RELIABLE, {
+    destinationIdentities: [identity],
+    topic,
+  });
+}
+
 module.exports = {
+  sendHint,
   isLiveKitAvailable,
   mintToken,
   buildGrant,

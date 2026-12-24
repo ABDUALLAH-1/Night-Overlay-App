@@ -201,6 +201,23 @@ async function resolvePhone(db, { citizenId, robloxId, deviceId }) {
   };
 }
 
+/** Every phone a character holds, with its number and whether it is locked to them. */
+async function phonesOf(db, citizenId) {
+  const phones = [];
+  for (const held of await heldPhones(db, citizenId)) {
+    const device = await findDevice(db, held.deviceId);
+    phones.push({
+      deviceId: held.deviceId,
+      phoneNumber: device?.phoneNumber ?? held.phoneNumber ?? null,
+      locked:
+        securityOf(device).enabled &&
+        String(device.originalOwnerCitizenId) !== citizenId &&
+        device.unlockedBy?.[citizenId] !== true,
+    });
+  }
+  return phones;
+}
+
 // ------------------------------------------------------------
 // Namespaces
 // ------------------------------------------------------------
@@ -623,4 +640,9 @@ module.exports = {
   disablePasscode,
   verifyPasscode,
   lookupNumber,
+  findDevice,
+  holderOf,
+  phonesOf,
+  readList,
+  updateList,
 };
