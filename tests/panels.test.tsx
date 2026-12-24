@@ -34,7 +34,8 @@ import { RadioModule } from '../src/modules/radio';
 import { DevMenuModule } from '../src/modules/devMenu';
 import type { ModuleContext } from '../src/modules/context';
 import { CallCenter, toAppCall, toRecent } from '../src/lib/phoneCall';
-import { watchInbox } from '../src/lib/phoneMessages';
+import { watchInbox, toAppMessage } from '../src/lib/phoneMessages';
+import { UPLOAD_PREFIX, catchUploads, fromBase64, toBase64 } from '../src/lib/phoneMedia';
 
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -1223,6 +1224,26 @@ await test('messages: only what arrives after the start is announced, and only f
     stop();
     globalThis.fetch = realFetch;
   }
+});
+
+await test('media: only uploads are taken from the phone app; a photo message is an image to it', async () => {
+  const passed: string[] = [];
+  const frame = { fetch: async (url: string) => (passed.push(String(url)), new Response('real')) } as unknown as Window;
+  const taken: string[] = [];
+  catchUploads(frame, async (token, file) => {
+    taken.push(`${token} ${file.size}`);
+    return token === 'ok' ? { id: 'm1', url: 'blob:x' } : { error: 'phone_full' };
+  });
+  assert.equal(await (await frame.fetch('/api/x')).text(), 'real');
+  const form = new FormData();
+  form.append('file', new Blob(['abc'], { type: 'audio/webm' }), 'a.webm');
+  const good = await frame.fetch(`${UPLOAD_PREFIX}ok`, { method: 'POST', body: form });
+  assert.deepEqual([good.ok, await good.json()], [true, { id: 'm1', url: 'blob:x' }]);
+  assert.equal((await frame.fetch(`${UPLOAD_PREFIX}full`, { method: 'POST', body: form })).ok, false);
+  assert.deepEqual([taken, passed], [['ok 3', 'full 3'], ['/api/x']]);
+  assert.equal(await toBase64(fromBase64('aGVsbG8=', 'audio/webm;codecs=opus')), 'aGVsbG8=');
+  const message = toAppMessage({ messageId: 'a', mine: false, type: 'photo', mediaId: 'm1' }, '1', '2');
+  assert.deepEqual([message.message_type, message.media_asset_id], ['image', 'm1']);
 });
 
 console.log(`panel behaviour: ${passed} passed`);
