@@ -9,6 +9,7 @@ const logger = require('../logger');
 const phoneStore = require('./phoneStore');
 const { jailed } = require('./giveRules');
 const livekitService = require('./livekitService');
+const media = require('./mediaStore');
 
 const CONVERSATIONS = 'phone_conversations';
 const MESSAGES = 'phone_messages';
@@ -63,6 +64,7 @@ const messageView = (message, deviceId) => ({
   mine: message.fromDeviceId === deviceId,
   type: message.type,
   text: message.text,
+  ...(message.mediaId ? { mediaId: message.mediaId } : {}),
   createdAt: message.createdAt,
 });
 
@@ -78,16 +80,20 @@ async function conversations(db, phone) {
   for (const conversation of docs) {
     const member = conversation.members.find((m) => m.deviceId === phone.deviceId);
     const other = conversation.members.find((m) => m.deviceId !== phone.deviceId);
-    if (!member || !other || isCleared(member, conversation.lastAt)) continue;
-    const last = conversation.lastMessage;
+    if (!member || !other) continue;
+    // A send the other phone blocked is remembered on the sender's side only.
+    const own = member.lastAt && new Date(member.lastAt) >= new Date(conversation.lastAt);
+    const { lastMessage: last, lastAt } = own ? member : conversation;
+    if (isCleared(member, lastAt)) continue;
     list.push({
       conversationId: conversation.conversationId,
       number: other.number,
       unread: member.unread,
-      lastMessage: last ? { mine: last.fromDeviceId === phone.deviceId, text: last.text, createdAt: last.createdAt } : null,
-      lastAt: conversation.lastAt,
+      lastMessage: last ? { mine: last.fromDeviceId === phone.deviceId, type: last.type || 'text', text: last.text, createdAt: last.createdAt } : null,
+      lastAt,
     });
   }
+  list.sort((a, b) => new Date(b.lastAt) - new Date(a.lastAt));
   return ok({ conversations: list });
 }
 
@@ -117,10 +123,14 @@ async function thread(db, phone, conversationId, before) {
   return ok({ messages: messages.map((m) => messageView(m, phone.deviceId)) });
 }
 
-/** POST .../messages { number, text }: starts the conversation when there is none. */
-async function send(db, phone, { number, text } = {}) {
+/** POST .../messages { number, text?, mediaId? }: starts the conversation when there is none. */
+async function send(db, phone, { number, text, mediaId } = {}) {
   const clean = typeof text === 'string' ? text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim() : '';
-  if (!clean || clean.length > MAX_TEXT) return fail(400, 'invalid_text', `A message is 1 to ${MAX_TEXT} characters.`);
+  // A photo or voice note may go without a caption.
+  if ((!clean && !mediaId) || clean.length > MAX_TEXT) return fail(400, 'invalid_text', `A message is 1 to ${MAX_TEXT} characters.`);
+  const attached = mediaId ? await media.sendable(db, phone, mediaId) : null;
+  if (mediaId && !attached) return fail(404, 'media_not_found', 'No such photo or voice note on this phone.');
+  const type = attached ? attached.kind : 'text';
   const digits = digitsOf(number);
   if (!digits || digits.length > 20) return fail(400, 'invalid_number', 'The number must be up to 20 digits or dashes.');
   if (digits === digitsOf(phone.phoneNumber)) return fail(400, 'own_number', 'That is this phone.');
@@ -162,18 +172,30 @@ async function send(db, phone, { number, text } = {}) {
     messageId: newId('msg'),
     conversationId: conversation.conversationId,
     fromDeviceId: phone.deviceId,
-    type: 'text',
+    type,
     text: clean,
+    ...(attached ? { mediaId: attached.mediaId } : {}),
     createdAt: at,
     ...(blocked ? { deletedFor: [toDeviceId] } : {}),
   };
+  if (attached && !blocked && !(await media.share(db, attached.mediaId, toDeviceId))) {
+    return fail(409, 'media_unavailable', 'That file can no longer be sent.');
+  }
   await db.collection(MESSAGES).insertOne({ ...message });
-  if (!blocked) {
+  const last = { fromDeviceId: phone.deviceId, type, text: clean.slice(0, PREVIEW), createdAt: at };
+  if (blocked) {
+    // The sender's own list looks as it would for a delivered message.
+    const from = conversation.members.findIndex((m) => m.deviceId === phone.deviceId);
+    await collection.updateOne(
+      { conversationId: conversation.conversationId },
+      { $set: { [`members.${from}.lastMessage`]: last, [`members.${from}.lastAt`]: at } }
+    );
+  } else {
     const to = conversation.members.findIndex((m) => m.deviceId === toDeviceId);
     await collection.updateOne(
       { conversationId: conversation.conversationId },
       {
-        $set: { lastMessage: { fromDeviceId: phone.deviceId, text: clean.slice(0, PREVIEW), createdAt: at }, lastAt: at },
+        $set: { lastMessage: last, lastAt: at },
         $inc: { [`members.${to}.unread`]: 1 },
       }
     );

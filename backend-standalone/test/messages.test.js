@@ -72,6 +72,12 @@ async function runTests() {
   assert.deepStrictEqual(await list(db, B), []);
   assert.deepStrictEqual(await thread(db, B, sent.conversationId), []);
   assert.deepStrictEqual(await thread(db, A, sent.conversationId), ['spam']);
+  assert.strictEqual((await list(db, A))[0].lastMessage.text, 'spam');
+  assert.strictEqual((await messages.deleteConversation(db, await phone(db, A), sent.conversationId)).status, 200);
+  time += 1000;
+  await send(db, A, '555-10002', 'again');
+  assert.strictEqual((await list(db, A))[0].lastMessage.text, 'again');
+  assert.deepStrictEqual(await list(db, B), []);
   console.log('✓ A blocked sender reaches nobody');
 
   await db.collection('mdt_jail_records').insertOne({ robloxId: '22', releaseAt: new Date(Date.now() + 3_600_000) });

@@ -42,6 +42,7 @@ backups/
 
 # Database exports made by migration scripts (personal data, never commit)
 backups-db/
+phone-media/
 
 # Migration requests/results on NightUi (scripts/migrations/onBoot.js)
 migrate.request*.json

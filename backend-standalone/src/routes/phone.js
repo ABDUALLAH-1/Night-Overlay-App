@@ -13,6 +13,7 @@ const phoneStore = require('../services/phoneStore');
 const calls = require('../services/callStore');
 const messages = require('../services/messageStore');
 const dispatch = require('../services/dispatch');
+const media = require('../services/mediaStore');
 const { createRateLimiter } = require('../middleware/rateLimiter');
 
 const router = express.Router();
@@ -30,6 +31,10 @@ function phoneRoute(label, action) {
       });
       if (error) return res.status(error.status).json(error.body);
       const result = await action(db, phone, req);
+      if (result.file) {
+        res.set({ 'Content-Type': result.mime, 'Cache-Control': 'private, max-age=86400' });
+        return res.status(result.status).send(result.file);
+      }
       res.status(result.status).json(result.body);
     } catch (err) {
       logger.error(`[Phone] ${label} failed:`, { error: err.message }, req.id);
@@ -165,6 +170,42 @@ router.post(
   guard,
   emergencyLimit,
   phoneRoute('Emergency call', (db, phone, req) => dispatch.emergencyFromPhone(db, phone, req.robloxUser.id, body(req)))
+);
+
+// Photos and voice notes. The upload body is the file itself.
+const uploadLimit = createRateLimiter({ windowMs: 60000, maxRequests: 20, name: 'media' });
+const rawFile = express.raw({ type: media.MIME_TYPES, limit: media.MAX_BYTES });
+const readFileBody = (req, res, next) =>
+  rawFile(req, res, (err) => {
+    if (!err) return next();
+    const tooLarge = err.type === 'entity.too.large';
+    res.status(tooLarge ? 413 : 400).json({ success: false, error: tooLarge ? 'file_too_large' : 'invalid_input' });
+  });
+
+router.get(`${base}/media`, guard, phoneRoute('Media list', (db, phone, req) => media.list(db, phone, req.query)));
+router.post(
+  `${base}/media`,
+  guard,
+  uploadLimit,
+  readFileBody,
+  phoneRoute('Media upload', (db, phone, req) =>
+    media.upload(db, phone, { mime: String(req.headers['content-type'] || '').split(';')[0].trim(), data: req.body, query: req.query })
+  )
+);
+router.get(
+  `${base}/media/:mediaId`,
+  guard,
+  phoneRoute('Media read', (db, phone, req) => media.read(db, phone, req.params.mediaId))
+);
+router.put(
+  `${base}/media/:mediaId`,
+  guard,
+  phoneRoute('Media change', (db, phone, req) => media.update(db, phone, req.params.mediaId, body(req)))
+);
+router.delete(
+  `${base}/media/:mediaId`,
+  guard,
+  phoneRoute('Media delete', (db, phone, req) => media.remove(db, phone, req.params.mediaId))
 );
 
 module.exports = router;
