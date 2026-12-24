@@ -266,7 +266,55 @@ function toPhoneContact(c: StoredContact) {
   };
 }
 
-function getGarageOverview(vehicles: OwnedVehicle[]) {
+// ------------------------------------------------------------
+// The game, as ER:LC reports it (/api/erlc/*)
+// ------------------------------------------------------------
+
+async function erlcRead(path: string): Promise<Record<string, any> | null> {
+  try {
+    const res = await fetch(`/api/erlc/${path}`, { headers: { 'x-nightos-client': 'desktop' } });
+    const body = await res.json().catch(() => null);
+    return res.ok && body?.success ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+const plain = (value: unknown) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** A car's name apart from its model year, which ER:LC puts first and our role cars last. */
+function carName(value: unknown): { name: string; year: string } {
+  const words = String(value ?? '').trim().split(/\s+/);
+  const year = (w: string | undefined) => /^(19|20)\d\d$/.test(w ?? '');
+  const found = year(words[0]) ? words.shift()! : year(words.at(-1)) ? words.pop()! : '';
+  return { name: plain(words.join('')), year: found };
+}
+
+/** Which of the character's cars are in the game now, by plate, else by name and year. */
+function spawnedIds(vehicles: OwnedVehicle[], spawned: { name?: string; plate?: string }[]): Set<string> {
+  const ids = new Set<string>();
+  const unmatched = spawned.filter((car) => {
+    const owned = vehicles.find((v) => !ids.has(v.id) && plain(car.plate) !== '' && plain(v.plate) === plain(car.plate));
+    if (owned) ids.add(owned.id);
+    return !owned;
+  });
+  for (const car of unmatched) {
+    const game = carName(car.name);
+    if (!game.name) continue;
+    const named = vehicles
+      .filter((v) => !ids.has(v.id))
+      .flatMap((v) => [carName(v.label), carName(v.model)].map((own) => ({ id: v.id, ...own })))
+      .filter((own) => own.name === game.name && (!own.year || !game.year || own.year === game.year));
+    // The same year beats a car saved without one.
+    const owned = named.find((own) => own.year === game.year) ?? named[0];
+    if (owned) ids.add(owned.id);
+  }
+  return ids;
+}
+
+/** `spawned` is null when the game can't be read: the stored state is shown. */
+function getGarageOverview(vehicles: OwnedVehicle[], spawned: { name?: string; plate?: string }[] | null) {
+  const out = spawned && spawnedIds(vehicles, spawned);
   return {
     // ER:LC cannot spawn a car for a player, so there is no valet.
     valet: {
@@ -289,7 +337,8 @@ function getGarageOverview(vehicles: OwnedVehicle[]) {
             : v.category === 'helicopter' || v.category === 'plane'
               ? 'helicopter'
               : 'car',
-      status: v.state === 'stored' ? 'garaged' : v.state === 'impounded' ? 'impounded' : 'out',
+      status:
+        v.state === 'impounded' ? 'impounded' : (out ? out.has(v.id) : v.state !== 'stored') ? 'out' : 'garaged',
       location: v.garage || 'Night Town Central Garage',
       // Nothing in the game changes the stored fuel. The phone shows null as "Not available".
       fuel: null,
@@ -531,7 +580,16 @@ const NUI_HANDLERS: Record<string, Handler> = {
     );
   },
 
-  'garage:vehicles': (_data, host) => ok(getGarageOverview(host.character().vehicles || [])),
+  'garage:vehicles': async (_data, host) => {
+    const game = await erlcRead('vehicles/mine');
+    const spawned = Array.isArray(game?.vehicles) ? game.vehicles : null;
+    return ok(getGarageOverview(host.character().vehicles || [], spawned));
+  },
+  // Not 'weather:get': the bundle's home screen widget would invent temperatures from it.
+  'weather:now': async () => {
+    const game = await erlcRead('weather');
+    return game ? ok({ weather: game.weather ?? null, time: game.time ?? null }) : fail('unavailable');
+  },
   'calls:dial': (data, host) => {
     const number = typeof data.phoneNumber === 'string' ? data.phoneNumber.replace(/\D/g, '') : '';
     const { onStartCall } = host.callbacks();

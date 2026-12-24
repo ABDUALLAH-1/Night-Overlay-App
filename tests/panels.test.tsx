@@ -1088,4 +1088,63 @@ await test('give: only nearby players are offered and a refusal is explained', a
   }
 });
 
+await test('phone: the garage shows what is spawned in the game; weather is only what the server says', async () => {
+  const car = (id: string, plate: string, label: string, state: string) => ({ id, plate, label, model: label, state });
+  const ctx = {
+    appState: 'IN_GAME',
+    t: (key: string) => key,
+    notify: () => {},
+    isOpen: (id: string) => id === 'phone',
+    set: () => () => {},
+    voice: {},
+    game: {
+      activeCharacter: {
+        ...BLANK_CHARACTER_TEMPLATE,
+        citizenId: '802',
+        inventory: [{ name: 'phone' }],
+        vehicles: [car('a', 'AAA 1', 'Falcon', 'stored'), car('b', 'BBB2', 'Falcon', 'out'), car('c', 'CCC3', 'Bison', 'impounded'), car('d', 'NT-4', 'Falcon Prime Eques 2003', 'stored'), car('e', 'NT-5', 'Falcon Prime Eques 2010', 'stored')],
+      },
+    },
+  } as unknown as ModuleContext;
+  let erlcUp = true;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    const path = String(url);
+    if (path.endsWith('/weather')) return new Response(JSON.stringify({ success: true, weather: 'rain', time: null }));
+    if (!path.endsWith('/vehicles/mine')) return new Response(JSON.stringify({ success: true }));
+    return erlcUp
+      ? new Response(JSON.stringify({ success: true, vehicles: [{ name: 'Falcon', plate: 'AAA1' }, { name: '2003 Falcon Prime Eques', plate: 'XYZ999' }] }))
+      : new Response(JSON.stringify({ success: false, error: 'erlc_unavailable' }), { status: 503 });
+  }) as typeof fetch;
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  try {
+    await act(async () => r.render(<PhoneModule ctx={ctx} />));
+    const frame = box.querySelector('iframe')!.contentWindow!;
+    const replies: Record<number, any> = {};
+    frame.postMessage = ((m: { type?: string; id: number; response: unknown }) => {
+      if (m.type === 'NUI_RESPONSE') replies[m.id] = m.response;
+    }) as typeof frame.postMessage;
+    let id = 0;
+    const call = async (endpoint: string) => {
+      const n = ++id;
+      await act(async () => {
+        window.dispatchEvent(new window.MessageEvent('message', { data: { type: 'NUI_CALL', endpoint, id: n, data: {} }, source: frame, origin: window.location.origin }));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      return replies[n];
+    };
+    const statuses = async () => (await call('garage:vehicles')).data.vehicles.map((v: { status: string }) => v.status);
+    assert.deepEqual(await statuses(), ['out', 'garaged', 'impounded', 'out', 'garaged']);
+    erlcUp = false;
+    assert.deepEqual(await statuses(), ['garaged', 'out', 'impounded', 'garaged', 'garaged'], 'unreadable game: stored state');
+    assert.deepEqual((await call('weather:now')).data, { weather: 'rain', time: null });
+    assert.equal((await call('weather:get')).success, false, 'the widget gets nothing to build a forecast from');
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => r.unmount());
+  }
+});
+
 console.log(`panel behaviour: ${passed} passed`);
