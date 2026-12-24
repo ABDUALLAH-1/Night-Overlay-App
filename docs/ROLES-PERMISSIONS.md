@@ -235,7 +235,7 @@ Format `domain.action[.scope]`, lower case. `*` and `domain.*` are wildcards.
 
 **5.10a Jail** (owner, 23 December). An MDT sentence jails the account at once, for `JAIL_MONTH_SECONDS` (default 60) per month, and the bot puts the Jail role on and takes it off at release. Staff removing the role ends the sentence early. A role given by hand jails the same way and is never removed by the app. A jailed officer has no MDT or police powers; they return by themselves. The Owner is exempt from the blocks. An officer cannot jail a player whose police or sheriff rank, on any character, equals or exceeds their own (sheriff and undersheriff count as chief and deputy chief of police); the server Owner can. The bot needs Manage Roles and a place above the Jail role.
 
-**Where the citizen denies are enforced.** `vehicle.spawn` is checked on the server (taking a vehicle out, and its valet fee). `phone.call` is checked in the app only, because calls run over the voice room and have no server route. `priority.request` has no feature to block yet.
+**Where the citizen denies are enforced.** `vehicle.spawn` is checked on the server (taking a vehicle out). `phone.call` is checked in the app only, because calls run over the voice room and have no server route. `priority.request` has no feature to block yet.
 
 New keys are added in code together with the route that checks them; the dashboard only offers keys that exist.
 

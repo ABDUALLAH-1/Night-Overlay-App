@@ -473,10 +473,7 @@ router.put('/api/player/character/:citizenId', protectedLimiter, requireAuth, as
  * Body: { type, amount, target? }. The server checks and moves the money and
  * answers with the character's balances afterwards.
  */
-// Jail: the valet fee pays for taking a vehicle out, so it is refused with it.
-const valetDenied = refuseDenied('vehicle.spawn', (req) => req.body?.type === 'valet_fee');
-
-router.post('/api/player/character/:citizenId/money/transaction', protectedLimiter, requireAuth, valetDenied, async (req, res) => {
+router.post('/api/player/character/:citizenId/money/transaction', protectedLimiter, requireAuth, async (req, res) => {
   const db = getDb();
   if (!db) return res.status(503).json({ error: 'database_unavailable' });
 

@@ -4,7 +4,7 @@
 // ============================================================
 
 const assert = require('node:assert');
-const { applyMoneyTransaction, MAX_AMOUNT, VALET_FEE } = require('../src/services/moneyTransactions');
+const { applyMoneyTransaction, MAX_AMOUNT } = require('../src/services/moneyTransactions');
 
 function createMockDb(characters, { failCredit = false } = {}) {
   const docs = characters.map((c, i) => ({ _id: `id${i}`, ...c }));
@@ -160,16 +160,16 @@ async function runTests() {
   }
 
   // Test 8: A fine payment needs a stored fine (see fines.test.js); the
-  // valet fee is the server's price
+  // removed valet fee is refused
   {
     const db = createMockDb([ALICE]);
     const fine = await run(db, { type: 'fine_payment', amount: 750 });
     assert.strictEqual(fine.body.error, 'invalid_fine');
     assert.strictEqual(db.docs[0].bank, 5000);
     const valet = await run(db, { type: 'valet_fee', amount: 1 });
-    assert.strictEqual(valet.body.bank, 5000 - VALET_FEE);
-    assert.strictEqual(db.docs[0].cash, 1000);
-    console.log('✓ Fine payment without a fine and valet fee passed');
+    assert.strictEqual(valet.status, 400);
+    assert.strictEqual(db.docs[0].bank, 5000);
+    console.log('✓ Fine payment without a fine and the removed valet fee are refused');
   }
 
   // Test 9: Dev grants only work on a development server

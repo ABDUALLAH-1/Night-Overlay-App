@@ -14,6 +14,7 @@ const { checkCommand, auditCommand, commandPermission, COMMAND_LEVELS } = requir
 const { can } = require('../middleware/permissions');
 const { findPoliceCharacter } = require('../services/policeRoster');
 const logger = require('../logger');
+const { weather, spawnedVehicles } = require('../services/erlcWorld');
 
 const router = express.Router();
 
@@ -191,5 +192,27 @@ router.post('/api/server/command', protectedLimiter, requireAuth, async (req, re
     res.status(500).json({ error: 'command_failed', message: err.message });
   }
 });
+
+/** Runs an erlcWorld read and sends its { status, body }. */
+const worldRoute = (label, run) => async (req, res) => {
+  try {
+    const result = await run(req);
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    logger.error(`[ERLC] ${label} failed:`, { error: err.message }, req.id);
+    res.status(500).json({ success: false, error: 'internal_error' });
+  }
+};
+
+// GET /api/erlc/weather -> { weather, time }: null when no command was seen.
+router.get('/api/erlc/weather', protectedLimiter, requireAuth, worldRoute('Weather', () => weather()));
+
+// GET /api/erlc/vehicles/mine -> { vehicles: [{ name, plate, color }] } spawned now.
+router.get(
+  '/api/erlc/vehicles/mine',
+  protectedLimiter,
+  requireAuth,
+  worldRoute('Spawned vehicles', (req) => spawnedVehicles(req.robloxUser.username))
+);
 
 module.exports = router;
