@@ -1247,6 +1247,8 @@ await test('media: only uploads are taken from the phone app; a photo message is
   assert.equal(await toBase64(fromBase64('aGVsbG8=', 'audio/webm;codecs=opus')), 'aGVsbG8=');
   const message = toAppMessage({ messageId: 'a', mine: false, type: 'photo', mediaId: 'm1' }, '1', '2');
   assert.deepEqual([message.message_type, message.media_asset_id], ['image', 'm1']);
+  const note = toAppMessage({ messageId: 'b', type: 'voice', mediaId: 'm2', durationMs: 1500, waveform: [0.2, 0.9] }, '1', '2');
+  assert.deepEqual([note.media_duration_ms, note.media_waveform], [1500, [0.2, 0.9]]);
   const bars = waveformParam(Array.from({ length: 96 }, (_, i) => i)).split(',');
   assert.equal(bars.length, 64);
   assert.equal(bars[63], '94');

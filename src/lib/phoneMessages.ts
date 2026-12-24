@@ -35,6 +35,9 @@ export const toAppMessage = (m: Record<string, unknown>, ownNumber: string, othe
   direction: m.mine ? 'sent' : 'received',
   message_type: appType(m.type),
   media_asset_id: m.mediaId ? String(m.mediaId) : null,
+  // A voice note's length and bars, shown before it is played.
+  media_duration_ms: typeof m.durationMs === 'number' ? m.durationMs : null,
+  media_waveform: Array.isArray(m.waveform) ? m.waveform : null,
   body: String(m.text ?? ''),
   created_at: String(m.createdAt ?? ''),
   sender_number: m.mine ? ownNumber : otherNumber,
