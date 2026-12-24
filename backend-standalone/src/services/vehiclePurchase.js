@@ -70,6 +70,25 @@ async function giveVehicle(db, citizenId, model) {
   return insertWithUniquePlate(db.collection('vehicles'), { ...entry, price: 0 }, citizenId);
 }
 
+// Free cars in the making, so two quick requests cannot both claim one.
+const claiming = new Set();
+
+/** A $0 car: one of each per character, or the garage could be filled with them. */
+async function claimFreeVehicle(db, owner, entry) {
+  const owned = () => ({ status: 400, body: { error: 'already_owned', message: 'You already have this free vehicle.' } });
+  const key = `${owner.citizenId}:${entry.model}`;
+  if (claiming.has(key)) return owned();
+  claiming.add(key);
+  try {
+    const vehicles = db.collection('vehicles');
+    if (await vehicles.findOne({ ownerCitizenId: owner.citizenId, model: entry.model })) return owned();
+    const vehicle = await insertWithUniquePlate(vehicles, entry, owner.citizenId);
+    return { status: 200, body: { success: true, vehicle, cash: owner.cash, bank: owner.bank } };
+  } finally {
+    claiming.delete(key);
+  }
+}
+
 /**
  * Buys a catalogue vehicle for a character owned by robloxId.
  * Funds are deducted atomically (only if the balance covers the price) and
@@ -96,6 +115,8 @@ async function purchaseVehicle(db, { citizenId, robloxId, model, paymentType }) 
       body: { error: 'citizen_not_found', message: 'The requested citizen ID does not belong to this Roblox account.' },
     };
   }
+
+  if (entry.price === 0) return claimFreeVehicle(db, owner, entry);
 
   const updated = await characters.findOneAndUpdate(
     { citizenId, robloxId, [paymentType]: { $gte: entry.price } },
