@@ -1,8 +1,8 @@
 // ============================================================
 // Night Town API - Vehicle Dealership Purchases
 // The price comes from the backend catalogue, never from the client.
-// vehicleCatalogue.json is copied from public/vehicleshop/data.js
-// (window.VEHICLESHOP_DATA.vehicles, keyed by model); keep them in sync.
+// vehicleCatalogue.json holds the ER:LC civilian cars with their in-game
+// prices, keyed by model; public/vehicleshop/data.js must list the same.
 // ============================================================
 
 const catalogue = require('./vehicleCatalogue.json');

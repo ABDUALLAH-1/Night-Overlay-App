@@ -26,6 +26,7 @@ const corsMiddleware = require('./src/middleware/cors');
 
 // Routes
 const healthRoutes = require('./src/routes/health');
+const vehicleImageRoutes = require('./src/routes/vehicleImages');
 const erlcRoutes = require('./src/routes/erlc');
 const voiceRoutes = require('./src/routes/voice');
 const radioRoutes = require('./src/routes/radio');
@@ -72,6 +73,7 @@ app.use(avatarRoutes);
 app.use(mapRoutes);
 app.use(phoneRoutes);
 app.use(itemRoutes);
+app.use(vehicleImageRoutes);
 app.use(adminRoutes);
 
 // Catch-all 404 for undefined endpoints
