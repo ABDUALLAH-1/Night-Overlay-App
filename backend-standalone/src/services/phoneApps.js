@@ -11,8 +11,8 @@ const erlcService = require('./erlcService');
 const MARKERS = 'markers';
 const EVENTS = 'calendar';
 const MAX_MARKERS = 100;
-const MAX_EVENTS = 500;
-const COLOR = /^[a-z0-9#]{1,20}$/i;
+const MAX_EVENTS = 200;
+const COLOR = /^[a-z0-9#]{1,7}$/i;
 const REMINDERS = [null, 0, 10, 30, 60, 1440];
 
 const ok = (body) => ({ status: 200, body: { success: true, ...body } });
@@ -60,7 +60,7 @@ function createMarker(db, phone, { label, color, coords } = {}) {
   const x = Number(coords?.x);
   const y = Number(coords?.y);
   if (!name || !Number.isFinite(x) || !Number.isFinite(y)) return fail(400, 'invalid_marker', 'A marker needs a name and a place.');
-  const marker = { id: newId('mrk'), label: name, color: COLOR.test(color) ? color : 'blue', coords: { x, y, z: 0 } };
+  const marker = { id: newId('mrk'), label: name, color: COLOR.test(color) ? color : 'blue', coords: { x, y }, createdAt: Date.now() };
   return add(db, phone, MARKERS, MAX_MARKERS, 'marker', marker);
 }
 
@@ -103,7 +103,7 @@ async function events(db, phone, { startsAt, endsAt } = {}) {
 function createEvent(db, phone, input) {
   const event = validEvent(input);
   if (!event) return INVALID_EVENT();
-  return add(db, phone, EVENTS, MAX_EVENTS, 'event', { id: newId('evt'), ...event, revision: 1 });
+  return add(db, phone, EVENTS, MAX_EVENTS, 'event', { id: newId('evt'), ...event, revision: 1, createdAt: Date.now(), updatedAt: Date.now() });
 }
 
 async function updateEvent(db, phone, id, input) {
@@ -116,7 +116,7 @@ async function updateEvent(db, phone, id, input) {
     if (list[index].revision !== Number(input.revision)) {
       return { error: fail(409, 'revision_conflict', 'The event changed elsewhere; reload it first.') };
     }
-    saved = { id: list[index].id, ...event, revision: list[index].revision + 1 };
+    saved = { ...list[index], ...event, revision: list[index].revision + 1, updatedAt: Date.now() };
     list[index] = saved;
     return { list };
   });
