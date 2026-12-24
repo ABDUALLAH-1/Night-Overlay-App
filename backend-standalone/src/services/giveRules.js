@@ -109,7 +109,6 @@ async function giveNearby(db, args) {
     : null;
   // A bad or unknown target gets giveItem's own answer.
   if (!target) return giveItem(db, args);
-  if (await jailed(db, target.robloxId)) return fail(409, 'target_jailed', 'That citizen is jailed.');
 
   const at = await positions();
   const here = at.get(String(robloxId));
@@ -120,6 +119,9 @@ async function giveNearby(db, args) {
   if (!here || !there || distance(here, there) > radius() || owner?.activeCitizenId !== targetId) {
     return fail(403, 'not_nearby', 'You have to be next to them in the server.');
   }
+  // Only said to someone next to them: from afar it would tell who is jailed,
+  // and so which citizen IDs share an account.
+  if (await jailed(db, target.robloxId)) return fail(409, 'target_jailed', 'That citizen is jailed.');
 
   const catalogue = await getCatalogue(db);
   return giveItem(db, {

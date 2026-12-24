@@ -54,6 +54,9 @@ async function runTests() {
   db = createDb();
   await db.collection('mdt_jail_records').insertOne({ robloxId: '22', releaseAt: new Date(Date.now() + 60_000) });
   assert.strictEqual(await code(give(db)), 'target_jailed');
+  players = [player('11', 0), player('22', 100)];
+  assert.strictEqual(await code(give(db)), 'not_nearby'); // from afar, jail is not told
+  players = [player('11', 0), player('22', 10)];
   assert.strictEqual(await code(give(db, { citizenId: '2', robloxId: '22', targetCitizenId: '1' })), 'jailed');
   db = createDb();
   await db.collection('accounts').updateOne({ 'roblox.id': '11' }, { $set: { discordSync: { flags: ['jailed'] } } });
