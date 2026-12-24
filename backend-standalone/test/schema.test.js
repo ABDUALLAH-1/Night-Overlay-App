@@ -115,6 +115,15 @@ async function runTests() {
     console.log('✓ Only adverts expire');
   }
 
+  {
+    for (const name of ['social_posts', 'darkchat_messages', 'mail_messages', 'mail_entries']) {
+      assert.ok(!INDEXES[name].some(([, o]) => o && 'expireAfterSeconds' in o), `${name} is never removed automatically`);
+    }
+    assert.ok(VALIDATORS.darkchat_messages.required.includes('actorCitizenId'), 'the database knows who wrote an anonymous message');
+    assert.ok(!('password' in VALIDATORS.app_accounts.properties), 'only the hash is stored');
+    console.log('✓ App accounts, social apps, DarkChat and Mail are described');
+  }
+
   console.log('--- All schema tests passed ---');
 }
 

@@ -136,7 +136,47 @@ const INDEXES = {
   // One profile per character in each app; 7c adds a username and password.
   app_accounts: [
     [{ app: 1, citizenId: 1 }, { unique: true }],
+    [{ accountId: 1 }, { unique: true, partialFilterExpression: { accountId: { $type: 'string' } } }],
     [{ app: 1, username: 1 }, { unique: true, partialFilterExpression: { username: { $type: 'string' } } }],
+  ],
+  // Which account a phone is signed in to, per app.
+  app_sessions: [
+    [{ deviceId: 1, app: 1 }, { unique: true }],
+    [{ accountId: 1 }],
+  ],
+  social_posts: [
+    [{ postId: 1 }, { unique: true }],
+    [{ app: 1, kind: 1, status: 1, createdAt: -1 }],
+    [{ authorId: 1, kind: 1, createdAt: -1 }],
+    [{ parentId: 1, createdAt: 1 }],
+  ],
+  social_reactions: [
+    [{ targetId: 1, accountId: 1, kind: 1 }, { unique: true }],
+    [{ accountId: 1, kind: 1, createdAt: -1 }],
+  ],
+  social_follows: [
+    [{ followerId: 1, targetId: 1, kind: 1 }, { unique: true }],
+    [{ targetId: 1, kind: 1 }],
+  ],
+  app_activities: [[{ accountId: 1, createdAt: -1 }]],
+  darkchat_conversations: [
+    [{ conversationId: 1 }, { unique: true }],
+    [{ pairKey: 1 }, { unique: true }],
+    [{ members: 1, lastMessageAt: -1 }],
+  ],
+  darkchat_messages: [
+    [{ messageId: 1 }, { unique: true }],
+    [{ conversationId: 1, createdAt: -1 }],
+  ],
+  mail_messages: [[{ messageId: 1 }, { unique: true }]],
+  mail_entries: [
+    [{ accountId: 1, messageId: 1, folder: 1 }, { unique: true }],
+    [{ accountId: 1, folder: 1, createdAt: -1 }],
+  ],
+  app_reports: [
+    [{ reportId: 1 }, { unique: true }],
+    [{ status: 1, createdAt: -1 }],
+    [{ targetId: 1, reporterCitizenId: 1 }, { unique: true }],
   ],
   company_profiles: [[{ companyId: 1 }, { unique: true }]],
   company_requests: [
@@ -466,8 +506,12 @@ const VALIDATORS = {
   app_accounts: {
     required: ['app', 'citizenId', 'createdAt'],
     properties: {
-      app: str(20), citizenId: str(12), robloxId: str(25), username: str(24), passwordHash: str(200),
-      displayName: str(40), bio: str(160), avatarMediaId: str(40), createdAt: date, updatedAt: date,
+      accountId: str(40), app: str(20), citizenId: str(12), robloxId: str(25), username: str(30), passwordHash: str(200),
+      failedAttempts: int(0, 1000), lockedUntil: date,
+      private: { bsonType: 'bool' },
+      contacts: { bsonType: 'array', maxItems: 100, items: { bsonType: 'object', required: ['accountId'], properties: { accountId: str(40), alias: str(32) } } },
+      mailboxes: { bsonType: 'array', maxItems: 20, items: { bsonType: 'object', required: ['id', 'name'], properties: { id: str(40), name: str(50) } } },
+      displayName: str(50), bio: str(160), avatarMediaId: str(40), createdAt: date, updatedAt: date,
     },
   },
   company_profiles: {
@@ -570,6 +614,75 @@ const VALIDATORS = {
       revision: int(1, 1e9),
       createdAt: date,
       updatedAt: date,
+    },
+  },
+  app_sessions: {
+    required: ['deviceId', 'app', 'accountId', 'createdAt'],
+    properties: { deviceId: str(80), app: str(20), accountId: str(40), createdAt: date },
+  },
+  social_posts: {
+    required: ['postId', 'app', 'kind', 'authorId', 'actorCitizenId', 'status', 'createdAt'],
+    properties: {
+      postId: str(40),
+      app: { enum: ['picstagram', 'feather'] },
+      kind: { enum: ['post', 'story', 'comment'] },
+      authorId: str(40),
+      actorCitizenId: str(12),
+      text: str(2200),
+      location: str(80),
+      mediaIds: { bsonType: 'array', maxItems: 10, items: str(40) },
+      parentId: str(40),
+      replyToId: str(40),
+      commentsEnabled: { bsonType: 'bool' },
+      status: { enum: ['published', 'archived', 'removed'] },
+      likeCount: int(0, 1e9),
+      replyCount: int(0, 1e9),
+      createdAt: date,
+    },
+  },
+  social_reactions: {
+    required: ['targetId', 'accountId', 'kind', 'createdAt'],
+    properties: { targetId: str(40), accountId: str(40), kind: { enum: ['like', 'save', 'view'] }, createdAt: date },
+  },
+  social_follows: {
+    required: ['followerId', 'targetId', 'kind', 'createdAt'],
+    properties: { followerId: str(40), targetId: str(40), kind: { enum: ['follow', 'block'] }, status: { enum: ['pending', 'accepted'] }, createdAt: date },
+  },
+  app_activities: {
+    required: ['accountId', 'type', 'actorId', 'createdAt'],
+    properties: { accountId: str(40), type: str(20), actorId: str(40), targetId: str(40), read: { bsonType: 'bool' }, createdAt: date },
+  },
+  darkchat_conversations: {
+    required: ['conversationId', 'pairKey', 'members', 'createdAt'],
+    properties: {
+      conversationId: str(40), pairKey: str(100),
+      members: { bsonType: 'array', minItems: 2, maxItems: 2, items: str(40) },
+      lastMessageAt: date, createdAt: date,
+    },
+  },
+  darkchat_messages: {
+    required: ['messageId', 'conversationId', 'senderId', 'actorCitizenId', 'createdAt'],
+    properties: { messageId: str(40), conversationId: str(40), senderId: str(40), actorCitizenId: str(12), body: str(1000), mediaId: str(40), replyToId: str(40), createdAt: date },
+  },
+  mail_messages: {
+    required: ['messageId', 'fromId', 'actorCitizenId', 'createdAt'],
+    properties: {
+      messageId: str(40), fromId: str(40), actorCitizenId: str(12),
+      recipients: { bsonType: 'array', maxItems: 10, items: str(80) },
+      subject: str(120), body: str(5000), draft: { bsonType: 'bool' }, createdAt: date,
+    },
+  },
+  mail_entries: {
+    required: ['accountId', 'messageId', 'folder', 'createdAt'],
+    properties: { accountId: str(40), messageId: str(40), folder: str(40), read: { bsonType: 'bool' }, createdAt: date },
+  },
+  app_reports: {
+    required: ['reportId', 'app', 'targetType', 'targetId', 'reporterCitizenId', 'status', 'createdAt'],
+    properties: {
+      reportId: str(40), app: str(20), targetType: str(20), targetId: str(40), reporterCitizenId: str(12),
+      reason: str(20), details: str(500),
+      status: { enum: ['open', 'removed', 'dismissed'] },
+      handledBy: officer, handledAt: date, createdAt: date,
     },
   },
   dispatch_calls: {

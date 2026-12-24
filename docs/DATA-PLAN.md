@@ -465,6 +465,33 @@ Additive; no migration. A person is `{ robloxId, citizenId, name }`.
 - `phone_media.public` (7a): true on a picture attached to something every
   player can read, such as a news article.
 
+## 6i. Accounts, Picstagram, Feather, DarkChat and Mail (phone part 7c)
+
+Additive; no migration. Nothing here is removed automatically.
+
+- **`app_accounts`** (from 7b) gains the sign-in: `accountId`, `username`
+  (lowercase, unique in its app; the handle, or the part before `@` in Mail),
+  `passwordHash` (scrypt, the format of `pinHash.js`; never the password),
+  `failedAttempts`, `lockedUntil`, `private`, DarkChat `contacts` and Mail
+  `mailboxes`. One account per character in each app.
+- **`app_sessions`**: the account a phone is signed in to (`deviceId` and
+  `app` unique). Whoever holds the phone sees it. A password change by the
+  creating character should remove the other phones' sessions.
+- **`social_posts`**: posts, stories and comments of both apps (`app`, `kind`,
+  `authorId`, `parentId`, `replyToId`, `mediaIds`, `status`, counts).
+  `actorCitizenId` is who held the phone, for moderation, and is never sent to
+  players. Stories are hidden after 24 hours by the query, not deleted.
+- **`social_reactions`** (`like`, `save`, `view`), **`social_follows`**
+  (`follow`, `block`; `pending` for a private account) and **`app_activities`**.
+- **`darkchat_conversations`** (`pairKey` is the two account ids, sorted) and
+  **`darkchat_messages`**. Players see only the alias; `actorCitizenId` stays in
+  the database. The app's disappearing-messages option would hide, not delete.
+- **`mail_messages`** (one per mail, up to 10 recipients) and **`mail_entries`**
+  (one per account and folder: `inbox`, `sent`, `drafts`, `trash` or a mailbox
+  id). Deleting forever removes the entry; the message stays.
+- **`app_reports`**: one per target and reporter, for the dashboard; staff set
+  `removed` or `dismissed`. Also used by CityMarkt and LocalPages.
+
 ## 7. Backups
 
 Atlas's free tier keeps no backups, and the Awtad panel can only schedule
