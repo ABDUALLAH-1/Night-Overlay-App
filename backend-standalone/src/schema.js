@@ -398,7 +398,7 @@ const VALIDATORS = {
     },
   },
   citywarn_alerts: {
-    required: ['alertId', 'title', 'category', 'severity', 'area', 'status', 'publishedBy', 'expiresAt', 'revision', 'createdAt'],
+    required: ['alertId', 'title', 'category', 'severity', 'area', 'status', 'createdBy', 'expiresAt', 'revision', 'createdAt'],
     properties: {
       alertId: str(40),
       title: str(120),
@@ -421,9 +421,10 @@ const VALIDATORS = {
       updates: {
         bsonType: 'array',
         maxItems: 50,
-        items: { bsonType: 'object', required: ['message', 'createdAt'], properties: { id: str(40), kind: str(20), message: str(2000), author: officer, createdAt: date } },
+        items: { bsonType: 'object', required: ['message', 'createdAt'], properties: { id: str(40), kind: str(20), message: str(2000), actorName: str(80), createdAt: date } },
       },
-      publishedBy: officer,
+      sourceLabel: str(80),
+      createdBy: officer,
       revision: int(1, 1e9),
       expiresAt: date,
       resolvedAt: date,

@@ -422,7 +422,8 @@ not stored.
 `evacuation`), `severity` (`information`, `warning`, `danger`, `extreme`),
 `area` (`type` `radius`, `district` or `city`; `label`, `centerX`, `centerY`,
 `radius`), `status` (`active`, `resolved`), `updates` (up to 50
-`{ id, kind, message, author, createdAt }`), `publishedBy`, `revision`,
+`{ id, kind, message, actorName, createdAt }`), `sourceLabel`, `createdBy`,
+`revision`,
 `expiresAt`, `resolvedAt`, `createdAt`, `updatedAt`.
 
 - **Expired is not stored:** it is `active` with `expiresAt` in the past.
