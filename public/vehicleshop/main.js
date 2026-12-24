@@ -59,7 +59,7 @@ if (typeof $ !== "undefined") {
             if(data.type == "addVehicle" ) {
                 let div = `<div onclick="selectVehicle('`+data.model+`', '`+data.price+`', `+data.available+`)" class="vehicle vehicle_`+data.model+`">
                 <img src="images/vehicleBox.png" class="vehicleBox">
-                <img src="/api/vehicle-images/`+data.model+`.png" class="vehicleImage" onerror="this.remove()">
+                <img src="/api/vehicle-images/`+data.model+`.png" class="vehicleImage" style="object-fit:contain" onerror="this.onerror=null;this.src=\'images/categories/sedan.png\'">
                 <p class="vehicleText">`+data.label+`</p>
                 <p class="vehiclePrice">`+formatBalance(data.price)+`</p>
                 </div>`
