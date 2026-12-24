@@ -50,7 +50,7 @@ async function runTests() {
 
   // Test 1: Catalogue lookup ignores unknown models and prototype keys
   {
-    assert.strictEqual(findCatalogueVehicle('asea').price, 2000);
+    assert.strictEqual(findCatalogueVehicle('chevlon-captain-ltz-1994').price, 3000);
     assert.strictEqual(findCatalogueVehicle('constructor'), null);
     assert.strictEqual(findCatalogueVehicle(42), null);
     console.log('✓ Catalogue lookup passed');
@@ -59,11 +59,11 @@ async function runTests() {
   // Test 2: Successful bank purchase deducts the catalogue price, not a client value
   {
     const db = createMockDb({ characters: [OWNER] });
-    const result = await purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'asea', paymentType: 'bank', price: 1 });
+    const result = await purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'chevlon-captain-ltz-1994', paymentType: 'bank', price: 1 });
     assert.strictEqual(result.status, 200);
-    assert.strictEqual(result.body.bank, 18000);
+    assert.strictEqual(result.body.bank, 17000);
     assert.strictEqual(result.body.cash, 1000);
-    assert.strictEqual(result.body.vehicle.price, 2000);
+    assert.strictEqual(result.body.vehicle.price, 3000);
     assert.match(result.body.vehicle.plate, /^\d{2}[A-Z]{3}\d{3}$/);
     assert.strictEqual(db.store.vehicles.length, 1);
     assert.strictEqual(db.store.vehicles[0].ownerCitizenId, '101');
@@ -73,7 +73,7 @@ async function runTests() {
   // Test 3: Insufficient funds leaves balance and garage untouched
   {
     const db = createMockDb({ characters: [OWNER] });
-    const result = await purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'asea', paymentType: 'cash' });
+    const result = await purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'chevlon-captain-ltz-1994', paymentType: 'cash' });
     assert.strictEqual(result.status, 400);
     assert.strictEqual(result.body.error, 'insufficient_funds');
     assert.strictEqual(db.store.characters[0].cash, 1000);
@@ -84,11 +84,11 @@ async function runTests() {
   // Test 4: Another account's character, unknown model and bad payment type are rejected
   {
     const db = createMockDb({ characters: [OWNER] });
-    const foreign = await purchaseVehicle(db, { citizenId: '101', robloxId: 'r2', model: 'asea', paymentType: 'bank' });
+    const foreign = await purchaseVehicle(db, { citizenId: '101', robloxId: 'r2', model: 'chevlon-captain-ltz-1994', paymentType: 'bank' });
     assert.strictEqual(foreign.status, 403);
     const unknown = await purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'tank', paymentType: 'bank' });
     assert.strictEqual(unknown.body.error, 'unknown_vehicle');
-    const payment = await purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'asea', paymentType: 'crypto' });
+    const payment = await purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'chevlon-captain-ltz-1994', paymentType: 'crypto' });
     assert.strictEqual(payment.body.error, 'invalid_payment_type');
     assert.strictEqual(db.store.characters[0].bank, 20000);
     console.log('✓ Rejections passed');
@@ -98,7 +98,7 @@ async function runTests() {
   {
     const db = createMockDb({ characters: [OWNER], failVehicleInsert: true });
     await assert.rejects(
-      purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'asea', paymentType: 'bank' })
+      purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'chevlon-captain-ltz-1994', paymentType: 'bank' })
     );
     assert.strictEqual(db.store.characters[0].bank, 20000);
     console.log('✓ Refund on failed save passed');
@@ -108,7 +108,7 @@ async function runTests() {
   {
     const db = createMockDb({ characters: [OWNER], failVehicleInsert: true, failRefund: true });
     await assert.rejects(
-      purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'asea', paymentType: 'bank' }),
+      purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'chevlon-captain-ltz-1994', paymentType: 'bank' }),
       /write failed/
     );
     console.log('✓ Failed refund keeps original error passed');
