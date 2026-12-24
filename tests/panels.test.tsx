@@ -868,6 +868,7 @@ await test('phone: a jailed player cannot dial; others can', async () => {
 
 // ─── MDT: actions follow the officer's keys ─────────────────────────────────
 await test('mdt shim: a change needing a key the officer lacks is refused before it is sent', async () => {
+  const posted: unknown[] = [];
   const sent: string[] = [];
   let citizen: string | null = null;
   const attrs: Record<string, string> = {};
@@ -879,6 +880,7 @@ await test('mdt shim: a change needing a key the officer lacks is refused before
       return new Response(JSON.stringify({ success: true }));
     },
     EventSource: Object.assign(function () {}, { prototype: {} }),
+    postMessage: (message: { type: string; data: { citizenid: string } }) => posted.push(message),
   } as unknown as { fetch: (u: string, i: RequestInit) => Promise<Response> };
   new Function('window', 'location', readFileSync('public/mdt/api-shim.js', 'utf8'))(fake, {
     href: 'http://127.0.0.1/mdt/index.html',
@@ -894,6 +896,7 @@ await test('mdt shim: a change needing a key the officer lacks is refused before
   for (const e of ['saveReport', 'createBolo', 'giveCitation', 'issueWarrant', 'sendToJail']) assert.equal(await act_(e), false, e);
   assert.deepEqual(sent, ['getReports']);
   assert.equal(citizen, '1001', 'the active character is named');
+  assert.deepEqual(posted[0], { type: 'setLocalCitizenId', data: { citizenid: '1001' } }, 'the terminal learns who is at it');
   attrs['data-mdt-keys'] = 'mdt.write fines.issue';
   assert.equal(await act_('saveReport'), true);
   assert.equal(await act_('giveCitation'), true);
