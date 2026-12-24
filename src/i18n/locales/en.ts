@@ -373,6 +373,9 @@ export const en: TranslationSchema = {
       quit_nightos_application: 'Quit NightOS Application',
     },
     incoming_call: {
+      emergency_sent: 'Your report reached dispatch.',
+      emergency_wait: 'Too many reports. Wait a minute.',
+      emergency_failed: 'The report was not sent. Try again.',
       missed: 'Missed call',
       no_audio: 'The call has no sound. Check your microphone.',
       jailed: 'You cannot make calls while jailed.',

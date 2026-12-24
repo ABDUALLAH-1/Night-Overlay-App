@@ -854,6 +854,10 @@ await test('phone: a jailed player cannot dial; others can', async () => {
     permissionStore.setFromAccount({ deny: [] });
     assert.equal((await call('calls:dial', { phoneNumber: '555-0123' })).success, true);
     assert.deepEqual(dialled, ['/api/phone/801/calls {"number":"555-0123"}']);
+
+    dialled.length = 0;
+    assert.equal((await call('calls:dial', { phoneNumber: '911' })).success, true);
+    assert.deepEqual(dialled, ['/api/phone/801/911 {}'], '911 goes to dispatch, not to a phone');
   } finally {
     globalThis.fetch = realFetch;
     permissionStore.clear();

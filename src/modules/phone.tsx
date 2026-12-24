@@ -85,6 +85,18 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
               notify({ title: 'Night Phone', description: t(CALL_REFUSALS[error]), type: 'error' });
           }}
           onRinger={setAppRings}
+          onEmergency={(error) => {
+            const description = t(
+              !error
+                ? 'ui.incoming_call.emergency_sent'
+                : error === 'too_many_calls'
+                  ? 'ui.incoming_call.emergency_wait'
+                  : error === 'jailed'
+                    ? 'ui.incoming_call.jailed'
+                    : 'ui.incoming_call.emergency_failed'
+            );
+            notify({ title: '911', description, type: error ? 'error' : 'success' });
+          }}
           onTransaction={async (type, amount, target) => {
             if (type === 'withdraw') {
               const res = await withdrawMoney(amount);

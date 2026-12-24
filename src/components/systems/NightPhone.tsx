@@ -27,13 +27,15 @@ interface NightPhoneProps {
   canCall?: () => boolean;
   /** The server refused to dial: its error code. */
   onCallRefused?: (error: string) => void;
+  /** A 911 report was sent, or refused with `error`. */
+  onEmergency?: (error?: string) => void;
   /** Whether the running phone app will ring an incoming call itself. */
   onRinger?: (ready: boolean) => void;
 }
 
 type PhoneCallbacks = Pick<
   NightPhoneProps,
-  'onClose' | 'onTransaction' | 'onPayFine' | 'canCall' | 'onCallRefused' | 'onRinger'
+  'onClose' | 'onTransaction' | 'onPayFine' | 'canCall' | 'onCallRefused' | 'onEmergency' | 'onRinger'
 >;
 
 // ------------------------------------------------------------
@@ -507,6 +509,20 @@ async function conversations(session: PhoneSession): Promise<{ r: ApiResult; lis
   return { r, list: Array.isArray(r.body.conversations) ? r.body.conversations : [] };
 }
 
+/** 911 is a report to dispatch, not a call: nobody picks up. A locked phone may send it. */
+const report911 = (host: PhoneHost) =>
+  withState(host, async (session) => {
+    const r = await session.api('911', 'POST', {});
+    const { onEmergency } = host.callbacks();
+    if (!r.ok) {
+      const error = r.status === 429 ? 'too_many_calls' : String(r.body.error || 'request_failed');
+      onEmergency?.(error);
+      return fail(error);
+    }
+    onEmergency?.();
+    return ok({ id: String(r.body.callId ?? '911'), state: 'completed', direction: 'outgoing', otherNumber: '911', startedAt: Date.now() });
+  });
+
 const messageError = (r: ApiResult) => (r.status === 429 ? fail('rate_limited') : apiError(r));
 
 const NUI_HANDLERS: Record<string, Handler> = {
@@ -620,6 +636,7 @@ const NUI_HANDLERS: Record<string, Handler> = {
     const { canCall, onCallRefused } = host.callbacks();
     if (!number) return fail('invalid_number');
     if (canCall?.() === false) return fail('not_allowed');
+    if (digits(number) === '911') return report911(host);
     return withState(host, async (session) => {
       const r = await session.api('calls', 'POST', { number });
       const call = toCall(r.body.call);
@@ -727,16 +744,17 @@ export function NightPhone({
   onTransaction,
   canCall,
   onCallRefused,
+  onEmergency,
   onRinger,
   onPayFine,
 }: NightPhoneProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<PhoneSession | null>(null);
-  const latest = useRef({ character, callbacks: { onClose, onTransaction, onPayFine, canCall, onCallRefused, onRinger } });
+  const latest = useRef({ character, callbacks: { onClose, onTransaction, onPayFine, canCall, onCallRefused, onEmergency, onRinger } });
 
   useEffect(() => {
-    latest.current = { character, callbacks: { onClose, onTransaction, onPayFine, canCall, onCallRefused, onRinger } };
+    latest.current = { character, callbacks: { onClose, onTransaction, onPayFine, canCall, onCallRefused, onEmergency, onRinger } };
   });
 
   useRegisterWidgetRect('phone', isOpen, containerRef);

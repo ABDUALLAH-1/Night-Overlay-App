@@ -373,6 +373,9 @@ export const ar: TranslationSchema = {
       quit_nightos_application: 'إغلاق البرنامج بالكامل (Quit NightOS)',
     },
     incoming_call: {
+      emergency_sent: 'البلاغ وصل للديسباتش.',
+      emergency_wait: 'بلاغات كتير. استنى دقيقة.',
+      emergency_failed: 'البلاغ ما اتبعتش. جرب تاني.',
       missed: 'مكالمة فايتة',
       no_audio: 'المكالمة من غير صوت. اتأكد من المايك.',
       jailed: 'مينفعش تتصل وإنت محبوس.',
