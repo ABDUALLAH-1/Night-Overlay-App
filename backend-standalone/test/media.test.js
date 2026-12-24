@@ -66,6 +66,15 @@ async function runTests() {
   assert.ok(!fs.existsSync(path.join(dir, `${unsent.mediaId}.jpg`)));
   console.log('✓ A sent photo stays for the receiver; an unsent one is removed');
 
+  const note = { mime: 'audio/ogg', data: Buffer.from('OggS..'), query: { kind: 'voice', source: 'message', durationMs: '1500', waveform: '3,9' } };
+  const voice = (await media.upload(db, a, note)).body.media;
+  time += 1000;
+  const spoken = (await messages.send(db, a, { number: '555-10002', mediaId: voice.mediaId })).body;
+  assert.deepStrictEqual([spoken.message.durationMs, spoken.message.waveform], [1500, [3, 9]]);
+  const [newest] = (await messages.thread(db, b, spoken.conversationId)).body.messages;
+  assert.deepStrictEqual([newest.durationMs, newest.waveform], [1500, [3, 9]]);
+  console.log('✓ A voice message carries its length and waveform');
+
   maxBytes = 250;
   const second = (await media.upload(db, a, photo)).body.media;
   assert.strictEqual((await media.upload(db, a, photo)).status, 507, 'nothing is old enough to remove');
