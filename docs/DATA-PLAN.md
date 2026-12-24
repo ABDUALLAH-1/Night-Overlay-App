@@ -385,6 +385,58 @@ One board for 911 from the phone, in-game calls and calls officers create.
 - Phone calls to 911 need a rate limit per phone. Calls are kept; the board
   shows recent `open` ones. Removing old calls is not built.
 
+## 6g. Map, Calendar, Weazel News and CityWarn (phone part 7a)
+
+Additive; no migration.
+
+### Map markers and calendar (no new collection)
+
+Both belong to the phone, so they are two more `phone_data` namespaces holding
+bounded lists, like contacts and notes. Only the server writes them: they are
+**not** added to the namespaces `device:save` accepts.
+
+| Namespace | Items | Limit |
+|---|---|---|
+| `markers` | `{ id, label (40), color (7), coords { x, y }, createdAt }` | 100 |
+| `calendar` | `{ id, title (120), note (2000), startsAt, endsAt, reminderMinutes, revision, createdAt, updatedAt }` | 200 |
+
+The bundle sends calendar times in seconds. ER:LC locations are read live and
+not stored.
+
+### `news_articles`
+
+`articleId` (unique), `title` (160), `body` (12000), `category` (`news`,
+`official`, `events`, `jobs`, `business`), `status` (`draft`, `published`),
+`imageMediaIds` (6), `author` (`{ robloxId, citizenId, name }`), `revision`,
+`publishedAt`, `createdAt`, `updatedAt`, `deletedAt`.
+
+- Readers see `published` without `deletedAt`, newest `publishedAt` first.
+  Deleting sets `deletedAt`.
+- Edits match `revision`, so two editors cannot overwrite each other.
+- `news.draft` writes drafts; `news.publish` publishes.
+
+### `citywarn_alerts`
+
+`alertId` (unique), `title` (120), `body` and `instructions` (2000),
+`category` (`public_safety`, `police`, `fire`, `medical`, `infrastructure`,
+`evacuation`), `severity` (`information`, `warning`, `danger`, `extreme`),
+`area` (`type` `radius`, `district` or `city`; `label`, `centerX`, `centerY`,
+`radius`), `status` (`active`, `resolved`), `updates` (up to 50
+`{ id, kind, message, author, createdAt }`), `publishedBy`, `revision`,
+`expiresAt`, `resolvedAt`, `createdAt`, `updatedAt`.
+
+- **Expired is not stored:** it is `active` with `expiresAt` in the past.
+- Publishing needs a new permission key for police command and staff. The seed
+  only inserts missing documents, so an existing job or rank does not get a key
+  added to the seed by itself.
+- A player's alert preferences stay in the `citywarn` namespace.
+
+### Pictures in public posts
+
+`phone_media.public: true` marks a picture shown in a published post: anyone may
+read it, and deleting it from the gallery keeps the file. The 30-day cap rule
+still applies.
+
 ## 7. Backups
 
 Atlas's free tier keeps no backups, and the Awtad panel can only schedule
