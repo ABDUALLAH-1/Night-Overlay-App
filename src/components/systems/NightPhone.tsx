@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback, useState, useSyncExternalStore } from 'react';
 import { callCenter, toAppCall, toCall, toRecent } from '@/lib/phoneCall';
+import { NEW_MESSAGE_EVENT, digits, toAppConversation, toAppMessage, type Conversation } from '@/lib/phoneMessages';
 import { motion } from 'framer-motion';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { postToFrame, useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
@@ -500,6 +501,14 @@ async function callAction(action: 'answer' | 'decline' | 'hangup', data: NuiData
   return r.success ? ok(r.call ? toAppCall(r.call) : undefined) : fail(r.error ?? 'request_failed');
 }
 
+/** The conversation with `number` on this phone, or undefined when there is none yet. */
+async function conversations(session: PhoneSession): Promise<{ r: ApiResult; list: Conversation[] }> {
+  const r = await session.api('messages');
+  return { r, list: Array.isArray(r.body.conversations) ? r.body.conversations : [] };
+}
+
+const messageError = (r: ApiResult) => (r.status === 429 ? fail('rate_limited') : apiError(r));
+
 const NUI_HANDLERS: Record<string, Handler> = {
   close: (_data, host) => {
     host.callbacks().onClose();
@@ -630,6 +639,44 @@ const NUI_HANDLERS: Record<string, Handler> = {
     const muted = data.enabled === true;
     return (await callCenter.setMuted(muted)) ? ok({ muted }) : fail('call_not_connected');
   },
+  'messages:conversations': (_data, host) =>
+    withState(host, async (session) => {
+      const { r, list } = await conversations(session);
+      return r.ok ? ok(list.map(toAppConversation)) : apiError(r);
+    }),
+  'messages:thread': (data, host) =>
+    withState(host, async (session, state) => {
+      const number = digits(data.phoneNumber);
+      const { r, list } = await conversations(session);
+      if (!r.ok) return apiError(r);
+      const found = list.find((c) => digits(c.number) === number);
+      if (!found) return ok([]);
+      const thread = await session.api(`messages/${encodeURIComponent(found.conversationId)}`);
+      if (!thread.ok) return apiError(thread);
+      const messages: Record<string, unknown>[] = Array.isArray(thread.body.messages) ? thread.body.messages : [];
+      // The server lists newest first; the app reads top to bottom.
+      return ok([...messages].reverse().map((m) => toAppMessage(m, digits(state.phoneNumber), number)));
+    }),
+  'messages:send': (data, host) =>
+    withState(host, async (session, state) => {
+      // Photos, voice notes and shared items have nowhere to be stored yet.
+      if (data.messageType !== 'text') return fail('sms_text_only');
+      const number = digits(data.phoneNumber);
+      const r = await session.api('messages', 'POST', { number, text: String(data.body ?? '').trim() });
+      if (!r.ok) return messageError(r);
+      return ok(toAppMessage(r.body.message ?? {}, digits(state.phoneNumber), number));
+    }),
+  'messages:delete': (data, host) =>
+    withState(host, async (session) => {
+      const numbers = Array.isArray(data.phoneNumbers) ? data.phoneNumbers.map(digits) : [];
+      const { r, list } = await conversations(session);
+      if (!r.ok) return apiError(r);
+      for (const c of list.filter((c) => numbers.includes(digits(c.number)))) {
+        const gone = await session.api(`messages/${encodeURIComponent(c.conversationId)}`, 'DELETE');
+        if (!gone.ok) return apiError(gone);
+      }
+      return ok();
+    }),
   'calls:recents': (_data, host) =>
     withState(host, async (session) => {
       const r = await session.api('calls');
@@ -753,6 +800,18 @@ export function NightPhone({
       if (sessionRef.current === session) setBoot({ key: phoneKey, locked: Boolean(state?.locked) });
     });
   }, [mounted, phoneKey, character.citizenId]);
+
+  // The app reloads its messages when one arrives, and when it is brought back
+  // up. Not while closed: an open thread would mark it read unseen.
+  useEffect(() => {
+    if (!isOpen) return;
+    const reload = () => {
+      if (sessionRef.current?.booted) push('messages:changed');
+    };
+    reload();
+    window.addEventListener(NEW_MESSAGE_EVENT, reload);
+    return () => window.removeEventListener(NEW_MESSAGE_EVENT, reload);
+  }, [isOpen, push]);
 
   // Balances and fines changed on the server: the banking and billing apps reload.
   useEffect(() => {
