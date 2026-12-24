@@ -35,7 +35,7 @@ import { DevMenuModule } from '../src/modules/devMenu';
 import type { ModuleContext } from '../src/modules/context';
 import { CallCenter, toAppCall, toRecent } from '../src/lib/phoneCall';
 import { watchInbox, toAppMessage } from '../src/lib/phoneMessages';
-import { UPLOAD_PREFIX, catchUploads, fromBase64, toBase64 } from '../src/lib/phoneMedia';
+import { UPLOAD_PREFIX, catchUploads, fromBase64, toBase64, waveformParam } from '../src/lib/phoneMedia';
 
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -1244,6 +1244,9 @@ await test('media: only uploads are taken from the phone app; a photo message is
   assert.equal(await toBase64(fromBase64('aGVsbG8=', 'audio/webm;codecs=opus')), 'aGVsbG8=');
   const message = toAppMessage({ messageId: 'a', mine: false, type: 'photo', mediaId: 'm1' }, '1', '2');
   assert.deepEqual([message.message_type, message.media_asset_id], ['image', 'm1']);
+  const bars = waveformParam(Array.from({ length: 96 }, (_, i) => i)).split(',');
+  assert.equal(bars.length, 64);
+  assert.equal(bars[63], '94');
 });
 
 console.log(`panel behaviour: ${passed} passed`);

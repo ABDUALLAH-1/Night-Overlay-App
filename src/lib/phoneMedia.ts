@@ -33,6 +33,13 @@ const address = (phone: MediaPhone, path: string, params: Record<string, string>
 
 const HEADERS = { 'x-nightos-client': 'desktop' };
 
+/** The server keeps 64 bars: thin the app's longer waveform evenly so the end is not cut off. */
+export function waveformParam(values: unknown): string {
+  if (!Array.isArray(values)) return '';
+  const count = Math.min(values.length, 64);
+  return Array.from({ length: count }, (_, i) => values[Math.floor((i * values.length) / count)]).join(',');
+}
+
 export async function uploadMedia(
   phone: MediaPhone,
   blob: Blob,

@@ -11,6 +11,7 @@ import {
   toAppPhoto,
   toBase64,
   uploadMedia,
+  waveformParam,
   type Media,
   type MediaPhone,
 } from '@/lib/phoneMedia';
@@ -763,7 +764,7 @@ const NUI_HANDLERS: Record<string, Handler> = {
           kind: 'voice',
           source: 'message',
           durationMs: String(Math.round(Number(data.mediaDurationMs) || 0)),
-          waveform: Array.isArray(data.mediaWaveform) ? data.mediaWaveform.join(',') : '',
+          waveform: waveformParam(data.mediaWaveform),
         });
         if (!upload.media) return fail(upload.error ?? 'request_failed');
         mediaId = upload.media.mediaId;
@@ -820,7 +821,7 @@ const NUI_HANDLERS: Record<string, Handler> = {
         kind: 'voice',
         source: 'memo',
         durationMs: String(Math.round(Number(data.durationMs) || 0)),
-        waveform: Array.isArray(data.waveform) ? data.waveform.join(',') : '',
+        waveform: waveformParam(data.waveform),
         title: String(data.title ?? ''),
       },
     });
