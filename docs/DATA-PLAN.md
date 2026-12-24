@@ -310,7 +310,8 @@ One conversation per pair of phones; each message is stored once.
   `lastMessage` (`fromDeviceId`, first 100 characters, `createdAt`), `lastAt`,
   `createdAt`.
 - Message: `messageId`, `conversationId`, `fromDeviceId`, `type` (`text`),
-  `text` (1 to 1000 characters), `createdAt`, `deletedFor`.
+  `text` (1 to 1000 characters), `createdAt`, `deletedFor`. Photo and voice
+  messages are described in 6f.
 - Nothing is removed from the database. Deleting a message adds the phone to
   `deletedFor`; deleting a conversation sets that member's `clearedAt`.
 - Threads are read newest first, 50 at a time.
@@ -322,6 +323,65 @@ Atlas 512 MB holds hundreds of thousands. The first limit is the daily backup:
 past `DB_BACKUP_MAX_MB` (50, compressed) it fails for the whole database.
 Routes must rate-limit sending. Removing old calls or messages is not built
 and needs the owner's approval.
+
+## 6f. Photos, voice notes and 911 calls
+
+Additive; no migration.
+
+### `phone_media`
+
+The file is on the server's disk; only this record is in the database, so the
+database backup does **not** contain the files.
+
+| Field | Rule |
+|---|---|
+| `mediaId` | unique, `med_` + 16 hex |
+| `deviceId`, `citizenId` | the phone that owns it, and who captured it |
+| `kind`, `source` | `photo` or `voice`; `camera`, `memo` or `message` |
+| `file` | a name the server generates, never one from the client |
+| `mime`, `bytes` | JPEG, WebP, WebM or Ogg, checked from the file itself; at most 1 MB (aim: 100 KB a photo) |
+| `width`, `height`, `durationMs`, `waveform` | photo size; voice length (at most 5 minutes) and up to 64 levels |
+| `title`, `favorite` | memo title; gallery favourite |
+| `sharedWith` | phones it was sent to; they and the owner may read it |
+| `stored` | `false` once the file is gone |
+| `deletedAt`, `purgedAt`, `createdAt` | dates |
+
+- The gallery lists the phone's photos and Memos its `memo` voice notes, both
+  without `deletedAt`.
+- Deleting sets `deletedAt`. The file is removed only when `sharedWith` is
+  empty, so a sent photo stays for the person who got it.
+- At the disk cap, the oldest `stored` files **older than 30 days** are removed
+  (the owner's rule), and their records stay with `purgedAt` so a message can
+  show that the file expired. If nothing is that old, the upload is refused.
+  The cap is a server setting; NightUi's disk is 1 GB, shared with the backups.
+- A message with media has `type` `photo` or `voice`, a `mediaId`, and `text`
+  as an optional caption (empty string when none).
+
+### `dispatch_calls`
+
+One board for 911 from the phone, in-game calls and calls officers create.
+
+| Field | Rule |
+|---|---|
+| `callId` | unique |
+| `source` | `phone`, `erlc` or `mdt` |
+| `erlcKey` | in-game only: `<CallNumber>:<StartedAt>`, unique |
+| `team`, `code`, `title`, `message`, `priority` | `priority` 1 (red), 2 (amber) or 3 |
+| `coords`, `street`, `postal` | `coords` is `{ x, y }` as the MDT map reads it |
+| `caller` | `robloxId`, `citizenId`, `name`, `number`, `deviceId`; what is known |
+| `units`, `note` | up to 50 officers; one note `{ text, author, updatedAt }` |
+| `status`, `closedBy`, `closedAt` | `open` or `closed` ("dismiss" closes it for everyone) |
+| `createdBy`, `createdAt`, `updatedAt` | `createdBy` for calls made in the MDT |
+
+- In-game calls come from `EmergencyCalls=true` on the ER:LC server query
+  (`Team`, `Caller`, `Position` as `[x, z]`, `StartedAt`, `CallNumber`,
+  `Description`, `PositionDescriptor`). Upsert on `erlcKey`, and never
+  overwrite `units`, `note` or `status`. That `Position` matches the MDT map is
+  not verified.
+- `mdt_incidents` is left as it is. The rows it labels "911" come from
+  `ModCalls`, which are calls for a moderator, so the board must not show them.
+- Phone calls to 911 need a rate limit per phone. Calls are kept; the board
+  shows recent `open` ones. Removing old calls is not built.
 
 ## 7. Backups
 

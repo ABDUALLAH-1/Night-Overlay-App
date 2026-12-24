@@ -92,6 +92,13 @@ async function runTests() {
     console.log('✓ Phone numbers and live calls are unique');
   }
 
+  {
+    const erlc = INDEXES.dispatch_calls.find(([k]) => 'erlcKey' in k)[1];
+    assert.ok(erlc.unique && erlc.partialFilterExpression, 'an in-game call is stored once; other calls have no key');
+    assert.deepStrictEqual(VALIDATORS.phone_messages.properties.type.enum, ['text', 'photo', 'voice']);
+    console.log('✓ Media messages and dispatch calls are described');
+  }
+
   console.log('--- All schema tests passed ---');
 }
 
