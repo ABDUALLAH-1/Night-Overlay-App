@@ -438,6 +438,31 @@ not stored.
 read it, and deleting it from the gallery keeps the file. The 30-day cap rule
 still applies.
 
+## 6h. Companies, CityMarkt, LocalPages and CrewLink (phone part 7b)
+
+Additive; no migration. A person is `{ robloxId, citizenId, name }`.
+
+- **`app_accounts`**: the profile of a character in one app. `app`,
+  `citizenId` (unique together), `robloxId`, `displayName` (40), `bio` (160),
+  `avatarMediaId`, dates. `username` (unique in its app) and `passwordHash` are
+  only for apps with a sign-in (7c). CityMarkt and LocalPages use profiles.
+- **`company_profiles`**: one per job (`companyId` = `jobId`), edited by its
+  manager: `description`, `announcement`, `locationLabel`, `address`, `number`,
+  `hours`, up to 20 `services` (`id`, `title`, `description`, `price` text),
+  `availability`.
+- **`company_requests`**: `requestId`, `companyId`, `serviceId`, `subject`,
+  `description`, up to 3 `mediaIds`, `customer`, `assignee`, `status` (`new`,
+  `assigned`, `in_progress`, `waiting_customer`, `completed`, `cancelled`), up
+  to 50 `messages`, `revision`. It waits as `new` when nobody is on duty.
+- **`market_listings`** and **`local_posts`**: adverts, with no payment.
+  `expiresAt` is `createdAt` plus 7 days, and **MongoDB removes the document**
+  once it passes (the owner's rule). Lists also filter on `expiresAt`, since
+  removal lags by up to a minute.
+- **`crew_groups`**: `name`, `code` (8, unique, can be rotated), up to 50
+  `members` (with `robloxId` for the live ER:LC location), `invites`, up to 20
+  `pings`. Locations are never stored.
+- Deleting a character should remove its memberships and invites.
+
 ## 7. Backups
 
 Atlas's free tier keeps no backups, and the Awtad panel can only schedule

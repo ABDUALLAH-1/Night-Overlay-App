@@ -108,6 +108,13 @@ async function runTests() {
     console.log('✓ Articles and alerts are described');
   }
 
+  {
+    const ttl = (name) => INDEXES[name].find(([, o]) => o && o.expireAfterSeconds === 0);
+    assert.ok(ttl('market_listings') && ttl('local_posts'), 'adverts are removed when they expire');
+    assert.ok(!ttl('company_requests') && !ttl('crew_groups'), 'nothing else is removed');
+    console.log('✓ Only adverts expire');
+  }
+
   console.log('--- All schema tests passed ---');
 }
 
