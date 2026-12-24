@@ -33,13 +33,16 @@ const NOT_FOUND = () => fail(404, 'call_not_found', 'No such call.');
 const OVER = () => fail(409, 'call_over', 'The call has already ended.');
 const BUSY = () => fail(409, 'busy', 'One of the phones is already in a call.');
 
-/** citizenId -> when their app last polled. Empty after a restart, which ends nothing by itself. */
+/** citizenId -> when their app last polled. */
 const seen = new Map();
+/** Empty after a restart, so a side not heard from yet counts from the start. */
+let bootedAt = Date.now();
 
 let now = () => Date.now();
 let hint = (citizenId) => livekitService.sendHint('night-town-main', `citizen-${citizenId}`, 'phone', { type: 'call' });
 /** Tests only: a stand-in clock and push channel. */
 const setClock = (fake) => { now = fake || (() => Date.now()); };
+const restart = () => { seen.clear(); bootedAt = now(); };
 const setHint = (fake) => { hint = fake; };
 
 const digitsOf = (number) => String(number ?? '').replace(/\D/g, '');
@@ -84,7 +87,7 @@ async function refresh(db, call) {
   const gone = async (deviceId, since, allowed) => {
     const citizenId = await holderId(db, deviceId);
     if (!citizenId || (await isJailedCharacter(db, citizenId))) return true;
-    return now() - Math.max(seen.get(citizenId) || 0, since) > allowed;
+    return now() - Math.max(seen.get(citizenId) || bootedAt, since) > allowed;
   };
   let next = null;
   if (call.status === 'ringing') {
@@ -133,13 +136,16 @@ async function dial(db, phone, { number } = {}) {
   const toDeviceId = String(device.deviceId ?? device._id);
 
   seen.set(phone.citizenId, now());
-  for (const id of [phone.deviceId, toDeviceId]) {
+  const blocked = (await phoneStore.readList(db, { deviceId: toDeviceId }, BLOCKED)).list.some(
+    (e) => e.number === digitsOf(phone.phoneNumber)
+  );
+  // A blocked caller learns nothing about the other phone, not even that it is busy.
+  for (const id of blocked ? [phone.deviceId] : [phone.deviceId, toDeviceId]) {
     const live = await db.collection(CALLS).findOne({ activeDevices: id });
     if (live && ['ringing', 'active'].includes((await refresh(db, live)).status)) return BUSY();
   }
 
   const holder = await holderId(db, toDeviceId);
-  const blocked = (await phoneStore.readList(db, { deviceId: toDeviceId }, BLOCKED)).list.some((e) => e.number === digitsOf(phone.phoneNumber));
   const reachable =
     !blocked &&
     holder &&
@@ -281,4 +287,4 @@ async function changeBlocked(db, phone, number, add) {
   return result.status === 200 ? ok({ numbers: result.body[BLOCKED].map((e) => dashed(e.number)) }) : result;
 }
 
-module.exports = { dial, current, act, voice, recents, blockedList, changeBlocked, setClock, setHint };
+module.exports = { dial, current, act, voice, recents, blockedList, changeBlocked, setClock, setHint, restart };
