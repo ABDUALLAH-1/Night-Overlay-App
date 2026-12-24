@@ -14,6 +14,7 @@ const calls = require('../services/callStore');
 const messages = require('../services/messageStore');
 const dispatch = require('../services/dispatch');
 const media = require('../services/mediaStore');
+const apps = require('../services/phoneApps');
 const { createRateLimiter } = require('../middleware/rateLimiter');
 
 const router = express.Router();
@@ -206,6 +207,29 @@ router.delete(
   `${base}/media/:mediaId`,
   guard,
   phoneRoute('Media delete', (db, phone, req) => media.remove(db, phone, req.params.mediaId))
+);
+
+// Map and Calendar (part 7a).
+router.get(`${base}/map/markers`, guard, phoneRoute('Markers', (db, phone) => apps.markers(db, phone)));
+router.post(`${base}/map/markers`, guard, phoneRoute('Marker save', (db, phone, req) => apps.createMarker(db, phone, body(req))));
+router.delete(
+  `${base}/map/markers/:id`,
+  guard,
+  phoneRoute('Marker delete', (db, phone, req) => apps.deleteMarker(db, phone, req.params.id))
+);
+router.get(`${base}/map/position`, guard, phoneRoute('Position', (db, phone) => apps.position(db, phone)));
+
+router.get(`${base}/calendar`, guard, phoneRoute('Calendar', (db, phone, req) => apps.events(db, phone, req.query)));
+router.post(`${base}/calendar`, guard, phoneRoute('Event save', (db, phone, req) => apps.createEvent(db, phone, body(req))));
+router.put(
+  `${base}/calendar/:id`,
+  guard,
+  phoneRoute('Event change', (db, phone, req) => apps.updateEvent(db, phone, req.params.id, body(req)))
+);
+router.delete(
+  `${base}/calendar/:id`,
+  guard,
+  phoneRoute('Event delete', (db, phone, req) => apps.deleteEvent(db, phone, req.params.id))
 );
 
 module.exports = router;
