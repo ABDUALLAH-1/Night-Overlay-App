@@ -1,5 +1,5 @@
 import { useEffect, useRef, useCallback, useState, useSyncExternalStore, type SyntheticEvent } from 'react';
-import { callCenter, toAppCall, toCall, toRecent } from '@/lib/phoneCall';
+import { PHONE_SIGNAL_EVENT, callCenter, toAppCall, toCall, toRecent } from '@/lib/phoneCall';
 import {
   UPLOAD_PREFIX,
   catchUploads,
@@ -15,6 +15,7 @@ import {
   type Media,
   type MediaPhone,
 } from '@/lib/phoneMedia';
+import { toAppArticle, toAppEvent } from '@/lib/phoneApps';
 import { NEW_MESSAGE_EVENT, digits, toAppConversation, toAppMessage, type Conversation } from '@/lib/phoneMessages';
 import { motion } from 'framer-motion';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
@@ -616,9 +617,79 @@ async function threadMessage(host: PhoneHost, session: PhoneSession, m: Record<s
   return { ...message, media_asset_id: (await mediaUrl(mediaPhone(session), mediaId)) || null };
 }
 
+/** One call to a phone app's route, answered in the app's shape. */
+const appCall = (host: PhoneHost, path: string, method: string, payload: unknown, reply: (body: ApiResult['body'], session: PhoneSession) => unknown) =>
+  withState(host, async (session) => {
+    const r = await session.api(path, method, payload);
+    return r.ok ? ok(await reply(r.body, session)) : apiError(r);
+  });
+
+const rows = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value : []);
+const id = (value: unknown) => encodeURIComponent(String(value ?? ''));
+const query = (params: Record<string, unknown>) =>
+  new URLSearchParams(
+    Object.entries(params)
+      .filter(([, v]) => v !== null && v !== undefined && v !== '')
+      .map(([k, v]) => [k, String(v)])
+  ).toString();
+
+const article = (host: PhoneHost, path: string, method = 'GET', payload?: unknown) =>
+  appCall(host, path, method, payload, (body, session) =>
+    body.article ? toAppArticle(mediaPhone(session), body.article as Record<string, unknown>) : null
+  );
+const articles = (host: PhoneHost, path: string) =>
+  appCall(host, path, 'GET', undefined, async (body, session) => ({
+    hasMore: Boolean(body.hasMore),
+    items: await Promise.all(rows(body.items).map((a) => toAppArticle(mediaPhone(session), a))),
+  }));
+const alert = (host: PhoneHost, path: string, payload: unknown) =>
+  appCall(host, path, 'POST', payload, (body) => ({ alert: body.alert }));
+
+/** Map, calendar, Weazel News and CityWarn. */
+const APP_HANDLERS: Record<string, Handler> = {
+  'map:markers': (_data, host) => appCall(host, 'map/markers', 'GET', undefined, (b) => rows(b.markers)),
+  'map:create-marker': (data, host) =>
+    appCall(host, 'map/markers', 'POST', { label: data.label, color: data.color, coords: data.coords }, (b) => b.marker),
+  'map:delete-marker': (data, host) => appCall(host, `map/markers/${id(data.id)}`, 'DELETE', undefined, () => null),
+  'map:getPlayerCoords': (_data, host) => appCall(host, 'map/position', 'GET', undefined, (b) => ({ coords: b.coords })),
+
+  'calendar:list': (data, host) =>
+    appCall(host, `calendar?${query({ startsAt: data.startsAt, endsAt: data.endsAt })}`, 'GET', undefined, (b) =>
+      rows(b.events).map(toAppEvent)
+    ),
+  'calendar:create': (data, host) => appCall(host, 'calendar', 'POST', data, (b) => b.event),
+  'calendar:update': (data, host) => appCall(host, `calendar/${id(data.id)}`, 'PUT', data, (b) => b.event),
+  'calendar:delete': (data, host) => appCall(host, `calendar/${id(data.id)}`, 'DELETE', undefined, () => null),
+
+  'weazel-news:context': (_data, host) => appCall(host, 'news/context', 'GET', undefined, (b) => b.context),
+  'weazel-news:list': (data, host) =>
+    articles(host, `news?${query({ category: data.category, offset: data.offset, search: data.search })}`),
+  'weazel-news:manage-list': (data, host) =>
+    articles(host, `news/manage?${query({ status: data.status, offset: data.offset, search: data.search })}`),
+  'weazel-news:get': (data, host) => article(host, `news/${id(data.id)}${data.manage ? '?manage=1' : ''}`),
+  'weazel-news:create': (data, host) => article(host, 'news', 'POST', data),
+  'weazel-news:update': (data, host) => article(host, `news/${id(data.id)}`, 'PUT', data),
+  'weazel-news:delete': (data, host) =>
+    appCall(host, `news/${id(data.id)}`, 'DELETE', { revision: data.revision }, () => null),
+
+  'citywarn:bootstrap': (_data, host) =>
+    appCall(host, 'alerts', 'GET', undefined, (b) => ({
+      active: rows(b.active),
+      archive: rows(b.archive),
+      context: b.context,
+      onlinePlayers: b.onlinePlayers,
+    })),
+  'citywarn:publish': (data, host) => alert(host, 'alerts', data),
+  'citywarn:update': (data, host) =>
+    alert(host, `alerts/${id(data.id)}/updates`, { message: data.message, revision: data.revision }),
+  'citywarn:resolve': (data, host) =>
+    alert(host, `alerts/${id(data.id)}/resolve`, { message: data.message, revision: data.revision }),
+};
+
 const messageError = (r: ApiResult) => (r.status === 429 ? fail('rate_limited') : apiError(r));
 
 const NUI_HANDLERS: Record<string, Handler> = {
+  ...APP_HANDLERS,
   close: (_data, host) => {
     host.callbacks().onClose();
     return ok();
@@ -1069,6 +1140,16 @@ export function NightPhone({
     reload();
     window.addEventListener(NEW_MESSAGE_EVENT, reload);
     return () => window.removeEventListener(NEW_MESSAGE_EVENT, reload);
+  }, [isOpen, push]);
+
+  // An open CityWarn reloads when the server says something changed.
+  useEffect(() => {
+    if (!isOpen) return;
+    const reload = () => {
+      if (sessionRef.current?.booted) push('citywarn:changed', {});
+    };
+    window.addEventListener(PHONE_SIGNAL_EVENT, reload);
+    return () => window.removeEventListener(PHONE_SIGNAL_EVENT, reload);
   }, [isOpen, push]);
 
   // Balances and fines changed on the server: the banking and billing apps reload.

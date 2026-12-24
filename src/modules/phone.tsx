@@ -1,4 +1,5 @@
 import { NightPhone } from '@/components/systems/NightPhone';
+import { watchAlerts, watchReminders } from '@/lib/phoneApps';
 import { dispatchPhoneNotification } from '@/components/systems/DynamicIslandNotification';
 import { soundManager } from '@/lib/soundManager';
 import { permissionStore } from '@/lib/permissions';
@@ -41,6 +42,21 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
       dispatchPhoneNotification({ app: 'messages', title: from, subtitle: text });
       window.dispatchEvent(new CustomEvent(NEW_MESSAGE_EVENT));
     });
+  }, [reachable, citizenId, deviceId]);
+  // Calendar reminders and city alerts, also while the phone is closed.
+  useEffect(() => {
+    if (!reachable) return;
+    const stopReminders = watchReminders(citizenId, deviceId, (title, startsAt) => {
+      const time = new Date(startsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      dispatchPhoneNotification({ app: 'general', title, subtitle: time });
+    });
+    const stopAlerts = watchAlerts(citizenId, deviceId, (title, text) =>
+      dispatchPhoneNotification({ app: 'citywarn', title, subtitle: text })
+    );
+    return () => {
+      stopReminders();
+      stopAlerts();
+    };
   }, [reachable, citizenId, deviceId]);
   const call = useSyncExternalStore(callCenter.subscribe, callCenter.current);
   const [appRings, setAppRings] = useState(false);
