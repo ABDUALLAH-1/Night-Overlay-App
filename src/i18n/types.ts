@@ -373,6 +373,9 @@ export interface TranslationSchema {
       quit_nightos_application: string;
     };
     incoming_call: {
+      emergency_sent: string;
+      emergency_wait: string;
+      emergency_failed: string;
       missed: string;
       no_audio: string;
       jailed: string;
