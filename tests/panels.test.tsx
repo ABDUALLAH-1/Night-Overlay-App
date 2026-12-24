@@ -5,6 +5,7 @@
 import { requestEmergencyHelp } from '../src/modules/death';
 import './helpers/dom-setup';
 import assert from 'node:assert/strict';
+import { toAppEvent, watchReminders } from '../src/lib/phoneApps';
 import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -1280,6 +1281,37 @@ await test('death screen: the emergency button reports 911 from the carried phon
     assert.deepEqual(told, ['ui.death_module.no_phone', 'ui.incoming_call.emergency_sent', 'ui.incoming_call.emergency_wait']);
   } finally {
     globalThis.fetch = realFetch;
+  }
+});
+
+await test('phone apps: calendar times reach the app in ms; a due reminder is announced once', async () => {
+  const event = toAppEvent({ id: 'e1', startsAt: 100, endsAt: 160 });
+  assert.deepEqual([event.startsAt, event.endsAt], [100_000, 160_000]);
+  const now = Math.floor(Date.now() / 1000);
+  const events = [
+    { id: 'due', title: 'Shift', startsAt: now + 540, reminderMinutes: 10, revision: 1 },
+    { id: 'later', title: 'Court', startsAt: now + 7200, reminderMinutes: 10, revision: 1 },
+    { id: 'none', title: 'No reminder', startsAt: now, reminderMinutes: null, revision: 1 },
+  ];
+  const asked: string[] = [];
+  const real = { fetch: globalThis.fetch, window: (globalThis as { window?: unknown }).window };
+  const signals = new EventTarget();
+  Object.assign(globalThis, {
+    window: signals,
+    fetch: async (url: string) => (asked.push(String(url)), new Response(JSON.stringify({ events }))),
+  });
+  try {
+    const due: string[] = [];
+    const stop = watchReminders('C1', 'phn 1', (title) => due.push(title));
+    await new Promise((r) => setTimeout(r, 20));
+    signals.dispatchEvent(new Event('night:phone-signal'));
+    await new Promise((r) => setTimeout(r, 20));
+    stop();
+    assert.deepEqual(due, ['Shift']);
+    assert.equal(asked[0], '/api/phone/C1/calendar?device=phn%201');
+    assert.equal(asked.length, 2);
+  } finally {
+    Object.assign(globalThis, real);
   }
 });
 
