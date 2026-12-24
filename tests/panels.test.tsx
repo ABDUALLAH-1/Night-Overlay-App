@@ -1102,7 +1102,7 @@ await test('phone: the garage shows what is spawned in the game; weather is only
         ...BLANK_CHARACTER_TEMPLATE,
         citizenId: '802',
         inventory: [{ name: 'phone' }],
-        vehicles: [car('a', 'AAA 1', 'Falcon', 'stored'), car('b', 'BBB2', 'Falcon', 'out'), car('c', 'CCC3', 'Bison', 'impounded')],
+        vehicles: [car('a', 'AAA 1', 'Falcon', 'stored'), car('b', 'BBB2', 'Falcon', 'out'), car('c', 'CCC3', 'Bison', 'impounded'), car('d', 'NT-4', 'Falcon Prime Eques 2003', 'stored'), car('e', 'NT-5', 'Falcon Prime Eques 2010', 'stored')],
       },
     },
   } as unknown as ModuleContext;
@@ -1113,7 +1113,7 @@ await test('phone: the garage shows what is spawned in the game; weather is only
     if (path.endsWith('/weather')) return new Response(JSON.stringify({ success: true, weather: 'rain', time: null }));
     if (!path.endsWith('/vehicles/mine')) return new Response(JSON.stringify({ success: true }));
     return erlcUp
-      ? new Response(JSON.stringify({ success: true, vehicles: [{ name: 'Falcon', plate: 'AAA1' }] }))
+      ? new Response(JSON.stringify({ success: true, vehicles: [{ name: 'Falcon', plate: 'AAA1' }, { name: '2003 Falcon Prime Eques', plate: 'XYZ999' }] }))
       : new Response(JSON.stringify({ success: false, error: 'erlc_unavailable' }), { status: 503 });
   }) as typeof fetch;
   const box = document.createElement('div');
@@ -1136,9 +1136,9 @@ await test('phone: the garage shows what is spawned in the game; weather is only
       return replies[n];
     };
     const statuses = async () => (await call('garage:vehicles')).data.vehicles.map((v: { status: string }) => v.status);
-    assert.deepEqual(await statuses(), ['out', 'garaged', 'impounded']);
+    assert.deepEqual(await statuses(), ['out', 'garaged', 'impounded', 'out', 'garaged']);
     erlcUp = false;
-    assert.deepEqual(await statuses(), ['garaged', 'out', 'impounded'], 'unreadable game: stored state');
+    assert.deepEqual(await statuses(), ['garaged', 'out', 'impounded', 'garaged', 'garaged'], 'unreadable game: stored state');
     assert.deepEqual((await call('weather:get')).data, { weather: 'rain', time: null });
   } finally {
     globalThis.fetch = realFetch;

@@ -282,7 +282,15 @@ async function erlcRead(path: string): Promise<Record<string, any> | null> {
 
 const plain = (value: unknown) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-/** Which of the character's cars are in the game now, by plate, else by name. */
+/** A car's name apart from its model year, which ER:LC puts first and our role cars last. */
+function carName(value: unknown): { name: string; year: string } {
+  const words = String(value ?? '').trim().split(/\s+/);
+  const year = (w: string | undefined) => /^(19|20)\d\d$/.test(w ?? '');
+  const found = year(words[0]) ? words.shift()! : year(words.at(-1)) ? words.pop()! : '';
+  return { name: plain(words.join('')), year: found };
+}
+
+/** Which of the character's cars are in the game now, by plate, else by name and year. */
 function spawnedIds(vehicles: OwnedVehicle[], spawned: { name?: string; plate?: string }[]): Set<string> {
   const ids = new Set<string>();
   const unmatched = spawned.filter((car) => {
@@ -291,9 +299,14 @@ function spawnedIds(vehicles: OwnedVehicle[], spawned: { name?: string; plate?: 
     return !owned;
   });
   for (const car of unmatched) {
-    const owned = vehicles.find(
-      (v) => !ids.has(v.id) && plain(car.name) !== '' && [plain(v.label), plain(v.model)].includes(plain(car.name))
-    );
+    const game = carName(car.name);
+    if (!game.name) continue;
+    const named = vehicles
+      .filter((v) => !ids.has(v.id))
+      .flatMap((v) => [carName(v.label), carName(v.model)].map((own) => ({ id: v.id, ...own })))
+      .filter((own) => own.name === game.name && (!own.year || !game.year || own.year === game.year));
+    // The same year beats a car saved without one.
+    const owned = named.find((own) => own.year === game.year) ?? named[0];
     if (owned) ids.add(owned.id);
   }
   return ids;
