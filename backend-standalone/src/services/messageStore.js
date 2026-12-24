@@ -80,16 +80,20 @@ async function conversations(db, phone) {
   for (const conversation of docs) {
     const member = conversation.members.find((m) => m.deviceId === phone.deviceId);
     const other = conversation.members.find((m) => m.deviceId !== phone.deviceId);
-    if (!member || !other || isCleared(member, conversation.lastAt)) continue;
-    const last = conversation.lastMessage;
+    if (!member || !other) continue;
+    // A send the other phone blocked is remembered on the sender's side only.
+    const own = member.lastAt && new Date(member.lastAt) >= new Date(conversation.lastAt);
+    const { lastMessage: last, lastAt } = own ? member : conversation;
+    if (isCleared(member, lastAt)) continue;
     list.push({
       conversationId: conversation.conversationId,
       number: other.number,
       unread: member.unread,
       lastMessage: last ? { mine: last.fromDeviceId === phone.deviceId, type: last.type || 'text', text: last.text, createdAt: last.createdAt } : null,
-      lastAt: conversation.lastAt,
+      lastAt,
     });
   }
+  list.sort((a, b) => new Date(b.lastAt) - new Date(a.lastAt));
   return ok({ conversations: list });
 }
 
@@ -178,12 +182,20 @@ async function send(db, phone, { number, text, mediaId } = {}) {
     return fail(409, 'media_unavailable', 'That file can no longer be sent.');
   }
   await db.collection(MESSAGES).insertOne({ ...message });
-  if (!blocked) {
+  const last = { fromDeviceId: phone.deviceId, type, text: clean.slice(0, PREVIEW), createdAt: at };
+  if (blocked) {
+    // The sender's own list looks as it would for a delivered message.
+    const from = conversation.members.findIndex((m) => m.deviceId === phone.deviceId);
+    await collection.updateOne(
+      { conversationId: conversation.conversationId },
+      { $set: { [`members.${from}.lastMessage`]: last, [`members.${from}.lastAt`]: at } }
+    );
+  } else {
     const to = conversation.members.findIndex((m) => m.deviceId === toDeviceId);
     await collection.updateOne(
       { conversationId: conversation.conversationId },
       {
-        $set: { lastMessage: { fromDeviceId: phone.deviceId, type, text: clean.slice(0, PREVIEW), createdAt: at }, lastAt: at },
+        $set: { lastMessage: last, lastAt: at },
         $inc: { [`members.${to}.unread`]: 1 },
       }
     );
