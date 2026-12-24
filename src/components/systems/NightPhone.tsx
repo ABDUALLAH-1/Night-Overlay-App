@@ -585,7 +585,8 @@ const NUI_HANDLERS: Record<string, Handler> = {
     const spawned = Array.isArray(game?.vehicles) ? game.vehicles : null;
     return ok(getGarageOverview(host.character().vehicles || [], spawned));
   },
-  'weather:get': async () => {
+  // Not 'weather:get': the bundle's home screen widget would invent temperatures from it.
+  'weather:now': async () => {
     const game = await erlcRead('weather');
     return game ? ok({ weather: game.weather ?? null, time: game.time ?? null }) : fail('unavailable');
   },

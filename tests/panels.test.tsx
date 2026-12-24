@@ -1139,7 +1139,8 @@ await test('phone: the garage shows what is spawned in the game; weather is only
     assert.deepEqual(await statuses(), ['out', 'garaged', 'impounded', 'out', 'garaged']);
     erlcUp = false;
     assert.deepEqual(await statuses(), ['garaged', 'out', 'impounded', 'garaged', 'garaged'], 'unreadable game: stored state');
-    assert.deepEqual((await call('weather:get')).data, { weather: 'rain', time: null });
+    assert.deepEqual((await call('weather:now')).data, { weather: 'rain', time: null });
+    assert.equal((await call('weather:get')).success, false, 'the widget gets nothing to build a forecast from');
   } finally {
     globalThis.fetch = realFetch;
     await act(async () => r.unmount());

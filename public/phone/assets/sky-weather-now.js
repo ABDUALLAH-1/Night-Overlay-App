@@ -25,7 +25,7 @@ export default {
       if (event.source !== window.parent || event.data?.type !== 'NUI_RESPONSE' || event.data.id !== id) return;
       show(event.data.response?.success ? event.data.response.data : null);
     };
-    this.ask = () => window.parent.postMessage({ type: 'NUI_CALL', endpoint: 'weather:get', data: {}, id }, window.location.origin);
+    this.ask = () => window.parent.postMessage({ type: 'NUI_CALL', endpoint: 'weather:now', data: {}, id }, window.location.origin);
     window.addEventListener('message', this.onReply);
     this.ask();
     this.timer = window.setInterval(this.ask, 30000);
