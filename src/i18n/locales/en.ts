@@ -372,6 +372,16 @@ export const en: TranslationSchema = {
       hide_dev_toolbar_ctrl_shift: 'Hide Dev Toolbar (Ctrl+Shift+D)',
       quit_nightos_application: 'Quit NightOS Application',
     },
+    incoming_call: {
+      missed: 'Missed call',
+      no_audio: 'The call has no sound. Check your microphone.',
+      jailed: 'You cannot make calls while jailed.',
+      locked: 'Unlock the phone to make calls.',
+      title: 'Incoming call',
+      answer: 'Answer',
+      decline: 'Decline',
+      hint: 'Hold Alt and click',
+    },
     dynamic_island_notification: {
       open: 'Open',
     },
@@ -451,10 +461,6 @@ export const en: TranslationSchema = {
       normal_15m: 'Normal (15m)',
       shout_35m: 'Shout (35m)',
       voice_range: 'Voice Range',
-      invalid_phone_number: 'Invalid phone number.',
-      phone_call: 'Phone Call',
-      connected_voice_call_with_citizen: 'Connected voice call with #{citizen}',
-      phone_call_ended_returned_to: 'Phone call ended. Returned to spatial proximity audio.',
     },
     app: {
       no_character_selected: 'No Character Selected',

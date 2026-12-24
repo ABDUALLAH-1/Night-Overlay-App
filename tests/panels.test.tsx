@@ -33,6 +33,7 @@ import { activePhone, choosePhone, phoneDeviceId } from '../src/lib/activePhone'
 import { RadioModule } from '../src/modules/radio';
 import { DevMenuModule } from '../src/modules/devMenu';
 import type { ModuleContext } from '../src/modules/context';
+import { CallCenter, toAppCall, toRecent } from '../src/lib/phoneCall';
 
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -815,13 +816,16 @@ await test('phone: a jailed player cannot dial; others can', async () => {
     notify: () => {},
     isOpen: () => true,
     set: () => () => {},
-    voice: { startPhoneCall: (n: string) => dialled.push(n), endPhoneCall: () => {} },
     game: {
       activeCharacter: { ...BLANK_CHARACTER_TEMPLATE, citizenId: '801', vehicles: [{ plate: 'AAA1', label: 'Car', state: 'stored' }] },
     },
   } as unknown as ModuleContext;
   const realFetch = globalThis.fetch;
-  globalThis.fetch = (async () => new Response(JSON.stringify({ success: true, state: {} }))) as typeof fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (init?.method !== 'POST') return new Response(JSON.stringify({ success: true, state: {} }));
+    dialled.push(`${String(url).split('?')[0]} ${String(init.body)}`);
+    return new Response(JSON.stringify({ success: true, call: { callId: 'c', direction: 'out', number: '555-0123', status: 'ringing' } }));
+  }) as typeof fetch;
   const box = document.createElement('div');
   document.body.appendChild(box);
   const r = createRoot(box);
@@ -848,7 +852,7 @@ await test('phone: a jailed player cannot dial; others can', async () => {
 
     permissionStore.setFromAccount({ deny: [] });
     assert.equal((await call('calls:dial', { phoneNumber: '555-0123' })).success, true);
-    assert.deepEqual(dialled, ['5550123']);
+    assert.deepEqual(dialled, ['/api/phone/801/calls {"number":"555-0123"}']);
   } finally {
     globalThis.fetch = realFetch;
     permissionStore.clear();
@@ -1096,7 +1100,6 @@ await test('phone: the garage shows what is spawned in the game; weather is only
     notify: () => {},
     isOpen: (id: string) => id === 'phone',
     set: () => () => {},
-    voice: {},
     game: {
       activeCharacter: {
         ...BLANK_CHARACTER_TEMPLATE,
@@ -1145,6 +1148,48 @@ await test('phone: the garage shows what is spawned in the game; weather is only
     globalThis.fetch = realFetch;
     await act(async () => r.unmount());
   }
+});
+
+await test('calls: sound only while active, leaving hangs up, the app gets its own words', async () => {
+  const log: string[] = [];
+  const center = new CallCenter({
+    join: async (url, token) => void log.push(`join ${url} ${token}`),
+    leave: () => void log.push('leave'),
+    setMuted: async (muted) => void log.push(`muted ${muted}`),
+  });
+  let status = 'ringing';
+  const call = () => ({ callId: 'c1', direction: 'in', number: '555-100001', status, startedAt: '2026-12-24T00:00:00Z' });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const path = String(url).split('/calls/')[1];
+    log.push(`${init?.method} ${path}`);
+    if (path.endsWith('/answer')) status = 'active';
+    if (path.endsWith('/voice')) return new Response(JSON.stringify({ success: true, url: 'wss://x', token: 'k' }));
+    return new Response(JSON.stringify({ success: true, call: call() }));
+  }) as typeof fetch;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+  try {
+    const stop = center.watch('1001');
+    await settle();
+    assert.equal(center.current()?.status, 'ringing');
+    assert.ok(!log.some((l) => l.startsWith('join')), 'no sound while ringing');
+    await center.act('answer', 'c1');
+    await settle();
+    assert.ok(log.includes('join wss://x k'));
+    assert.equal(await center.setMuted(true), true);
+    await center.refresh();
+    assert.equal(center.current()?.muted, true, 'a poll must not unmute');
+    log.length = 0;
+    stop();
+    assert.equal(center.current(), null);
+    assert.deepEqual(log, ['POST c1/hangup', 'leave']);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  const done = { id: 'c2', status: 'missed', direction: 'out', number: '1', startedAt: 1, answeredAt: null, endedAt: 2, muted: false } as const;
+  assert.equal(toAppCall(done).state, 'no_answer');
+  assert.equal(toAppCall({ ...done, status: 'active' }).state, 'connected');
+  assert.equal(toRecent({ ...done, status: 'ended', answeredAt: 1000, endedAt: 4000 }).duration_seconds, 3);
 });
 
 console.log(`panel behaviour: ${passed} passed`);

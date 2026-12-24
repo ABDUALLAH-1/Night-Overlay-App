@@ -372,6 +372,16 @@ export const ar: TranslationSchema = {
       hide_dev_toolbar_ctrl_shift: 'إخفاء شريط المطور (Ctrl+Shift+D)',
       quit_nightos_application: 'إغلاق البرنامج بالكامل (Quit NightOS)',
     },
+    incoming_call: {
+      missed: 'مكالمة فايتة',
+      no_audio: 'المكالمة من غير صوت. اتأكد من المايك.',
+      jailed: 'مينفعش تتصل وإنت محبوس.',
+      locked: 'افتح قفل التليفون الأول.',
+      title: 'مكالمة واردة',
+      answer: 'رد',
+      decline: 'رفض',
+      hint: 'امسك Alt ودوس',
+    },
     dynamic_island_notification: {
       open: 'فتح',
     },
@@ -451,10 +461,6 @@ export const ar: TranslationSchema = {
       normal_15m: 'عادي (15 متراً)',
       shout_35m: 'صراخ (35 متراً)',
       voice_range: 'مدى الصوت',
-      invalid_phone_number: 'رقم هاتف غير صالح.',
-      phone_call: 'اتصال هاتفي',
-      connected_voice_call_with_citizen: 'تم بدء الاتصال الصوتي المباشر مع #{citizen}',
-      phone_call_ended_returned_to: 'تم إنهاء المكالمة والعودة للصوت الموضعي.',
     },
     app: {
       no_character_selected: 'لم يتم اختيار شخصية',

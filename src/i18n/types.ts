@@ -372,6 +372,16 @@ export interface TranslationSchema {
       hide_dev_toolbar_ctrl_shift: string;
       quit_nightos_application: string;
     };
+    incoming_call: {
+      missed: string;
+      no_audio: string;
+      jailed: string;
+      locked: string;
+      title: string;
+      answer: string;
+      decline: string;
+      hint: string;
+    };
     dynamic_island_notification: {
       open: string;
     };
@@ -451,10 +461,6 @@ export interface TranslationSchema {
       normal_15m: string;
       shout_35m: string;
       voice_range: string;
-      invalid_phone_number: string;
-      phone_call: string;
-      connected_voice_call_with_citizen: string;
-      phone_call_ended_returned_to: string;
     };
     app: {
       no_character_selected: string;

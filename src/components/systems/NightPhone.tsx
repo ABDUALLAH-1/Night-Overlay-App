@@ -1,4 +1,5 @@
-import { useEffect, useRef, useCallback, useState } from 'react';
+import { useEffect, useRef, useCallback, useState, useSyncExternalStore } from 'react';
+import { callCenter, toAppCall, toCall, toRecent } from '@/lib/phoneCall';
 import { motion } from 'framer-motion';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { postToFrame, useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
@@ -22,13 +23,16 @@ interface NightPhoneProps {
   ) => Promise<MoneyCallbackResult>;
   onPayFine?: (fineId: string) => Promise<MoneyCallbackResult>;
   /** Returns false when the player may not call. */
-  onStartCall?: (phoneNumber: string) => boolean | void;
-  onEndCall?: () => void;
+  canCall?: () => boolean;
+  /** The server refused to dial: its error code. */
+  onCallRefused?: (error: string) => void;
+  /** Whether the running phone app will ring an incoming call itself. */
+  onRinger?: (ready: boolean) => void;
 }
 
 type PhoneCallbacks = Pick<
   NightPhoneProps,
-  'onClose' | 'onTransaction' | 'onPayFine' | 'onStartCall' | 'onEndCall'
+  'onClose' | 'onTransaction' | 'onPayFine' | 'canCall' | 'onCallRefused' | 'onRinger'
 >;
 
 // ------------------------------------------------------------
@@ -431,6 +435,8 @@ interface PhoneHost {
   /** Reloads the saved state and re-hydrates the phone with it. */
   resync: () => void;
   push: (type: string, data?: unknown) => void;
+  /** The app asked for its saved state: it is running. */
+  booted: () => void;
 }
 
 type Handler = (data: NuiData, host: PhoneHost) => Promise<NuiResult> | NuiResult;
@@ -485,6 +491,15 @@ async function moneyReply(pending: Promise<MoneyCallbackResult> | undefined, onS
   return res.success ? ok(onSuccess()) : fail(res.error || 'request_failed');
 }
 
+/** Server refusals that the phone app has its own words for. */
+const DIAL_ERRORS: Record<string, string> = { own_number: 'self_call', number_not_found: 'recipient_not_found' };
+
+async function callAction(action: 'answer' | 'decline' | 'hangup', data: NuiData): Promise<NuiResult> {
+  const id = typeof data.id === 'string' ? data.id : '';
+  const r = await callCenter.act(action, id);
+  return r.success ? ok(r.call ? toAppCall(r.call) : undefined) : fail(r.error ?? 'request_failed');
+}
+
 const NUI_HANDLERS: Record<string, Handler> = {
   close: (_data, host) => {
     host.callbacks().onClose();
@@ -495,6 +510,7 @@ const NUI_HANDLERS: Record<string, Handler> = {
     const session = host.session();
     const state = (await session?.ready(BOOTSTRAP_WAIT_MS)) ?? null;
     session?.adopt(state);
+    host.booted();
     // A slow load re-hydrates the phone once the saved state arrives.
     if (session && !state) session.ready().then((loaded) => loaded && host.resync());
     return ok(buildBootstrap(host.character(), state));
@@ -591,19 +607,45 @@ const NUI_HANDLERS: Record<string, Handler> = {
     return game ? ok({ weather: game.weather ?? null, time: game.time ?? null }) : fail('unavailable');
   },
   'calls:dial': (data, host) => {
-    const number = typeof data.phoneNumber === 'string' ? data.phoneNumber.replace(/\D/g, '') : '';
-    const { onStartCall } = host.callbacks();
+    const number = typeof data.phoneNumber === 'string' ? data.phoneNumber.trim() : '';
+    const { canCall, onCallRefused } = host.callbacks();
     if (!number) return fail('invalid_number');
-    if (!onStartCall) return fail('not_supported');
-    if (onStartCall(number) === false) return fail('not_allowed');
-    return ok({ id: `call-${Date.now()}`, state: 'ringing', direction: 'outgoing', otherNumber: number, startedAt: Date.now() });
+    if (canCall?.() === false) return fail('not_allowed');
+    return withState(host, async (session) => {
+      const r = await session.api('calls', 'POST', { number });
+      const call = toCall(r.body.call);
+      if (!r.ok || !call) {
+        const error = typeof r.body.error === 'string' ? r.body.error : 'request_failed';
+        onCallRefused?.(error);
+        return fail(DIAL_ERRORS[error] ?? error);
+      }
+      callCenter.apply(call);
+      return ok(toAppCall(call));
+    });
   },
-  'calls:hangup': (_data, host) => {
-    const { onEndCall } = host.callbacks();
-    if (!onEndCall) return fail('not_supported');
-    onEndCall();
-    return ok();
+  'calls:answer': (data) => callAction('answer', data),
+  'calls:decline': (data) => callAction('decline', data),
+  'calls:hangup': (data) => callAction('hangup', data),
+  'calls:set-muted': async (data) => {
+    const muted = data.enabled === true;
+    return (await callCenter.setMuted(muted)) ? ok({ muted }) : fail('call_not_connected');
   },
+  'calls:recents': (_data, host) =>
+    withState(host, async (session) => {
+      const r = await session.api('calls');
+      if (!r.ok) return apiError(r);
+      const calls: unknown[] = Array.isArray(r.body.calls) ? r.body.calls : [];
+      return ok(calls.map(toCall).filter((c) => c !== null).map(toRecent));
+    }),
+  'calls:block': (data, host) =>
+    withState(host, async (session) => {
+      const number = typeof data.phoneNumber === 'string' ? data.phoneNumber : '';
+      const r = await session.api('blocked', 'PUT', { number });
+      if (!r.ok) return apiError(r);
+      const call = callCenter.current();
+      if (call?.number === number) await callCenter.act(call.status === 'ringing' && call.direction === 'in' ? 'decline' : 'hangup', call.id);
+      return ok();
+    }),
 };
 
 /** What to push when a reply may have arrived after the bundle gave up. */
@@ -636,17 +678,18 @@ export function NightPhone({
   onClose,
   character,
   onTransaction,
-  onStartCall,
-  onEndCall,
+  canCall,
+  onCallRefused,
+  onRinger,
   onPayFine,
 }: NightPhoneProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<PhoneSession | null>(null);
-  const latest = useRef({ character, callbacks: { onClose, onTransaction, onPayFine, onStartCall, onEndCall } });
+  const latest = useRef({ character, callbacks: { onClose, onTransaction, onPayFine, canCall, onCallRefused, onRinger } });
 
   useEffect(() => {
-    latest.current = { character, callbacks: { onClose, onTransaction, onPayFine, onStartCall, onEndCall } };
+    latest.current = { character, callbacks: { onClose, onTransaction, onPayFine, canCall, onCallRefused, onRinger } };
   });
 
   useRegisterWidgetRect('phone', isOpen, containerRef);
@@ -675,6 +718,8 @@ export function NightPhone({
     [push]
   );
 
+  // Counts the app's boots, so a call already under way is pushed to a new one.
+  const [bootCount, setBootCount] = useState(0);
   const [host] = useState<PhoneHost>(() => ({
     character: () => latest.current.character,
     callbacks: () => latest.current.callbacks,
@@ -683,7 +728,17 @@ export function NightPhone({
       if (sessionRef.current) resyncSession(sessionRef.current);
     },
     push,
+    booted: () => setBootCount((n) => n + 1),
   }));
+
+  // The call, shown (and rung) by the phone app once it runs.
+  const call = useSyncExternalStore(callCenter.subscribe, callCenter.current);
+  useEffect(() => {
+    const ready = Boolean(sessionRef.current?.booted);
+    latest.current.callbacks.onRinger?.(ready);
+    if (!ready || !call) return;
+    push(call.direction === 'in' && call.status === 'ringing' ? 'call:incoming' : 'call:state', toAppCall(call));
+  }, [call, bootCount, push]);
 
   // The saved state is loaded before the bundle boots: a taken phone that is
   // still locked has to boot on its lock screen, which the address decides.
@@ -693,6 +748,7 @@ export function NightPhone({
     const session = new PhoneSession(character.citizenId, phoneDeviceId(activePhone(latest.current.character)));
     session.onGone = () => latest.current.callbacks.onClose();
     sessionRef.current = session;
+    latest.current.callbacks.onRinger?.(false);
     session.load().then((state) => {
       if (sessionRef.current === session) setBoot({ key: phoneKey, locked: Boolean(state?.locked) });
     });
