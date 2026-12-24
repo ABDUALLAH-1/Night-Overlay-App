@@ -11,6 +11,7 @@ export function InventoryModule({ ctx }: ModuleRendererProps) {
       onOpenPhone={() => ctx.request('phone', 'open')}
       onOpenRadio={() => ctx.request('radio', 'open')}
       onOpenBadge={() => ctx.request('badge', 'open')}
+      isDead={ctx.isOpen('death')}
     />
   );
 }

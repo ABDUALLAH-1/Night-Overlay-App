@@ -147,7 +147,7 @@ export interface NightOSOverlayAPI {
       toCitizenId: string,
       fromSlotIndex: number,
       amount?: number
-    ) => Promise<{ success: boolean; error?: string; items?: any[]; revision?: string | null }>;
+    ) => Promise<{ success: boolean; error?: string; code?: string; items?: any[]; revision?: string | null }>;
     updateCharacter?: (citizenId: string, updates: any) => Promise<boolean>;
     updateCharacterIban?: (citizenId: string, newIban: string) => Promise<boolean>;
   };

@@ -338,7 +338,7 @@ export const tauriApi: NightOSOverlayAPI = {
               items: Array.isArray(body.items) ? body.items : undefined,
               revision: typeof body.revision === 'string' ? body.revision : undefined,
             }
-          : { success: false, error: body.message || body.error || 'Transfer failed' };
+          : { success: false, error: body.message || body.error || 'Transfer failed', code: typeof body.error === 'string' ? body.error : undefined };
       } catch {
         return { success: false, error: 'Server unreachable' };
       }

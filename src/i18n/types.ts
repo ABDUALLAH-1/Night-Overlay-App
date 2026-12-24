@@ -423,7 +423,18 @@ export interface TranslationSchema {
     };
     inventory: {
       validation_error: string;
-      please_enter_the_recipient_citizen: string;
+      nearby_title: string;
+      nearby_refresh: string;
+      nearby_loading: string;
+      nearby_none: string;
+      nearby_failed: string;
+      pick_recipient: string;
+      give_dead: string;
+      give_jailed: string;
+      give_target_jailed: string;
+      give_not_giveable: string;
+      give_not_nearby: string;
+      give_position_unavailable: string;
       item_transferred: string;
       transferred_x_safe_amount_label: string;
       transfer_failed: string;

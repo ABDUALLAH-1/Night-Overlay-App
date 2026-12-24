@@ -4,6 +4,8 @@ import { X, Send, Zap, Package } from 'lucide-react';
 import { toast } from 'sonner';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { useGameStore, EMPTY_INVENTORY } from '@/lib/gameStore';
+import type { NearbyPlayer } from '@/lib/gameStore';
+import type { TranslationKey } from '@/i18n';
 import { choosePhone } from '@/lib/activePhone';
 import { sameKind } from '@/lib/inventoryRules';
 import { useTranslation } from '@/i18n';
@@ -18,7 +20,18 @@ interface NightInventoryProps {
   onOpenPhone?: () => void;
   onOpenRadio?: () => void;
   onOpenBadge?: () => void;
+  /** A dead player gives nothing (the server has no death state). */
+  isDead?: boolean;
 }
+
+/** The server's refusal codes for giving, in the player's language. */
+const GIVE_ERRORS: Record<string, TranslationKey> = {
+  jailed: 'ui.inventory.give_jailed',
+  target_jailed: 'ui.inventory.give_target_jailed',
+  not_giveable: 'ui.inventory.give_not_giveable',
+  not_nearby: 'ui.inventory.give_not_nearby',
+  position_unavailable: 'ui.inventory.give_position_unavailable',
+};
 
 export function NightInventory({
   isOpen,
@@ -26,9 +39,10 @@ export function NightInventory({
   onOpenPhone,
   onOpenRadio,
   onOpenBadge,
+  isDead = false,
 }: NightInventoryProps) {
   const { t } = useTranslation();
-  const { activeCharacter, updateInventorySlots, isPolice, transferInventoryItem, useInventoryItem: consumeItem } = useGameStore();
+  const { activeCharacter, updateInventorySlots, isPolice, transferInventoryItem, nearbyPlayers, useInventoryItem: consumeItem } = useGameStore();
   const slots = activeCharacter.inventory || [...EMPTY_INVENTORY];
 
   const setSlots = (updater: ((prev: (InventoryItem | null)[]) => (InventoryItem | null)[]) | ((InventoryItem | null)[])) => {
@@ -51,6 +65,8 @@ export function NightInventory({
   const [giveSlot, setGiveSlot] = useState<number | null>(null);
   const [giveRecipient, setGiveRecipient] = useState<string>('');
   const [giveAmount, setGiveAmount] = useState<number>(1);
+  // null while the server is being asked.
+  const [nearby, setNearby] = useState<{ players: NearbyPlayer[]; code?: string; failed: boolean } | null>(null);
 
   // Action Progress Bar state
   const [actionProgress, setActionProgress] = useState<{ label: string; percent: number } | null>(null);
@@ -155,14 +171,26 @@ export function NightInventory({
     setDragOverSlot(null);
   };
 
+  const giveError = (code: string | undefined): string | undefined => {
+    const key = code && Object.hasOwn(GIVE_ERRORS, code) ? GIVE_ERRORS[code] : undefined;
+    return key ? t(key) : undefined;
+  };
+
+  const loadNearby = async () => {
+    setNearby(null);
+    setGiveRecipient('');
+    const res = await nearbyPlayers();
+    setNearby({ players: res.players, code: res.code, failed: !res.success });
+  };
+
   // Open the side give panel
   const handleOpenGive = (index: number) => {
     const item = slots[index];
     if (!item) return;
     setGiveSlot(index);
     setGiveAmount(1);
-    setGiveRecipient('');
     setSelectedSlot(null);
+    void loadNearby();
   };
 
   // Confirm Give Item action from the side panel (Atomic physical instance transfer)
@@ -171,10 +199,15 @@ export function NightInventory({
     const item = slots[giveSlot];
     if (!item) return;
 
-    const trimmedId = giveRecipient.trim();
+    if (isDead) {
+      toast.error(t('ui.inventory.transfer_failed'), { description: t('ui.inventory.give_dead') });
+      return;
+    }
+
+    const trimmedId = giveRecipient;
     if (!trimmedId) {
       toast.error(t('ui.inventory.validation_error'), {
-        description: t('ui.inventory.please_enter_the_recipient_citizen'),
+        description: t('ui.inventory.pick_recipient'),
       });
       return;
     }
@@ -191,7 +224,7 @@ export function NightInventory({
       setGiveRecipient('');
     } else {
       toast.error(t('ui.inventory.transfer_failed'), {
-        description: res.error || t('ui.inventory.could_not_transfer_item_to'),
+        description: giveError(res.code) || res.error || t('ui.inventory.could_not_transfer_item_to'),
       });
     }
   };
@@ -494,19 +527,48 @@ export function NightInventory({
                           </div>
                         </div>
 
-                        {/* Recipient Citizen ID Input */}
+                        {/* Recipient: only players standing close by */}
                         <div className="flex flex-col gap-1">
-                          <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-                            CITIZEN ID (RECIPIENT) *
-                          </label>
-                          <input
-                            type="number"
-                            placeholder="e.g. 104"
-                            autoFocus
-                            value={giveRecipient}
-                            onChange={(e) => setGiveRecipient(e.target.value)}
-                            className="w-full bg-background border border-border focus:border-primary focus:ring-1 focus:ring-primary text-foreground text-xs px-2.5 py-1.5 rounded-lg outline-none transition font-mono"
-                          />
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+                              {t('ui.inventory.nearby_title')}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void loadNearby()}
+                              className="text-[9px] font-bold text-primary hover:underline uppercase"
+                            >
+                              {t('ui.inventory.nearby_refresh')}
+                            </button>
+                          </div>
+                          {nearby === null ? (
+                            <span className="text-[10px] text-muted-foreground">{t('ui.inventory.nearby_loading')}</span>
+                          ) : nearby.players.length === 0 ? (
+                            <span className="text-[10px] text-muted-foreground">
+                              {nearby.failed
+                                ? giveError(nearby.code) || t('ui.inventory.nearby_failed')
+                                : t('ui.inventory.nearby_none')}
+                            </span>
+                          ) : (
+                            <div className="flex flex-col gap-1 max-h-28 overflow-y-auto">
+                              {nearby.players.map((player) => (
+                                <button
+                                  key={player.citizenId}
+                                  type="button"
+                                  aria-pressed={giveRecipient === player.citizenId}
+                                  onClick={() => setGiveRecipient(player.citizenId)}
+                                  className={`flex items-center justify-between gap-2 px-2 py-1 rounded-md border text-xs transition ${
+                                    giveRecipient === player.citizenId
+                                      ? 'border-primary bg-primary/15 text-foreground'
+                                      : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                                  }`}
+                                >
+                                  <span className="truncate">{player.name}</span>
+                                  <span className="font-mono text-[10px]" dir="ltr">#{player.citizenId}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
 
                         {/* Amount Selection with - / + & Max */}
