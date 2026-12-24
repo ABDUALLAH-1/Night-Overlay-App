@@ -25,4 +25,6 @@ inferred from the files themselves; none of the folders ships a license file.
 
 **Local patches to `phone/`:** the Crypto, Health, Music, FlipTok, House and SkyRide entries in `assets/sky-index-*.js` load `assets/sky-not-available.js` instead of their own screens. The Weather entry loads `assets/sky-weather-now.js` (the last weather and time set in the game; ER:LC has no forecast). The message bubble in `assets/sky-MessagesApp-*.js` also draws `blob:` pictures, not only `https://` ones. Reapply these if the bundle is ever replaced.
 
+**Local patch to `deathscreen/`:** the emergency button in `assets/index-*.js` becomes clickable again a minute after a click, so a report that failed can be sent again.
+
 Other static folders (`fonts/`, `zones/`, icons) are assets, not apps.

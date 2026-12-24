@@ -2,6 +2,7 @@
  * Panel behaviour tests: roleplay gating, open/close, close-all and
  * per-module error isolation. Run with `npm run test:panels`.
  */
+import { requestEmergencyHelp } from '../src/modules/death';
 import './helpers/dom-setup';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -1252,6 +1253,34 @@ await test('media: only uploads are taken from the phone app; a photo message is
   const bars = waveformParam(Array.from({ length: 96 }, (_, i) => i)).split(',');
   assert.equal(bars.length, 64);
   assert.equal(bars[63], '94');
+});
+
+await test('death screen: the emergency button reports 911 from the carried phone, or says why not', async () => {
+  const realFetch = globalThis.fetch;
+  const posted: string[] = [];
+  const told: string[] = [];
+  let status = 200;
+  globalThis.fetch = (async (url: RequestInfo | URL) => {
+    posted.push(String(url));
+    return new Response(JSON.stringify({ success: status === 200 }), { status });
+  }) as typeof fetch;
+  const ctx = (inventory: unknown[]) => ({
+    t: (key: string) => key,
+    notify: (n: { description: string }) => told.push(n.description),
+    game: { activeCharacter: { citizenId: '801', inventory } },
+  }) as unknown as Parameters<typeof requestEmergencyHelp>[0];
+  try {
+    await requestEmergencyHelp(ctx([]));
+    assert.deepEqual(posted, [], 'no phone, no report');
+    const phone = { name: 'phone', metadata: { deviceId: 'd1' } };
+    await requestEmergencyHelp(ctx([phone]));
+    status = 429;
+    await requestEmergencyHelp(ctx([phone]));
+    assert.equal(posted[0], '/api/phone/801/911?device=d1');
+    assert.deepEqual(told, ['ui.death_module.no_phone', 'ui.incoming_call.emergency_sent', 'ui.incoming_call.emergency_wait']);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 console.log(`panel behaviour: ${passed} passed`);
