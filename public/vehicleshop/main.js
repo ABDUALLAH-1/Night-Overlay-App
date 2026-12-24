@@ -10,37 +10,34 @@ if (typeof $ !== "undefined") {
         currentVehiclePrice = price
         isAvailable = available
 
-        var label = model.charAt(0).toUpperCase() + model.slice(1)
-        // Find custom label if in data
-        if (window.VEHICLESHOP_DATA && window.VEHICLESHOP_DATA.vehicles) {
-            for (var cat in window.VEHICLESHOP_DATA.vehicles) {
-                var found = window.VEHICLESHOP_DATA.vehicles[cat].find(function(v) { return v.model === model; })
-                if (found) {
-                    label = found.label
-                    break
-                }
+        var car = {}
+        var category = ''
+        var data = window.VEHICLESHOP_DATA || {}
+        for (var id in data.vehicles) {
+            var found = data.vehicles[id].find(function(v) { return v.model === model; })
+            if (found) {
+                car = found
+                category = id
+                break
             }
         }
 
-        $('.vehicleName').text(label)
+        $('.vehicleName').text(car.label || model)
         $('.vehiclePriceText').text(formatBalance(price))
         $('.total').text(formatBalance(price))
 
-        // Calculate performance metrics matching original formula
-        var p = Number(price) || 20000
-        var speedRating = Math.min(10, Math.max(3, Math.floor(p / 50000) + 5))
-        var brakeRating = Math.min(10, Math.max(4, speedRating - 1))
-        var torqueVal = Math.min(500, Math.floor(p / 300) + 150)
-        var powerVal = Math.min(500, Math.floor(p / 250) + 180)
-        var accelVal = Math.min(0.9, (speedRating / 12))
-        var seats = (cat === 'plane' || cat === 'helicopter') ? 4 : (cat === 'bike' ? 1 : (speedRating > 8 ? 2 : 4))
+        // Only measured figures are shown; a car without one has no bar for it.
+        loadStat('speed', car.speed)
+        loadStat('brake', car.brake)
+        loadStat('ace', car.accel)
+        loadStat('seat', car.seats)
+    }
 
-        loadMaxSpeed(speedRating)
-        loadBreaking(brakeRating >= 10 ? "1" : ("0.0" + brakeRating))
-        loadTorque(torqueVal)
-        loadPower(powerVal)
-        loadAcceleration(accelVal)
-        loadSeat(seats)
+    function loadStat(name, value) {
+        $('.' + name + 'Value').closest('.info').toggle(!!value)
+        $('.' + name + 'Value').text(name === 'seat' ? value : value + '/10')
+        $('.' + name + 'Stick').removeClass('activeValue')
+        for (var i = 1; i <= value; i++) $('.' + name + 'Stick' + i).addClass('activeValue')
     }
 
     $(function() {
@@ -62,7 +59,7 @@ if (typeof $ !== "undefined") {
             if(data.type == "addVehicle" ) {
                 let div = `<div onclick="selectVehicle('`+data.model+`', '`+data.price+`', `+data.available+`)" class="vehicle vehicle_`+data.model+`">
                 <img src="images/vehicleBox.png" class="vehicleBox">
-                <img src="images/vehicles/`+data.model+`.webp" class="vehicleImage">
+                <img src="/api/vehicle-images/`+data.model+`.png" class="vehicleImage" onerror="this.remove()">
                 <p class="vehicleText">`+data.label+`</p>
                 <p class="vehiclePrice">`+formatBalance(data.price)+`</p>
                 </div>`
@@ -132,111 +129,6 @@ if (typeof $ !== "undefined") {
     function changeColor(id) {
         if (window.parent) {
             window.parent.postMessage({ action: 'changeColor', id: id }, '*')
-        }
-    }
-    
-    function loadMaxSpeed(speed) {
-        let format = speed.toString()[0]
-    
-        $('.speedValue').text(format+"/"+"10")
-        $('.speedStick').removeClass('activeValue')
-    
-        var i, toplam = 0;
-    
-        for(i = 1; i < parseInt(format)+1; i++) {
-            $('.speedStick'+i).addClass('activeValue')
-        }
-    }
-    
-    function loadBreaking(data) {
-        var format;
-        if(data.toString()[0] == "1") {
-            format = 10
-        }
-        else {
-            format = data.toString()[3] || "5"
-        }
-    
-        $('.brakeValue').text(format+"/"+"10")
-        $('.brakeStick').removeClass('activeValue')
-    
-        var i, toplam = 0;
-    
-        for(i = 1; i < parseInt(format)+1; i++) {
-            $('.brakeStick'+i).addClass('activeValue')
-        }
-    }
-    
-    function loadTorque(torque) {
-        var format;
-        let newTorque = parseInt(torque.toFixed(1)/500*100)
-    
-        if(newTorque.toString()[0] == "100") {
-            format = 10
-        }
-        else {
-            format = newTorque.toString()[0]
-        }
-    
-        $('.torqueValue').text(format+"/"+"10")
-        $('.torqueStick').removeClass('activeValue')
-    
-        var i, toplam = 0;
-    
-        for(i = 1; i < parseInt(format)+1; i++) {
-            $('.torqueStick'+i).addClass('activeValue')
-        }
-    }
-    
-    function loadPower(power) {
-        var format;
-        let newPower = parseInt(power.toFixed(1)/500*100)
-    
-        if(newPower.toString()[0] == "100") {
-            format = 10
-        }
-        else {
-            format = newPower.toString()[0]
-        }
-    
-        $('.powerValue').text(format+"/"+"10")
-        $('.powerStick').removeClass('activeValue')
-    
-        var i, toplam = 0;
-    
-        for(i = 1; i < parseInt(format)+1; i++) {
-            $('.powerStick'+i).addClass('activeValue')
-        }
-    }
-    
-    function loadAcceleration(ace) {
-        var format;
-        let newPower = parseInt(Math.ceil(100*ace))
-        if(newPower.toString()[0] == "100") {
-            format = 10
-        }
-        else {
-            format = newPower.toString()[0]
-        }
-    
-        $('.aceValue').text(format+"/"+"10")
-        $('.aceStick').removeClass('activeValue')
-    
-        var i, toplam = 0;
-    
-        for(i = 1; i < parseInt(format)+1; i++) {
-            $('.aceStick'+i).addClass('activeValue')
-        }
-    }
-    
-    function loadSeat(seat) {
-        $('.seatValue').text(seat+"/"+"10")
-        $('.seatStick').removeClass('activeValue')
-    
-        var i, toplam = 0;
-    
-        for(i = 1; i < parseInt(seat)+1; i++) {
-            $('.seatStick'+i).addClass('activeValue')
         }
     }
     
