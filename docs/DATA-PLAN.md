@@ -480,11 +480,13 @@ Additive; no migration. Nothing here is removed automatically.
   `actorCitizenId` is who held the phone, for moderation, and is never sent to
   players. Stories are hidden after 24 hours by the query, not deleted.
 - **`social_reactions`** (`like`, `save`, `view`), **`social_follows`**
-  (`follow`, `block`; `pending` for a private account) and **`app_activities`**.
+  (`follow`, `block`; `pending` for a private account) and **`app_activities`**
+  (`activityId`, `app`). Deleting a character keeps its accounts and signs out
+  its phones (`app_sessions` of its devices).
 - **`darkchat_conversations`** (`pairKey` is the two account ids, sorted) and
   **`darkchat_messages`**. Players see only the alias; `actorCitizenId` stays in
   the database. The app's disappearing-messages option would hide, not delete.
-- **`mail_messages`** (one per mail, up to 10 recipients) and **`mail_entries`**
+- **`mail_messages`** (one per mail, up to 10 recipients; `to` holds their usernames) and **`mail_entries`**
   (one per account and folder: `inbox`, `sent`, `drafts`, `trash` or a mailbox
   id). Deleting forever removes the entry; the message stays.
 - **`app_reports`**: one per target and reporter, for the dashboard; staff set

@@ -649,7 +649,7 @@ const VALIDATORS = {
   },
   app_activities: {
     required: ['accountId', 'type', 'actorId', 'createdAt'],
-    properties: { accountId: str(40), type: str(20), actorId: str(40), targetId: str(40), read: { bsonType: 'bool' }, createdAt: date },
+    properties: { activityId: str(40), app: str(20), accountId: str(40), type: str(20), actorId: str(40), targetId: str(40), read: { bsonType: 'bool' }, createdAt: date },
   },
   darkchat_conversations: {
     required: ['conversationId', 'pairKey', 'members', 'createdAt'],
@@ -668,6 +668,7 @@ const VALIDATORS = {
     properties: {
       messageId: str(40), fromId: str(40), actorCitizenId: str(12),
       recipients: { bsonType: 'array', maxItems: 10, items: str(80) },
+      to: { bsonType: 'array', maxItems: 10, items: str(80) }, // usernames, on drafts and sent mail
       subject: str(120), body: str(5000), draft: { bsonType: 'bool' }, createdAt: date,
     },
   },
