@@ -86,6 +86,8 @@
       /* no parent frame */
     }
     if (!citizen) return init;
+    // The dispatch board needs it too, to know which unit on a call is "me".
+    window.postMessage({ type: 'setLocalCitizenId', data: { citizenid: citizen } }, location.origin);
     const headers = new Headers((init && init.headers) || {});
     headers.set('X-NightOS-Citizen', citizen);
     return { ...init, headers };
