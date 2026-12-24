@@ -59,12 +59,15 @@ async function mine(db, phone, conversationId) {
 
 const isCleared = (member, at) => Boolean(member.clearedAt) && new Date(member.clearedAt) >= new Date(at);
 
-const messageView = (message, deviceId) => ({
+// `voice` is the media record of a voice note: the bubble needs its length before playing.
+const messageView = (message, deviceId, voice) => ({
   messageId: message.messageId,
   mine: message.fromDeviceId === deviceId,
   type: message.type,
   text: message.text,
   ...(message.mediaId ? { mediaId: message.mediaId } : {}),
+  ...(voice?.durationMs !== undefined ? { durationMs: voice.durationMs } : {}),
+  ...(voice?.waveform ? { waveform: voice.waveform } : {}),
   createdAt: message.createdAt,
 });
 
@@ -120,7 +123,12 @@ async function thread(db, phone, conversationId, before) {
       .collection(CONVERSATIONS)
       .updateOne({ conversationId: found.conversation.conversationId }, { $set: { [`members.${found.index}.unread`]: 0 } });
   }
-  return ok({ messages: messages.map((m) => messageView(m, phone.deviceId)) });
+  const voiceIds = messages.filter((m) => m.type === 'voice').map((m) => m.mediaId);
+  const voices = voiceIds.length
+    ? await db.collection('phone_media').find({ mediaId: { $in: voiceIds } }, { projection: { mediaId: 1, durationMs: 1, waveform: 1 } }).toArray()
+    : [];
+  const byId = new Map(voices.map((v) => [v.mediaId, v]));
+  return ok({ messages: messages.map((m) => messageView(m, phone.deviceId, byId.get(m.mediaId))) });
 }
 
 /** POST .../messages { number, text?, mediaId? }: starts the conversation when there is none. */
@@ -201,7 +209,7 @@ async function send(db, phone, { number, text, mediaId } = {}) {
     );
     notify(db, toDeviceId);
   }
-  return ok({ conversationId: conversation.conversationId, message: messageView(message, phone.deviceId) });
+  return ok({ conversationId: conversation.conversationId, message: messageView(message, phone.deviceId, type === 'voice' ? attached : null) });
 }
 
 /** DELETE .../messages/:conversationId: empties it on this phone only. */
