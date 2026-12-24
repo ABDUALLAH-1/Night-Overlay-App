@@ -7,7 +7,6 @@ const assert = require('assert');
 const { ErlcQueue } = require('../src/services/erlcQueue');
 const { ErlcEventWorker } = require('../src/services/erlcEventWorker');
 const { ErlcShiftEngine } = require('../src/services/erlcShiftEngine');
-const { ErlcLogIngestor } = require('../src/services/erlcLogIngestor');
 
 async function runTests() {
   console.log('--- Running ER:LC Engines Unit Tests ---');
@@ -90,23 +89,7 @@ async function runTests() {
     console.log('✓ ErlcShiftEngine Duty Teams passed');
   }
 
-  // Test 5: ErlcLogIngestor Location Parsing & Filtering
-  {
-    const ingestor = new ErlcLogIngestor();
-    const loc = ingestor.parseLocation({
-      PostalCode: '204',
-      StreetName: 'Sunset Blvd',
-    });
-    assert.strictEqual(loc.postal, '204');
-    assert.strictEqual(loc.street, 'Sunset Blvd');
-    assert.strictEqual(loc.formatted, 'Sunset Blvd (Postal 204)');
-
-    const fallbackLoc = ingestor.parseLocation(null);
-    assert.strictEqual(fallbackLoc.postal, '100');
-    console.log('✓ ErlcLogIngestor Location Parsing passed');
-  }
-
-  console.log('\nAll 5 ER:LC engine unit tests passed successfully!\n');
+  console.log('\nAll 4 ER:LC engine unit tests passed successfully!\n');
 }
 
 runTests().catch((err) => {

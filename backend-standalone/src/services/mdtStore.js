@@ -12,6 +12,7 @@ const crypto = require('node:crypto');
 const { isPoliceJob } = require('../middleware/auth');
 const { issueFine } = require('./fines');
 const roster = require('./mdtRoster');
+const dispatch = require('./dispatch');
 const impound = require('./mdtImpound');
 const charges = require('./mdtCharges');
 const jail = require('./jail');
@@ -920,8 +921,6 @@ async function getDashboard(db) {
   return ok({ success: true, activeWarrants, activeBolos });
 }
 
-// ------------------------------------------------------------ dispatch
-
 const HANDLERS = {
   checkAuth: async (db, officer) => ok(authState(officer)),
   getMyPermissions: async (db, officer) => ok(authState(officer)),
@@ -983,6 +982,9 @@ const HANDLERS = {
   updateCharge: charges.updateCharge,
   deleteCharge: charges.deleteCharge,
   getCitizenCharges: charges.getCitizenCharges,
+
+  // The dispatch board (services/dispatch.js).
+  ...dispatch.handlers,
 };
 
 // The permission each event needs; every other handled event reads (mdt.read).
@@ -1010,12 +1012,20 @@ const EVENT_KEYS = {
   addCharge: 'mdt.write',
   updateCharge: 'mdt.write',
   deleteCharge: 'mdt.write',
+  createManualDispatch: 'mdt.write',
+  assignToDispatch: 'mdt.write',
+  attachToDispatch: 'mdt.write',
+  detachFromDispatch: 'mdt.write',
+  dismissDispatch: 'mdt.write',
+  setDispatchNote: 'mdt.write',
+  deleteDispatchNote: 'mdt.write',
 };
 
 /** The terminal's permission names behind each of ours. */
 const TERMINAL_PERMISSIONS = {
-  'mdt.read': ['citizens_search', 'vehicles_search', 'reports_view', 'bolos_view', 'warrants_view', 'charges_view'],
-  'mdt.write': ['citizens_edit_licenses', 'reports_create', 'bolos_create', 'vehicle_impound', 'vehicle_impound_release'],
+  'mdt.read': ['citizens_search', 'vehicles_search', 'reports_view', 'bolos_view', 'warrants_view', 'charges_view', 'dispatch_route'],
+  'mdt.write': ['citizens_edit_licenses', 'reports_create', 'bolos_create', 'vehicle_impound', 'vehicle_impound_release',
+    'dispatch_attach', 'dispatch_assign', 'dispatch_notes', 'dispatch_create'],
   'mdt.warrant.issue': ['warrants_issue', 'warrants_close'],
   'police.supervise': ['vehicle_impound_override'],
 };
