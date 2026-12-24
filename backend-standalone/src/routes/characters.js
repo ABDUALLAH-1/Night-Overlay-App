@@ -19,7 +19,6 @@ const {
   findInventoryDoc,
   inventoryRevision,
   saveInventory,
-  giveItem,
   pinStateOf,
   getPinState,
   setPin,
@@ -28,6 +27,7 @@ const {
 } = require('../services/characterData');
 const { newCitizenId } = require('../services/citizenId');
 const { createDevice, forgetCitizen, ensurePhoneIds } = require('../services/phoneStore');
+const { giveNearby, nearbyPlayers } = require('../services/giveRules');
 const { hashPin, isValidPin } = require('../services/pinHash');
 const { useItem } = require('../services/items');
 const { refuseDenied } = require('../middleware/permissions');
@@ -592,8 +592,19 @@ router.post(
   requireAuth,
   characterDataRoute('Item give', (db, req) => {
     const { slot, amount, targetCitizenId } = req.body || {};
-    return giveItem(db, { citizenId: citizenOf(req), robloxId: req.robloxUser.id, slot, amount, targetCitizenId });
+    return giveNearby(db, { citizenId: citizenOf(req), robloxId: req.robloxUser.id, slot, amount, targetCitizenId });
   })
+);
+
+/**
+ * GET /api/player/character/:citizenId/inventory/nearby
+ * -> { players: [{ citizenId, name, distance }] } close enough to give to.
+ */
+router.get(
+  '/api/player/character/:citizenId/inventory/nearby',
+  protectedLimiter,
+  requireAuth,
+  characterDataRoute('Nearby players', (db, req) => nearbyPlayers(db, { citizenId: citizenOf(req), robloxId: req.robloxUser.id }))
 );
 
 /**
