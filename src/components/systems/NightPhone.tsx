@@ -266,7 +266,42 @@ function toPhoneContact(c: StoredContact) {
   };
 }
 
-function getGarageOverview(vehicles: OwnedVehicle[]) {
+// ------------------------------------------------------------
+// The game, as ER:LC reports it (/api/erlc/*)
+// ------------------------------------------------------------
+
+async function erlcRead(path: string): Promise<Record<string, any> | null> {
+  try {
+    const res = await fetch(`/api/erlc/${path}`, { headers: { 'x-nightos-client': 'desktop' } });
+    const body = await res.json().catch(() => null);
+    return res.ok && body?.success ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+const plain = (value: unknown) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** Which of the character's cars are in the game now, by plate, else by name. */
+function spawnedIds(vehicles: OwnedVehicle[], spawned: { name?: string; plate?: string }[]): Set<string> {
+  const ids = new Set<string>();
+  const unmatched = spawned.filter((car) => {
+    const owned = vehicles.find((v) => !ids.has(v.id) && plain(car.plate) !== '' && plain(v.plate) === plain(car.plate));
+    if (owned) ids.add(owned.id);
+    return !owned;
+  });
+  for (const car of unmatched) {
+    const owned = vehicles.find(
+      (v) => !ids.has(v.id) && plain(car.name) !== '' && [plain(v.label), plain(v.model)].includes(plain(car.name))
+    );
+    if (owned) ids.add(owned.id);
+  }
+  return ids;
+}
+
+/** `spawned` is null when the game can't be read: the stored state is shown. */
+function getGarageOverview(vehicles: OwnedVehicle[], spawned: { name?: string; plate?: string }[] | null) {
+  const out = spawned && spawnedIds(vehicles, spawned);
   return {
     // ER:LC cannot spawn a car for a player, so there is no valet.
     valet: {
@@ -289,7 +324,8 @@ function getGarageOverview(vehicles: OwnedVehicle[]) {
             : v.category === 'helicopter' || v.category === 'plane'
               ? 'helicopter'
               : 'car',
-      status: v.state === 'stored' ? 'garaged' : v.state === 'impounded' ? 'impounded' : 'out',
+      status:
+        v.state === 'impounded' ? 'impounded' : (out ? out.has(v.id) : v.state !== 'stored') ? 'out' : 'garaged',
       location: v.garage || 'Night Town Central Garage',
       // Nothing in the game changes the stored fuel. The phone shows null as "Not available".
       fuel: null,
@@ -531,7 +567,15 @@ const NUI_HANDLERS: Record<string, Handler> = {
     );
   },
 
-  'garage:vehicles': (_data, host) => ok(getGarageOverview(host.character().vehicles || [])),
+  'garage:vehicles': async (_data, host) => {
+    const game = await erlcRead('vehicles/mine');
+    const spawned = Array.isArray(game?.vehicles) ? game.vehicles : null;
+    return ok(getGarageOverview(host.character().vehicles || [], spawned));
+  },
+  'weather:get': async () => {
+    const game = await erlcRead('weather');
+    return game ? ok({ weather: game.weather ?? null, time: game.time ?? null }) : fail('unavailable');
+  },
   'calls:dial': (data, host) => {
     const number = typeof data.phoneNumber === 'string' ? data.phoneNumber.replace(/\D/g, '') : '';
     const { onStartCall } = host.callbacks();
