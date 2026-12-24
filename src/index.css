@@ -121,6 +121,12 @@
     font-family: var(--font-sans);
   }
 
+  /* The embedded screens declare no color scheme. A frame whose scheme differs
+     from its document gets an opaque (white) backdrop, hiding the game. */
+  iframe {
+    color-scheme: normal;
+  }
+
   /* Global Input, Textarea & Select dark mode baseline */
   input,
   textarea,
