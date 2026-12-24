@@ -274,7 +274,8 @@ export interface TranslationSchema {
   ui: {
     death_module: {
       emergency_services_911: string;
-      dispatch_not_connected: string;
+      no_phone: string;
+      report_message: string;
       central_medical_center: string;
       you_have_been_revived_and: string;
     };

@@ -274,7 +274,8 @@ export const ar: TranslationSchema = {
   ui: {
     death_module: {
       emergency_services_911: 'خدمات الطوارئ',
-      dispatch_not_connected: 'بلاغات الإسعاف لسه مش متوصلة. مفيش نداء اتبعت.',
+      no_phone: 'محتاج تليفون علشان تبلغ 911.',
+      report_message: 'فاقد الوعي ومحتاج مساعدة.',
       central_medical_center: 'المستشفى المركزي',
       you_have_been_revived_and: 'تم إنعاشك ونقلك إلى المركز الطبي.',
     },

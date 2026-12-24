@@ -274,7 +274,8 @@ export const en: TranslationSchema = {
   ui: {
     death_module: {
       emergency_services_911: 'Emergency Services (911)',
-      dispatch_not_connected: 'EMS dispatch is not connected yet. No call was sent.',
+      no_phone: 'You need a phone to call 911.',
+      report_message: 'Unconscious and needs help.',
       central_medical_center: 'Central Medical Center',
       you_have_been_revived_and: 'You have been revived and transferred to the Medical Center.',
     },
