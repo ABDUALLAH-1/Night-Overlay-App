@@ -300,6 +300,7 @@ const alertUpdate = (db, phone, me, id, input) => addLine(db, me, id, input, fal
 const alertResolve = (db, phone, me, id, input) => addLine(db, me, id, input, true);
 
 module.exports = {
+  usable,
   newsContext: usable(newsContext),
   newsList: usable(newsList),
   newsManage: usable(newsManage),

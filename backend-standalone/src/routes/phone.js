@@ -16,6 +16,7 @@ const dispatch = require('../services/dispatch');
 const media = require('../services/mediaStore');
 const apps = require('../services/phoneApps');
 const city = require('../services/cityApps');
+const ads = require('../services/advertStore');
 const { getAuthConfig } = require('../config');
 const { createRateLimiter } = require('../middleware/rateLimiter');
 
@@ -277,5 +278,26 @@ router.post(
   guard,
   phoneRoute('Alert resolve', (db, phone, req) => city.alertResolve(db, phone, who(req), req.params.id, body(req)))
 );
+
+// ---------------- CityMarkt and LocalPages (adverts, 7 days)
+const advertRoute = (method, path, label, action) =>
+  router[method](`${base}${path}`, guard, ...(method === 'post' || method === 'put' ? [publishLimit] : []), phoneRoute(label, (db, phone, req) => action(db, phone, who(req), req)));
+for (const [path, app] of [['/market', 'citymarkt'], ['/pages', 'localpages']]) {
+  advertRoute('get', `${path}/profile`, 'Advert profile', (db, phone, me) => ads.profile(db, phone, me, app));
+  advertRoute('put', `${path}/profile`, 'Advert profile save', (db, phone, me, req) => ads.saveProfile(db, phone, me, app, body(req)));
+}
+advertRoute('get', '/market', 'Listings', (db, phone, me, req) => ads.listings(db, phone, me, req.query));
+advertRoute('post', '/market', 'Listing save', (db, phone, me, req) => ads.createListing(db, phone, me, body(req)));
+advertRoute('get', '/market/own', 'Own listings', (db, phone, me) => ads.ownListings(db, phone, me));
+advertRoute('get', '/market/:id', 'Listing', (db, phone, me, req) => ads.listing(db, phone, me, req.params.id));
+advertRoute('put', '/market/:id', 'Listing change', (db, phone, me, req) => ads.updateListing(db, phone, me, req.params.id, body(req)));
+advertRoute('delete', '/market/:id', 'Listing delete', (db, phone, me, req) => ads.deleteListing(db, phone, me, req.params.id));
+advertRoute('get', '/pages', 'Posts', (db, phone, me, req) => ads.posts(db, phone, me, req.query));
+advertRoute('post', '/pages', 'Post save', (db, phone, me, req) => ads.createPost(db, phone, me, body(req)));
+advertRoute('post', '/pages/share-listing', 'Listing share', (db, phone, me, req) => ads.shareListing(db, phone, me, body(req)));
+advertRoute('get', '/pages/own', 'Own posts', (db, phone, me) => ads.ownPosts(db, phone, me));
+advertRoute('get', '/pages/:id', 'Post', (db, phone, me, req) => ads.post(db, phone, me, req.params.id));
+advertRoute('put', '/pages/:id/like', 'Post like', (db, phone, me, req) => ads.likePost(db, phone, me, req.params.id, body(req)));
+advertRoute('delete', '/pages/:id', 'Post delete', (db, phone, me, req) => ads.deletePost(db, phone, me, req.params.id));
 
 module.exports = router;
