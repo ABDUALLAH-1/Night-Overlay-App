@@ -1,12 +1,13 @@
 // ============================================================
 // Night Town API - ER:LC Timestamp Cursor Log Ingestor
-// Ingests in-game 911 calls and kill logs into MongoDB MDT Incidents
+// Ingests in-game 911 calls into the dispatch board and kill logs into MDT Incidents
 // Uses persistent cursor timestamps to eliminate duplicate records
 // ============================================================
 
 const { getDb } = require('../db');
 const logger = require('../logger');
-const { fetchModCalls, fetchKillLogs, isErlcConfigured } = require('./erlcService');
+const { fetchLiveServerData, fetchKillLogs, isErlcConfigured } = require('./erlcService');
+const { ingestEmergencyCalls } = require('./dispatch');
 
 const INGEST_INTERVAL_MS = 20000; // Poll logs every 20 seconds
 
@@ -16,7 +17,7 @@ class ErlcLogIngestor {
     this.timer = null;
     this.stats = {
       ticksRun: 0,
-      modcallsIngested: 0,
+      emergencyCallsIngested: 0,
       killsIngested: 0,
       lastIngestAt: null,
       lastError: null,
@@ -74,7 +75,7 @@ class ErlcLogIngestor {
 
     try {
       await Promise.all([
-        this.ingestModCalls(),
+        this.ingestEmergencyCalls(),
         this.ingestKillLogs(),
       ]);
 
@@ -86,64 +87,15 @@ class ErlcLogIngestor {
     }
   }
 
-  parseLocation(raw) {
-    if (!raw) return { postal: '100', street: 'Liberty County', formatted: 'Liberty County (Postal 100)' };
-    const postal = String(raw.PostalCode || raw.postal || raw.postalCode || '100');
-    const street = String(raw.StreetName || raw.street || raw.streetName || 'Liberty County');
-    return { postal, street, formatted: `${street} (Postal ${postal})` };
-  }
-
-  async ingestModCalls() {
-    const lastTimestamp = await this.getCursor('modcalls');
-    const rawCalls = await fetchModCalls();
-    if (!Array.isArray(rawCalls) || rawCalls.length === 0) return;
-
+  // Moderator calls (ModCalls) are for staff, not 911, and are not stored.
+  async ingestEmergencyCalls() {
+    const data = await fetchLiveServerData();
     const db = getDb();
     if (!db) return;
-
-    const newCalls = [];
-    let maxTimestamp = lastTimestamp;
-
-    for (const call of rawCalls) {
-      const callTime = Number(call.timestamp || call.Timestamp || 0);
-      if (callTime <= lastTimestamp) continue;
-
-      if (callTime > maxTimestamp) maxTimestamp = callTime;
-
-      let callerName = call.caller_username || call.CallerUsername || 'Citizen';
-      let callerId = String(call.caller_id || call.CallerId || '');
-      if (typeof call.Caller === 'string') {
-        const parts = call.Caller.split(':');
-        callerName = parts[0] || callerName;
-        callerId = parts[1] || callerId;
-      }
-
-      const loc = this.parseLocation(call.Location || call.location);
-      const incidentId = `INC-${Date.now().toString().slice(-4)}-${Math.floor(Math.random() * 900 + 100)}`;
-
-      newCalls.push({
-        incidentId,
-        title: `911 Emergency Call: ${callerName}`,
-        description: `Automated dispatch: Citizen ${callerName} called 911 in ER:LC. Location: ${loc.formatted}.`,
-        location: loc.formatted,
-        postalCode: loc.postal,
-        streetName: loc.street,
-        caller: callerName,
-        callerRobloxId: callerId,
-        status: 'OPEN',
-        priority: 'HIGH',
-        source: 'ERLC_911',
-        officersInvolved: [],
-        createdAt: new Date(callTime * 1000 || Date.now()),
-        updatedAt: new Date(),
-      });
-    }
-
-    if (newCalls.length > 0) {
-      await db.collection('mdt_incidents').insertMany(newCalls);
-      await this.updateCursor('modcalls', maxTimestamp);
-      this.stats.modcallsIngested += newCalls.length;
-      logger.info(`[ERLC-Ingestor] Ingested ${newCalls.length} new 911 calls into MDT Incidents (maxTs: ${maxTimestamp})`);
+    const stored = await ingestEmergencyCalls(db, data.emergencyCalls, data.players);
+    if (stored) {
+      this.stats.emergencyCallsIngested += stored;
+      logger.info(`[ERLC-Ingestor] Added ${stored} emergency calls to the dispatch board`);
     }
   }
 

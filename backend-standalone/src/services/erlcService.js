@@ -25,12 +25,13 @@ async function revalidateLiveServer() {
 
   liveServerInflight = (async () => {
     try {
-      const raw = await erlcQueue.sendRequest('/server?Players=true&Vehicles=true&ModCalls=true&KillLogs=true');
+      const raw = await erlcQueue.sendRequest('/server?Players=true&Vehicles=true&ModCalls=true&KillLogs=true&EmergencyCalls=true');
       const data = {
         players: Array.isArray(raw.Players) ? raw.Players : [],
         vehicles: Array.isArray(raw.Vehicles) ? raw.Vehicles : [],
         modCalls: Array.isArray(raw.ModCalls) ? raw.ModCalls : [],
         killLogs: Array.isArray(raw.KillLogs) ? raw.KillLogs : [],
+        emergencyCalls: Array.isArray(raw.EmergencyCalls) ? raw.EmergencyCalls : [],
         currentPlayers: typeof raw.CurrentPlayers === 'number' ? raw.CurrentPlayers : (raw.Players ? raw.Players.length : 0),
         maxPlayers: typeof raw.MaxPlayers === 'number' ? raw.MaxPlayers : 50,
         serverName: raw.Name || 'Night Town RP',
@@ -43,7 +44,7 @@ async function revalidateLiveServer() {
       logger.warn('[ERLC-Service] Revalidation failed:', { error: err.message });
       const cached = (await cacheService.get(CACHE_KEY)) || localServerCacheRef;
       if (cached) return cached.data;
-      return { players: [], vehicles: [], modCalls: [], killLogs: [], currentPlayers: 0, maxPlayers: 50 };
+      return { players: [], vehicles: [], modCalls: [], killLogs: [], emergencyCalls: [], currentPlayers: 0, maxPlayers: 50 };
     } finally {
       liveServerInflight = null;
     }
@@ -54,7 +55,7 @@ async function revalidateLiveServer() {
 
 async function fetchLiveServerData() {
   if (!config.erlc.configured) {
-    return { players: [], vehicles: [], modCalls: [], killLogs: [], currentPlayers: 0, maxPlayers: 50 };
+    return { players: [], vehicles: [], modCalls: [], killLogs: [], emergencyCalls: [], currentPlayers: 0, maxPlayers: 50 };
   }
 
   const now = Date.now();

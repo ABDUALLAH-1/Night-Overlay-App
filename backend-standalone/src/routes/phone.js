@@ -12,6 +12,7 @@ const logger = require('../logger');
 const phoneStore = require('../services/phoneStore');
 const calls = require('../services/callStore');
 const messages = require('../services/messageStore');
+const dispatch = require('../services/dispatch');
 const { createRateLimiter } = require('../middleware/rateLimiter');
 
 const router = express.Router();
@@ -155,6 +156,15 @@ router.delete(
   phoneRoute('Message delete', (db, phone, req) =>
     messages.deleteMessage(db, phone, req.params.conversationId, req.params.messageId)
   )
+);
+
+// 911. No unlock needed; the call appears on the MDT dispatch board.
+const emergencyLimit = createRateLimiter({ windowMs: 60000, maxRequests: 10, name: 'emergency' });
+router.post(
+  `${base}/911`,
+  guard,
+  emergencyLimit,
+  phoneRoute('Emergency call', (db, phone, req) => dispatch.emergencyFromPhone(db, phone, req.robloxUser.id, body(req)))
 );
 
 module.exports = router;
