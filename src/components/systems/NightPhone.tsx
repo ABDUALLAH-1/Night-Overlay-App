@@ -4,6 +4,7 @@ import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { postToFrame, useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
 import type { CharacterData, CharacterFine, OwnedVehicle } from '@/types';
 import { isPanelKeybind } from '@/lib/settingsStore';
+import { activePhone, phoneDeviceId } from '@/lib/activePhone';
 
 interface MoneyCallbackResult {
   success: boolean;
@@ -133,6 +134,8 @@ interface PhoneState {
   contacts: StoredContact[];
   notes: unknown[];
   security: PhoneSecurity;
+  /** Someone else's phone whose passcode this holder has not entered yet. */
+  locked: boolean;
 }
 
 const DEFAULT_SECURITY: PhoneSecurity = { enabled: false, length: null, lockedUntil: 0 };
@@ -145,10 +148,11 @@ function toPhoneState(body: Record<string, any>): PhoneState {
     contacts: Array.isArray(body.contacts) ? body.contacts : [],
     notes: Array.isArray(body.notes) ? body.notes : [],
     security: body.security && typeof body.security === 'object' ? body.security : DEFAULT_SECURITY,
+    locked: body.locked === true,
   };
 }
 
-/** The saved state of one character's phone and the revisions the phone holds. */
+/** The saved state of one phone, as the character holding it sees it, and the revisions the phone holds. */
 class PhoneSession {
   readonly citizenId: string;
   state: PhoneState | null = null;
@@ -157,13 +161,28 @@ class PhoneSession {
   private loading: Promise<PhoneState | null> | null = null;
   private chains = new Map<string, Promise<unknown>>();
 
-  constructor(citizenId: string) {
+  /** Unknown until the server has named a phone item that had no device yet. */
+  private deviceId: string | undefined;
+  /** The server says this character does not hold the phone. */
+  onGone: () => void = () => {};
+
+  constructor(citizenId: string, deviceId?: string) {
     this.citizenId = citizenId;
+    this.deviceId = deviceId;
+  }
+
+  api(path: string, method = 'GET', payload?: unknown): Promise<ApiResult> {
+    const query = this.deviceId ? `?device=${encodeURIComponent(this.deviceId)}` : '';
+    return phoneApi(this.citizenId, `${path}${query}`, method, payload);
   }
 
   load(): Promise<PhoneState | null> {
-    const loading = phoneApi(this.citizenId, 'state').then((r) => {
-      if (r.ok) this.state = toPhoneState(r.body);
+    const loading = this.api('state').then((r) => {
+      if (r.ok) {
+        this.state = toPhoneState(r.body);
+        if (typeof r.body.deviceId === 'string') this.deviceId = r.body.deviceId;
+      }
+      if (r.status === 404 && r.body.error === 'phone_not_found') this.onGone();
       if (this.loading === loading) this.loading = null;
       return this.state;
     });
@@ -198,7 +217,7 @@ class PhoneSession {
 // ------------------------------------------------------------
 
 function deviceIdentity(char: CharacterData, state: PhoneState | null) {
-  const meta = char.inventory?.find((item) => item?.name === 'phone')?.metadata ?? {};
+  const meta = activePhone(char)?.metadata ?? {};
   const imei = state?.imei ?? (typeof meta.imei === 'string' ? meta.imei : `nightos-${char.citizenId}`);
   const number = state?.phoneNumber ?? meta.phoneNumber ?? char.phone ?? '';
   const label = typeof meta.label === 'string' ? meta.label : `${char.name}'s Phone`;
@@ -378,7 +397,7 @@ const contactsReply = (state: PhoneState) => ok(state.contacts.map(toPhoneContac
 
 async function writeContact(host: PhoneHost, path: string, method: string, payload?: unknown) {
   return withState(host, async (session, state) => {
-    const r = await phoneApi(session.citizenId, path, method, payload);
+    const r = await session.api(path, method, payload);
     if (!r.ok) return apiError(r);
     state.contacts = Array.isArray(r.body.contacts) ? r.body.contacts : state.contacts;
     return contactsReply(state);
@@ -387,7 +406,7 @@ async function writeContact(host: PhoneHost, path: string, method: string, paylo
 
 async function writeNote(host: PhoneHost, path: string, method: string, payload?: unknown) {
   return withState(host, async (session, state) => {
-    const r = await phoneApi(session.citizenId, path, method, payload);
+    const r = await session.api(path, method, payload);
     if (!r.ok) return apiError(r);
     state.notes = Array.isArray(r.body.notes) ? r.body.notes : state.notes;
     return ok(state.notes);
@@ -396,12 +415,17 @@ async function writeNote(host: PhoneHost, path: string, method: string, payload?
 
 async function securityCall(host: PhoneHost, path: string, payload: unknown) {
   return withState(host, async (session, state) => {
-    const r = await phoneApi(session.citizenId, path, 'POST', payload);
+    const r = await session.api(path, 'POST', payload);
     if (r.status === 423) return { success: false, error: 'passcode_locked', data: { retryAfter: r.body.retryAfter } };
     if (r.status === 429) return fail('rate_limited');
     if (!r.ok) return apiError(r);
     if (r.body.valid === false) return fail('incorrect_passcode');
     if (r.body.security) state.security = r.body.security;
+    if (state.locked) {
+      // The right code on a taken phone: the server now hands over its data.
+      await session.load();
+      host.resync();
+    }
     return ok({ security: state.security });
   });
 }
@@ -431,11 +455,13 @@ const NUI_HANDLERS: Record<string, Handler> = {
     withState(host, async (session, state) => {
       const namespace = typeof data.namespace === 'string' ? data.namespace : '';
       if (data.imei !== deviceIdentity(host.character(), state).imei) return fail('device_mismatch');
+      // A locked phone holds no data yet; its defaults must never be saved.
+      if (state.locked) return fail('passcode_required');
       return session.serialize(`ns:${namespace}`, async () => {
         // The host tracks the revision: a reply that missed the bundle's
         // timeout leaves the bundle one revision behind its own last save.
         const revision = session.revisions[namespace] ?? 0;
-        const r = await phoneApi(session.citizenId, `state/${encodeURIComponent(namespace)}`, 'PUT', {
+        const r = await session.api(`state/${encodeURIComponent(namespace)}`, 'PUT', {
           payload: data.payload,
           revision,
         });
@@ -482,7 +508,7 @@ const NUI_HANDLERS: Record<string, Handler> = {
     const { onTransaction } = host.callbacks();
     const session = host.session();
     if (!onTransaction || !session) return fail('not_supported');
-    const recipient = await phoneApi(session.citizenId, `directory/${encodeURIComponent(number)}`);
+    const recipient = await session.api(`directory/${encodeURIComponent(number)}`);
     if (!recipient.ok) return fail(recipient.status === 404 ? 'recipient_not_found' : 'request_failed');
     return moneyReply(onTransaction('transfer', amount, String(recipient.body.citizenId)), () =>
       getBankingOverview(host.character())
@@ -568,9 +594,13 @@ export function NightPhone({
   useRegisterWidgetRect('phone', isOpen, containerRef);
 
   // The phone OS stays mounted after its first open so reopening is instant;
-  // while closed it animates out, then is hidden and ignores the mouse.
-  const [hasOpened, setHasOpened] = useState(isOpen);
-  if (isOpen && !hasOpened) setHasOpened(true);
+  // while closed it animates out, then is hidden and ignores the mouse. Another
+  // character or another handset starts over, so nothing carries across.
+  const phone = activePhone(character);
+  const phoneKey = `${character.citizenId}:${phoneDeviceId(phone) ?? ''}`;
+  const [openedKey, setOpenedKey] = useState<string | null>(isOpen ? phoneKey : null);
+  if (isOpen && openedKey !== phoneKey) setOpenedKey(phoneKey);
+  const mounted = openedKey === phoneKey;
 
   const push = useCallback((type: string, data?: unknown) => {
     postToFrame(iframeRef.current, data === undefined ? { type } : { type, data });
@@ -597,17 +627,18 @@ export function NightPhone({
     push,
   }));
 
-  // Saved phone state is loaded with the first open (before the bundle boots)
-  // and again for another character, which then re-hydrates a booted phone.
+  // The saved state is loaded before the bundle boots: a taken phone that is
+  // still locked has to boot on its lock screen, which the address decides.
+  const [boot, setBoot] = useState<{ key: string; locked: boolean } | null>(null);
   useEffect(() => {
-    if (!hasOpened) return;
-    const previous = sessionRef.current;
-    if (previous?.citizenId === character.citizenId) return;
-    const session = new PhoneSession(character.citizenId);
+    if (!mounted) return;
+    const session = new PhoneSession(character.citizenId, phoneDeviceId(activePhone(latest.current.character)));
+    session.onGone = () => latest.current.callbacks.onClose();
     sessionRef.current = session;
-    if (previous?.booted) resyncSession(session);
-    else session.load();
-  }, [hasOpened, character.citizenId, resyncSession]);
+    session.load().then((state) => {
+      if (sessionRef.current === session) setBoot({ key: phoneKey, locked: Boolean(state?.locked) });
+    });
+  }, [mounted, phoneKey, character.citizenId]);
 
   // Balances and fines changed on the server: the banking and billing apps reload.
   useEffect(() => {
@@ -664,10 +695,11 @@ export function NightPhone({
 
   useFrameMessages(iframeRef, isOpen, handleMessage);
 
-  if (!hasOpened) return null;
+  if (!mounted) return null;
 
   return (
     <motion.div
+      key={phoneKey}
       ref={containerRef}
       initial={{ opacity: 0, y: 120, scale: 0.92 }}
       animate={
@@ -685,19 +717,21 @@ export function NightPhone({
         backgroundColor: 'transparent',
       }}
     >
-      <iframe
-        ref={iframeRef}
-        src="./phone/index.html?browserPreview=1&apiBase=/"
-        className="w-full h-full border-none"
-        title="NightPhone • NightOS"
-        allow="microphone; camera"
-        style={{
-          background: 'transparent',
-          backgroundColor: 'transparent',
-          overflow: 'hidden',
-        }}
-        onLoad={attachFrameCloseKeys}
-      />
+      {boot?.key === phoneKey && (
+        <iframe
+          ref={iframeRef}
+          src={`./phone/index.html?browserPreview=1&apiBase=/${boot.locked ? '&lockScreenPreview' : ''}`}
+          className="w-full h-full border-none"
+          title="NightPhone • NightOS"
+          allow="microphone; camera"
+          style={{
+            background: 'transparent',
+            backgroundColor: 'transparent',
+            overflow: 'hidden',
+          }}
+          onLoad={attachFrameCloseKeys}
+        />
+      )}
     </motion.div>
   );
 }

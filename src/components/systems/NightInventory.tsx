@@ -4,6 +4,7 @@ import { X, Send, Zap, Package } from 'lucide-react';
 import { toast } from 'sonner';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { useGameStore, EMPTY_INVENTORY } from '@/lib/gameStore';
+import { choosePhone } from '@/lib/activePhone';
 import { sameKind } from '@/lib/inventoryRules';
 import { useTranslation } from '@/i18n';
 import type { InventoryItem } from '@/types';
@@ -210,6 +211,7 @@ export function NightInventory({
       if (item.useTime && item.useTime > 0) {
         await executeActionWithProgress(item.useTime, 'Opening Night Phone...');
       }
+      choosePhone(activeCharacter.citizenId, item);
       onOpenPhone?.();
       return;
     }
