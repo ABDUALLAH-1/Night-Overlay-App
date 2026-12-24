@@ -15,6 +15,8 @@ const messages = require('../services/messageStore');
 const dispatch = require('../services/dispatch');
 const media = require('../services/mediaStore');
 const apps = require('../services/phoneApps');
+const city = require('../services/cityApps');
+const { getAuthConfig } = require('../config');
 const { createRateLimiter } = require('../middleware/rateLimiter');
 
 const router = express.Router();
@@ -230,6 +232,50 @@ router.delete(
   `${base}/calendar/:id`,
   guard,
   phoneRoute('Event delete', (db, phone, req) => apps.deleteEvent(db, phone, req.params.id))
+);
+
+// Weazel News and CityWarn (part 7a). Permissions come from the signed-in account.
+const who = (req) => ({ account: req.account, ownerDiscordIds: getAuthConfig().ownerDiscordIds });
+const publishLimit = createRateLimiter({ windowMs: 60000, maxRequests: 10, name: 'publish' });
+
+router.get(`${base}/news/context`, guard, phoneRoute('News context', (db, phone, req) => city.newsContext(db, phone, who(req))));
+router.get(`${base}/news/manage`, guard, phoneRoute('News drafts', (db, phone, req) => city.newsManage(db, phone, who(req), req.query)));
+router.get(`${base}/news`, guard, phoneRoute('News', (db, phone, req) => city.newsList(db, phone, who(req), req.query)));
+router.get(`${base}/news/:id`, guard, phoneRoute('Article', (db, phone, req) => city.newsGet(db, phone, who(req), req.params.id)));
+router.post(
+  `${base}/news`,
+  guard,
+  publishLimit,
+  phoneRoute('Article save', (db, phone, req) => city.newsCreate(db, phone, who(req), body(req)))
+);
+router.put(
+  `${base}/news/:id`,
+  guard,
+  phoneRoute('Article change', (db, phone, req) => city.newsUpdate(db, phone, who(req), req.params.id, body(req)))
+);
+router.delete(
+  `${base}/news/:id`,
+  guard,
+  phoneRoute('Article delete', (db, phone, req) => city.newsDelete(db, phone, who(req), req.params.id, body(req)))
+);
+
+router.get(`${base}/alerts`, guard, phoneRoute('Alerts', (db, phone, req) => city.alerts(db, phone, who(req))));
+router.post(
+  `${base}/alerts`,
+  guard,
+  publishLimit,
+  phoneRoute('Alert publish', (db, phone, req) => city.alertPublish(db, phone, who(req), body(req)))
+);
+router.post(
+  `${base}/alerts/:id/updates`,
+  guard,
+  publishLimit,
+  phoneRoute('Alert update', (db, phone, req) => city.alertUpdate(db, phone, who(req), req.params.id, body(req)))
+);
+router.post(
+  `${base}/alerts/:id/resolve`,
+  guard,
+  phoneRoute('Alert resolve', (db, phone, req) => city.alertResolve(db, phone, who(req), req.params.id, body(req)))
 );
 
 module.exports = router;
