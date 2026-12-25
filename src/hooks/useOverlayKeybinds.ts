@@ -14,6 +14,7 @@ export interface KeybindHandlers {
   appState: AppState;
   hasItem: (name: string) => boolean;
   isPolice: () => boolean;
+  isEms: () => boolean;
   can?: (key: string) => boolean;
   nearbyInteractive: InteractivePoint | null;
   panels: PanelControls;
@@ -65,7 +66,10 @@ export function runOverlaySystem(system: string, h: KeybindHandlers, t: Translat
 
   if (h.appState !== 'IN_GAME') return false;
 
-  const toggle = OVERLAY_SYSTEMS.find((entry) => entry.action === system);
+  // One key can serve several modules (the department key): the first one the
+  // player may open wins, otherwise the first one's refusal is shown.
+  const bound = OVERLAY_SYSTEMS.filter((entry) => entry.action === system);
+  const toggle = bound.find((entry) => !checkModuleAccess(getModule(entry.id), h)) ?? bound[0];
   if (toggle) {
     const denied = checkModuleAccess(getModule(toggle.id), h);
     if (!denied) {
@@ -102,7 +106,7 @@ export function runOverlaySystem(system: string, h: KeybindHandlers, t: Translat
 /**
  * In-window keys (the overlay has focus). Roleplay rules:
  * 1. Phone, radio and badge need the item in the inventory.
- * 2. Police hub and MDT need the police team.
+ * 2. Police hub and MDT need the police job, the EMS hub the EMS job.
  * 3. [E] interacts only near an ATM or the dealership (permanently locked).
  * 4. Other keys come from settingsStore.
  * 5. Escape opens and closes the pause menu, or leaves interaction mode.

@@ -210,6 +210,10 @@ export const en: TranslationSchema = {
     badge_police_only: 'Police badge is reserved for police officers only!',
     no_badge: 'You do not have a police badge in your inventory!',
     mdt_only: 'NightMDT Terminal is restricted to police officers only!',
+    ems_hub_only: 'The EMS hub is restricted to EMS members only!',
+  },
+  ems: {
+    not_connected: 'Calls are not connected yet.',
   },
   modules: {
     bossMenu: "My team",
@@ -220,6 +224,7 @@ export const en: TranslationSchema = {
     radio: 'Radio',
     policeHub: 'Police Hub',
     mdt: 'MDT',
+    emsHub: 'EMS hub',
     death: 'Death Screen',
     badge: 'Badge',
     atm: 'ATM',

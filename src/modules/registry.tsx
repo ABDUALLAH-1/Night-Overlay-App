@@ -6,6 +6,7 @@ import { PhoneModule } from './phone';
 import { RadioModule } from './radio';
 import { PoliceHubModule } from './policeHub';
 import { MdtModule } from './mdt';
+import { EmsHubModule } from './emsHub';
 import { DeathModule } from './death';
 import { BadgeModule } from './badge';
 import { AtmModule } from './atm';
@@ -28,6 +29,7 @@ export const MODULE_RENDERERS: Record<ModuleId, ComponentType<ModuleRendererProp
   radio: RadioModule,
   policeHub: PoliceHubModule,
   mdt: MdtModule,
+  emsHub: EmsHubModule,
   death: DeathModule,
   badge: BadgeModule,
   atm: AtmModule,

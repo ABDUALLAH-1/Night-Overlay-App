@@ -210,6 +210,10 @@ export const ar: TranslationSchema = {
     badge_police_only: 'شارة الشرطة مخصصة لأفراد جهاز الشرطة فقط!',
     no_badge: 'لا تمتلك شارة الشرطة في حقيبتك!',
     mdt_only: 'حاسوب العمليات (NightMDT) مصرح لقوات الشرطة فقط!',
+    ems_hub_only: 'مركز الإسعاف للمسعفين بس!',
+  },
+  ems: {
+    not_connected: 'المكالمات لسه مش متوصلة.',
   },
   modules: {
     bossMenu: "فريقي",
@@ -220,6 +224,7 @@ export const ar: TranslationSchema = {
     radio: 'الراديو',
     policeHub: 'مركز الشرطة',
     mdt: 'حاسوب العمليات',
+    emsHub: 'مركز الإسعاف',
     death: 'شاشة الإصابة',
     badge: 'الشارة',
     atm: 'الصراف الآلي',

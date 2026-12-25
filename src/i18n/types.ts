@@ -210,6 +210,10 @@ export interface TranslationSchema {
     badge_police_only: string;
     no_badge: string;
     mdt_only: string;
+    ems_hub_only: string;
+  };
+  ems: {
+    not_connected: string;
   };
   modules: {
     bossMenu: string;
@@ -220,6 +224,7 @@ export interface TranslationSchema {
     radio: string;
     policeHub: string;
     mdt: string;
+    emsHub: string;
     death: string;
     badge: string;
     atm: string;
