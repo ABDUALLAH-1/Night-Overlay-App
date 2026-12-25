@@ -74,6 +74,15 @@ async function runTests() {
   assert.deepStrictEqual([open.length, open[0].target.title], [2, 'Bad']);
   assert.strictEqual((await reports.resolve(db, c, staff, open[0].id, { action: 'remove' })).status, 200);
   assert.strictEqual((await reports.list(db, c, staff)).body.reports.length, 0);
+
+  const again = (await ads.createPost(db, a, {}, { title: 'Ok', body: 'Fine post.', category: 'event' })).body.post;
+  const second = { ...report, targetId: again.id };
+  await reports.create(db, b, {}, second);
+  const [first] = (await reports.list(db, c, staff)).body.reports;
+  await reports.resolve(db, c, staff, first.id, { action: 'dismiss' });
+  assert.strictEqual((await reports.create(db, b, {}, second)).status, 200);
+  assert.strictEqual((await reports.list(db, c, staff)).body.reports.length, 1, 'a dismissed report reopens');
+  assert.strictEqual(await db.collection('app_reports').countDocuments({ targetId: again.id }), 1);
   assert.strictEqual((await ads.post(db, b, {}, post.id)).status, 404);
   console.log('✓ Players report; staff remove');
 

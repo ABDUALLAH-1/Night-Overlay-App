@@ -31,16 +31,32 @@ async function create(db, phone, me, input) {
   const target = await find(db, type, input.targetId);
   if (!target) return fail(404, 'target_not_found', 'It is already gone.');
   const key = { targetType: type, targetId: String(input.targetId), reporterCitizenId: me.ref.citizenId };
-  if (await db.collection(REPORTS).findOne({ ...key, status: 'open' })) return ok({});
-  await db.collection(REPORTS).insertOne({
-    reportId: `rep_${crypto.randomBytes(8).toString('hex')}`,
-    app: String(input.app || target.app || '').slice(0, 20),
-    ...key,
+  const report = {
     reason: input.reason,
     details: typeof input.details === 'string' ? input.details.trim().slice(0, 500) : '',
     status: 'open',
     createdAt: new Date(),
-  });
+  };
+  // One row per player and thing: a report staff already handled is reopened.
+  const { targetId, reporterCitizenId } = key;
+  const existing = await db.collection(REPORTS).findOne({ targetId, reporterCitizenId });
+  if (existing) {
+    if (existing.status !== 'open') {
+      await db.collection(REPORTS).updateOne({ reportId: existing.reportId }, { $set: report, $unset: { handledBy: '', handledAt: '' } });
+    }
+    return ok({});
+  }
+  try {
+    await db.collection(REPORTS).insertOne({
+      reportId: `rep_${crypto.randomBytes(8).toString('hex')}`,
+      app: String(input.app || target.app || '').slice(0, 20),
+      ...key,
+      ...report,
+    });
+  } catch (err) {
+    // The same report sent twice at once.
+    if (err?.code !== 11000) throw err;
+  }
   return ok({});
 }
 

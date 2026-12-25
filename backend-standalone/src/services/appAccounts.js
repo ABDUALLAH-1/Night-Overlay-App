@@ -107,16 +107,26 @@ async function login(db, phone, me, app, input) {
   if (!APPS.includes(app)) return invalid('Unknown app.');
   const doc = await findByName(db, app, input?.username);
   if (!doc?.passwordHash) return BAD_LOGIN();
-  if (doc.lockedUntil && new Date(doc.lockedUntil).getTime() > now()) {
-    return fail(429, 'account_locked', 'Too many wrong passwords. Try again later.');
+  const locked = () => fail(429, 'account_locked', 'Too many wrong passwords. Try again later.');
+  if (doc.lockedUntil) {
+    if (new Date(doc.lockedUntil).getTime() > now()) return locked();
+    await db
+      .collection(ACCOUNTS)
+      .updateOne({ accountId: doc.accountId, lockedUntil: doc.lockedUntil }, { $set: { failedAttempts: 0 }, $unset: { lockedUntil: '' } });
   }
+  // The try is counted before the password is checked, so a burst of guesses
+  // cannot all slip in ahead of the lock.
+  const counted = await db
+    .collection(ACCOUNTS)
+    .findOneAndUpdate({ accountId: doc.accountId }, { $inc: { failedAttempts: 1 } }, { returnDocument: 'after' });
+  if (counted.failedAttempts > MAX_TRIES) return locked();
   if (!(await verifySecret(input.password, doc.passwordHash))) {
-    const tries = (doc.failedAttempts || 0) + 1;
-    const set = tries >= MAX_TRIES ? { failedAttempts: 0, lockedUntil: new Date(now() + LOCK_MS) } : { failedAttempts: tries };
-    await db.collection(ACCOUNTS).updateOne({ accountId: doc.accountId }, { $set: set });
+    if (counted.failedAttempts >= MAX_TRIES) {
+      await db.collection(ACCOUNTS).updateOne({ accountId: doc.accountId }, { $set: { lockedUntil: new Date(now() + LOCK_MS) } });
+    }
     return BAD_LOGIN();
   }
-  await db.collection(ACCOUNTS).updateOne({ accountId: doc.accountId }, { $set: { failedAttempts: 0 } });
+  await db.collection(ACCOUNTS).updateOne({ accountId: doc.accountId }, { $set: { failedAttempts: 0 }, $unset: { lockedUntil: '' } });
   await signIn(db, phone, app, doc.accountId);
   return ok({ account: publicView(doc) });
 }

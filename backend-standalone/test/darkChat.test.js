@@ -52,6 +52,10 @@ async function runTests() {
   assert.strictEqual((await accounts.login(db, c, {}, app, { username: 'ghost', password: 'secret2' })).body.error, 'account_locked');
   time += 16 * 60000;
   assert.strictEqual((await accounts.login(db, c, {}, app, { username: 'ghost', password: 'secret2' })).status, 200);
+  const burst = await Promise.all(Array.from({ length: 8 }, () => accounts.login(db, c, {}, app, { username: 'ghost', password: 'nope00' })));
+  assert.deepStrictEqual(burst.map((r) => r.status).filter((s) => s === 403).length, 5, 'only five guesses are checked');
+  time += 16 * 60000;
+  assert.strictEqual((await accounts.login(db, c, {}, app, { username: 'ghost', password: 'secret2' })).status, 200);
   console.log('✓ One account per character; wrong passwords lock it');
 
   assert.strictEqual((await accounts.resetPassword(db, b, {}, app, { password: 'newpass' })).status, 200);

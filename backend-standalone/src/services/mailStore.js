@@ -80,7 +80,7 @@ async function get(db, phone, account, me, id) {
 }
 
 const namesOf = (input) =>
-  [...new Set((Array.isArray(input?.to) ? input.to : []).map((name) => String(name).trim().toLowerCase().replace(/^@/, '')).filter(Boolean))].slice(0, MAX_RECIPIENTS);
+  [...new Set((Array.isArray(input?.to) ? input.to : []).map((name) => String(name).trim().toLowerCase().replace(/^@/, '').slice(0, 40)).filter(Boolean))].slice(0, MAX_RECIPIENTS);
 
 /** The draft being written, if the id is one of this account's drafts. */
 async function draftOf(db, account, id) {
