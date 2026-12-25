@@ -462,8 +462,35 @@ Additive; no migration. A person is `{ robloxId, citizenId, name }`.
   `members` (with `robloxId` for the live ER:LC location), `invites`, up to 20
   `pings`. Locations are never stored.
 - Deleting a character should remove its memberships and invites.
-- `phone_media.public` (7a): true on a picture attached to something every
-  player can read, such as a news article.
+
+## 6i. Accounts, Picstagram, Feather, DarkChat and Mail (phone part 7c)
+
+Additive; no migration. Nothing here is removed automatically.
+
+- **`app_accounts`** (from 7b) gains the sign-in: `accountId`, `username`
+  (lowercase, unique in its app; the handle, or the part before `@` in Mail),
+  `passwordHash` (scrypt, the format of `pinHash.js`; never the password),
+  `failedAttempts`, `lockedUntil`, `private`, DarkChat `contacts` and Mail
+  `mailboxes`. One account per character in each app.
+- **`app_sessions`**: the account a phone is signed in to (`deviceId` and
+  `app` unique). Whoever holds the phone sees it. A password change by the
+  creating character should remove the other phones' sessions.
+- **`social_posts`**: posts, stories and comments of both apps (`app`, `kind`,
+  `authorId`, `parentId`, `replyToId`, `mediaIds`, `status`, counts).
+  `actorCitizenId` is who held the phone, for moderation, and is never sent to
+  players. Stories are hidden after 24 hours by the query, not deleted.
+- **`social_reactions`** (`like`, `save`, `view`), **`social_follows`**
+  (`follow`, `block`; `pending` for a private account) and **`app_activities`**
+  (`activityId`, `app`). Deleting a character keeps its accounts and signs out
+  its phones (`app_sessions` of its devices).
+- **`darkchat_conversations`** (`pairKey` is the two account ids, sorted) and
+  **`darkchat_messages`**. Players see only the alias; `actorCitizenId` stays in
+  the database. The app's disappearing-messages option would hide, not delete.
+- **`mail_messages`** (one per mail, up to 10 recipients; `to` holds their usernames) and **`mail_entries`**
+  (one per account and folder: `inbox`, `sent`, `drafts`, `trash` or a mailbox
+  id). Deleting forever removes the entry; the message stays.
+- **`app_reports`**: one per target and reporter, for the dashboard; staff set
+  `removed` or `dismissed`. Also used by CityMarkt and LocalPages.
 
 ## 7. Backups
 
