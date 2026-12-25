@@ -3,6 +3,7 @@
  * per-module error isolation. Run with `npm run test:panels`.
  */
 import { toCrewState } from '../src/lib/phoneCrew';
+import { toAppListing, toAppMarketProfile } from '../src/lib/phoneMarket';
 import { companyDirectory, toAppRequest, toAppWork } from '../src/lib/phoneCompanies';
 import { requestEmergencyHelp } from '../src/modules/death';
 import './helpers/dom-setup';
@@ -1346,6 +1347,17 @@ await test('crewlink: a missing profile asks for one; a guest gets no ping butto
   });
   assert.deepEqual([state.profile?.username, state.profile?.mapVisible, state.invitations[0].inviterUsername], ['Sam', false, 'Alex']);
   assert.deepEqual([state.activeGroup?.allowMemberPings, state.activeGroup?.pings[0].creatorUsername], [false, 'Sam']);
+});
+
+await test('citymarkt: the app gets its field names and no states the server lacks', async () => {
+  const phone = { citizenId: 'C1' };
+  const listing = await toAppListing(phone, { id: 'a1', condition: 'used', priceType: 'fixed', price: 500, number: '5550100', seller: { name: 'Sam' }, images: [] });
+  assert.deepEqual(
+    [listing.item_condition, listing.price_type, listing.phone_number, listing.show_phone, listing.seller_name, listing.status, listing.is_favorite],
+    ['used', 'fixed', '5550100', true, 'Sam', 'active', false]
+  );
+  const profile = await toAppMarketProfile(phone, {});
+  assert.deepEqual([profile.exists, profile.display_name], [false, '']);
 });
 
 console.log(`panel behaviour: ${passed} passed`);

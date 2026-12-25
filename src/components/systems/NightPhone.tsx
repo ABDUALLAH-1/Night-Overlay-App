@@ -16,6 +16,7 @@ import {
   type MediaPhone,
 } from '@/lib/phoneMedia';
 import { toAppArticle, toAppEvent } from '@/lib/phoneApps';
+import { toAppListing, toAppMarketProfile } from '@/lib/phoneMarket';
 import { toAppPageProfile, toAppPost } from '@/lib/phonePages';
 import { toCrewMembers, toCrewPings, toCrewState } from '@/lib/phoneCrew';
 import { companyDirectory, toAppCompany, toAppRequest, toAppWork, type Row } from '@/lib/phoneCompanies';
@@ -899,6 +900,76 @@ const PAGES_HANDLERS: Record<string, Handler> = {
     pageProfile(host, 'PUT', { displayName: data.handle, bio: data.bio, avatarMediaId: data.avatarMediaId || null }),
 };
 
+/** CityMarkt. */
+const oneListing = (host: PhoneHost, path: string, method = 'GET', payload?: unknown) =>
+  appCall(host, path, method, payload, (b, session) => (b.listing ? toAppListing(mediaPhone(session), b.listing as Row) : null));
+
+const listingList = (host: PhoneHost, path: string) =>
+  appCall(host, path, 'GET', undefined, async (b, session) => ({
+    items: await Promise.all(rows(b.items).map((item) => toAppListing(mediaPhone(session), item))),
+  }));
+
+const listingPayload = (data: Row) => ({
+  title: data.title,
+  description: data.description,
+  category: data.category,
+  condition: data.condition,
+  district: data.district,
+  priceType: data.priceType,
+  price: data.price,
+  showPhone: data.showPhone,
+  imageMediaIds: rows(data.images).map((i) => i.id),
+});
+
+const marketProfile = (host: PhoneHost, method = 'GET', payload?: unknown) =>
+  appCall(host, 'market/profile', method, payload, (b, session) => toAppMarketProfile(mediaPhone(session), (b.profile ?? {}) as Row));
+
+const MARKET_HANDLERS: Record<string, Handler> = {
+  'marketplace:list': (data, host) =>
+    data.favorites
+      ? Promise.resolve(ok({ items: [] }))
+      : listingList(
+          host,
+          `market?${query({
+            category: data.category === 'all' ? '' : data.category,
+            district: data.district === 'all' ? '' : data.district,
+            search: data.search,
+            sort: data.sort,
+          })}`
+        ),
+  'marketplace:list-own': (_data, host) => listingList(host, 'market/own'),
+  'marketplace:counts': (_data, host) =>
+    appCall(host, 'market/own', 'GET', undefined, (b) => ({ active: rows(b.items).length, unread: 0 })),
+  'marketplace:get': (data, host) => oneListing(host, `market/${id(data.id)}`),
+  'marketplace:create': (data, host) => oneListing(host, 'market', 'POST', listingPayload(data)),
+  'marketplace:update': (data, host) => oneListing(host, `market/${id(data.id)}`, 'PUT', listingPayload(data)),
+  // Removing is the only change of state an advert has.
+  'marketplace:set-status': (data, host) =>
+    data.status === 'removed'
+      ? appCall(host, `market/${id(data.id)}`, 'DELETE', undefined, () => ({}))
+      : Promise.resolve(fail('request_failed')),
+  'marketplace:profile': (_data, host) => marketProfile(host),
+  'marketplace:profile-save': (data, host) =>
+    marketProfile(host, 'PUT', { displayName: data.displayName, bio: data.bio, avatarMediaId: data.avatarMediaId || null }),
+  // A plain text message to the seller's number.
+  'marketplace:send-message': (data, host) =>
+    withState(host, async (session) => {
+      const found = await session.api(`market/${id(data.listingId)}`);
+      const number = (found.body.listing as Row | undefined)?.number;
+      if (!found.ok || !number) return apiError(found);
+      const r = await session.api('messages', 'POST', { number, text: String(data.body ?? '').trim() });
+      return r.ok ? ok({}) : messageError(r);
+    }),
+  'marketplace:report': (data, host) =>
+    appCall(
+      host,
+      'reports',
+      'POST',
+      { app: 'citymarkt', targetType: 'listing', targetId: data.id, reason: data.reason, details: data.details },
+      () => ({})
+    ),
+};
+
 const messageError = (r: ApiResult) => (r.status === 429 ? fail('rate_limited') : apiError(r));
 
 const NUI_HANDLERS: Record<string, Handler> = {
@@ -906,6 +977,7 @@ const NUI_HANDLERS: Record<string, Handler> = {
   ...COMPANY_HANDLERS,
   ...CREW_HANDLERS,
   ...PAGES_HANDLERS,
+  ...MARKET_HANDLERS,
   close: (_data, host) => {
     host.callbacks().onClose();
     return ok();
