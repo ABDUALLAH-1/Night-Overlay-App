@@ -348,6 +348,8 @@ const VALIDATORS = {
       plate: str(12),
       ownerCitizenId: str(12),
       status: { enum: ['held', 'released'] },
+      // Who impounded it. Records without it are police impounds.
+      department: { enum: ['police', 'dot'] },
       reason: str(200),
       lot: str(40),
       fee: int(0, 1_000_000),
@@ -546,6 +548,10 @@ const VALIDATORS = {
       mediaIds: { bsonType: 'array', maxItems: 3, items: str(40) },
       customer: officer,
       assignee: officer,
+      // Where the customer was, when the game knows: DOT finds tow and road requests on the map.
+      coords: { bsonType: 'object', required: ['x', 'y'], properties: { x: { bsonType: ['double', 'int', 'long'] }, y: { bsonType: ['double', 'int', 'long'] } } },
+      street: str(100),
+      postal: str(10),
       status: { enum: ['new', 'assigned', 'in_progress', 'waiting_customer', 'completed', 'cancelled'] },
       messages: {
         bsonType: 'array',
@@ -693,7 +699,7 @@ const VALIDATORS = {
       callId: str(40),
       source: { enum: ['phone', 'erlc', 'mdt'] },
       // Who answers. Calls without it are police calls.
-      service: { enum: ['police', 'medical'] },
+      service: { enum: ['police', 'medical', 'dot'] },
       erlcKey: str(40),
       team: str(40),
       code: str(20),

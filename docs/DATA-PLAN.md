@@ -206,6 +206,7 @@ the flag; `vehicles` gets no new field.
 | `impoundId` | unique, `imp_` + 12 hex |
 | `plate`, `ownerCitizenId` | copied from the vehicle |
 | `status` | `held` or `released`; one `held` record per plate |
+| `department` | `police` or `dot`; missing means `police` |
 | `reason`, `lot` | required, up to 200 and 40 |
 | `fee` | whole number 0–1,000,000 |
 | `fineId` | set when `fee > 0`: the fee is an ordinary `fines` record, paid with `fine_payment`. Paid or not is read from the fine, never stored here |
@@ -367,7 +368,7 @@ One board for 911 from the phone, in-game calls and calls officers create.
 |---|---|
 | `callId` | unique |
 | `source` | `phone`, `erlc` or `mdt` |
-| `service` | `police` or `medical`; missing means `police` |
+| `service` | `police`, `medical` or `dot`; missing means `police` |
 | `erlcKey` | in-game only: `<CallNumber>:<StartedAt>`, unique |
 | `team`, `code`, `title`, `message`, `priority` | `priority` 1 (red), 2 (amber) or 3 |
 | `coords`, `street`, `postal` | `coords` is `{ x, y }` as the MDT map reads it |
@@ -460,6 +461,8 @@ Additive; no migration. A person is `{ robloxId, citizenId, name }`.
   `description`, up to 3 `mediaIds`, `customer`, `assignee`, `status` (`new`,
   `assigned`, `in_progress`, `waiting_customer`, `completed`, `cancelled`), up
   to 50 `messages`, `revision`. It waits as `new` when nobody is on duty.
+  Optional `coords` `{ x, y }`, `street` (100) and `postal` (10) hold where the
+  customer was, so DOT can find a tow or road request (`companyId` `dot`).
 - **`market_listings`** and **`local_posts`**: adverts, with no payment.
   `expiresAt` is `createdAt` plus 7 days, and **MongoDB removes the document**
   once it passes (the owner's rule). Lists also filter on `expiresAt`, since
