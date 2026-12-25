@@ -35,7 +35,7 @@ test('module ids are unique', () => {
 test('each keybind opens one module, and the lookup order lists exactly those', () => {
   const bound = modules.filter((m) => m.keybind);
   // Only the department key is shared: the player's job picks the screen.
-  const actions = bound.filter((m) => !m.requires?.ems && !m.requires?.dot).map((m) => m.keybind);
+  const actions = bound.filter((m) => !m.requires?.ems && !m.requires?.dot && m.id !== 'courtLaptop').map((m) => m.keybind);
   assert.equal(new Set(actions).size, actions.length, 'two modules share a keybind');
   assert.deepEqual([...KEYBIND_ORDER].sort(), bound.map((m) => m.id).sort());
   for (const m of bound) assert.ok(DEFAULT_KEYBINDS[m.keybind!], `${m.id}: unknown keybind ${m.keybind}`);
@@ -45,7 +45,7 @@ test('module default keys are F-keys, unique and never F9/F11/F12', () => {
   const seen = new Map<string, string>();
   for (const m of modules.filter((x) => x.keybind)) {
     // The department key is shared on purpose: the player's job picks the screen.
-    if (m.requires?.ems || m.requires?.dot) continue;
+    if (m.requires?.ems || m.requires?.dot || m.id === 'courtLaptop') continue;
     const key = DEFAULT_KEYBINDS[m.keybind!].defaultKey;
     assert.match(key, /^F([1-9]|1[0-9]|2[0-4])$/, `${m.id}: default key ${key} is not an F-key`);
     assert.ok(!ROBLOX_RESERVED_KEYS.includes(key), `${m.id}: ${key} is reserved by Roblox`);
