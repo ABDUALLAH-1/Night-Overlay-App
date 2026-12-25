@@ -211,6 +211,7 @@ export interface TranslationSchema {
     no_badge: string;
     mdt_only: string;
     ems_hub_only: string;
+    dot_mdt_only: string;
   };
   ems: {
     choose_service: string;
@@ -232,6 +233,51 @@ export interface TranslationSchema {
     call_not_found: string;
     failed: string;
   };
+  dot: {
+    reason_parking: string;
+    reason_reckless: string;
+    reason_crime: string;
+    reason_abandoned: string;
+    reason_other: string;
+    tab_requests: string;
+    tab_impounds: string;
+    no_requests: string;
+    from_phone: string;
+    from_game: string;
+    close_request: string;
+    lot_empty: string;
+    new_impound: string;
+    plate: string;
+    reason: string;
+    fee: string;
+    notes: string;
+    impound: string;
+    release: string;
+    history: string;
+    no_history: string;
+    impounded: string;
+    released: string;
+    by_dot: string;
+    by_police: string;
+    fee_paid: string;
+    fee_unpaid: string;
+    released_at: string;
+    hold_supervisor: string;
+    hold_time: string;
+    hold_unpaid: string;
+    not_dot: string;
+    off_duty: string;
+    request_not_found: string;
+    held: string;
+    own_vehicle: string;
+    not_impounded: string;
+    already_impounded: string;
+    vehicle_not_found: string;
+    invalid_plate: string;
+    invalid_amount: string;
+    self_fine: string;
+    no_owner: string;
+  };
   modules: {
     bossMenu: string;
     adminDashboard: string;
@@ -242,6 +288,7 @@ export interface TranslationSchema {
     policeHub: string;
     mdt: string;
     emsHub: string;
+    dotMdt: string;
     death: string;
     badge: string;
     atm: string;

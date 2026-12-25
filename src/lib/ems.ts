@@ -1,3 +1,5 @@
+import { departmentRequest } from './department';
+
 /** The EMS routes (backend-standalone/src/routes/ems.js). The server checks job, duty and distance. */
 export interface EmsCall {
   id: string;
@@ -14,28 +16,8 @@ export interface EmsCall {
 /** Sent by the voice room when the server says this character was treated. */
 export const EMS_SIGNAL_EVENT = 'night:ems-signal';
 
-export interface EmsResult {
-  ok: boolean;
-  status: number;
-  body: Record<string, unknown>;
-  /** The server's error code, or `request_failed`. */
-  error: string;
-}
-
-async function ems(citizenId: string, path: string, method = 'GET', data?: unknown): Promise<EmsResult> {
-  try {
-    const res = await fetch(`/api/ems/${encodeURIComponent(citizenId)}/${path}`, {
-      method,
-      headers: { 'x-nightos-client': 'desktop', ...(data ? { 'Content-Type': 'application/json' } : {}) },
-      ...(data ? { body: JSON.stringify(data) } : {}),
-    });
-    const body = ((await res.json().catch(() => null)) ?? {}) as Record<string, unknown>;
-    const ok = res.ok && body.success === true;
-    return { ok, status: res.status, body, error: ok ? '' : String(body.error || 'request_failed') };
-  } catch {
-    return { ok: false, status: 0, body: {}, error: 'request_failed' };
-  }
-}
+const ems = (citizenId: string, path: string, method?: string, data?: unknown) =>
+  departmentRequest(`/api/ems/${encodeURIComponent(citizenId)}/${path}`, method, data);
 
 const call = (id: string) => `calls/${encodeURIComponent(id)}`;
 

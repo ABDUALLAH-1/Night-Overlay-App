@@ -5,6 +5,7 @@ export interface AccessContext {
   hasItem: (name: string) => boolean;
   isPolice: () => boolean;
   isEms: () => boolean;
+  isDot: () => boolean;
   /** A permission key from the server; missing means none are held. */
   can?: (key: string) => boolean;
 }
@@ -20,6 +21,7 @@ export function checkModuleAccess(module: ModuleManifest, ctx: AccessContext): P
   if (rules.permission && !ctx.can?.(rules.permission)) return module.denied?.permission ?? {};
   if (rules.police && !ctx.isPolice()) return module.denied?.police ?? {};
   if (rules.ems && !ctx.isEms()) return module.denied?.ems ?? {};
+  if (rules.dot && !ctx.isDot()) return module.denied?.dot ?? {};
   if (rules.anyItem && !rules.anyItem.some((item) => ctx.hasItem(item))) return module.denied?.item ?? {};
   return null;
 }

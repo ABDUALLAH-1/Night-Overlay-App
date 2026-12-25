@@ -4,6 +4,6 @@ import type { ModuleRendererProps } from './context';
 /** EMS department screen. */
 export function EmsHubModule({ ctx }: ModuleRendererProps) {
   const setOpen = ctx.set('emsHub');
-  if (ctx.appState !== 'IN_GAME') return null;
-  return <NightEmsHub isOpen={ctx.isOpen('emsHub')} citizenId={ctx.game.activeCharacter.citizenId} onClose={() => setOpen(false)} />;
+  if (ctx.appState !== 'IN_GAME' || !ctx.isOpen('emsHub')) return null;
+  return <NightEmsHub citizenId={ctx.game.activeCharacter.citizenId} onClose={() => setOpen(false)} />;
 }
