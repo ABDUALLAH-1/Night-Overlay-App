@@ -1102,11 +1102,11 @@ type Social = {
   names: SocialNames;
 };
 class Refused extends Error {}
-const social = (host: PhoneHost, work: (s: Social) => Promise<unknown>) =>
+const social = (host: PhoneHost, work: (s: Social) => Promise<unknown>, errors = SOCIAL_ERRORS) =>
   withState(host, async (session) => {
     const call: Social['call'] = async (path, method, payload) => {
       const r = await session.api(path, method, payload);
-      if (!r.ok) throw new Refused(SOCIAL_ERRORS[String(r.body.error)] ?? String(r.body.error ?? 'request_failed'));
+      if (!r.ok) throw new Refused(errors[String(r.body.error)] ?? String(r.body.error ?? 'request_failed'));
       return r.body;
     };
     try {
@@ -1147,11 +1147,26 @@ async function profilePage(s: Social, name: string, app = PICSTAGRAM) {
   return { profile, posts: { items: await posts(s, body.items) } };
 }
 
-const socialDone = (host: PhoneHost, path: string, method: string, payload?: unknown) =>
-  social(host, async (s) => {
-    await s.call(path, method, payload);
-    return {};
-  });
+const socialDone = (host: PhoneHost, path: string, method: string, payload?: unknown, errors = SOCIAL_ERRORS) =>
+  social(
+    host,
+    async (s) => {
+      await s.call(path, method, payload);
+      return {};
+    },
+    errors
+  );
+
+/** The apps can fire a report or a removal twice for one tap: the second shares the first's answer. */
+const sending = new Map<string, Promise<NuiResult>>();
+function once(key: string, run: () => Promise<NuiResult>): Promise<NuiResult> {
+  let pending = sending.get(key);
+  if (!pending) {
+    pending = run().finally(() => sending.delete(key));
+    sending.set(key, pending);
+  }
+  return pending;
+}
 
 const socialPublish = (host: PhoneHost, payload: Row) =>
   social(host, async (s) => toSocialPost(s.phone, s.names, (await s.call(`${PICSTAGRAM}/posts`, 'POST', payload)).post as Row));
@@ -1272,21 +1287,27 @@ const PICSTAGRAM_HANDLERS: Record<string, Handler> = {
       return {};
     }),
   'picstagram:report': (data, host) =>
-    socialDone(host, 'reports', 'POST', {
-      app: 'picstagram',
-      targetType: data.targetType === 'profile' ? 'account' : 'post',
-      targetId: data.targetId,
-      reason: REPORT_REASONS[String(data.reason)] ?? 'other',
-      details: data.details,
-    }),
+    once(`picstagram:report:${JSON.stringify(data)}`, () =>
+      socialDone(host, 'reports', 'POST', {
+        app: 'picstagram',
+        targetType: data.targetType === 'profile' ? 'account' : 'post',
+        targetId: data.targetId,
+        reason: REPORT_REASONS[String(data.reason)] ?? 'other',
+        details: data.details,
+      })
+    ),
   'picstagram:admin-reports': (_data, host) =>
     social(host, async (s) => rows((await s.call('reports')).reports).map(toSocialReport)),
   'picstagram:admin-resolve-report': (data, host) =>
-    socialDone(host, `reports/${id(data.id)}`, 'POST', { action: data.action }),
+    once(`resolve:${String(data.id)}:${String(data.action)}`, () =>
+      socialDone(host, `reports/${id(data.id)}`, 'POST', { action: data.action })
+    ),
 };
 
 /** Feather: the same server rules as Picstagram, under other names. */
 const FEATHER = 'feather';
+/** Feather's sign-in form words a refused password differently from Picstagram's. */
+const FEATHER_ERRORS: Record<string, string> = { ...SOCIAL_ERRORS, wrong_credentials: 'wrong_credentials', account_locked: 'rate_limited' };
 
 const following = async (s: Social) =>
   new Set(rows((await s.call(`${FEATHER}/connections?list=following`)).accounts).map((a) => String(a.id)));
@@ -1335,7 +1356,7 @@ const FEATHER_HANDLERS: Record<string, Handler> = {
       username: data.handle,
       password: data.password,
       displayName: data.displayName,
-    }),
+    }, FEATHER_ERRORS),
   'feather:logout': (_data, host) => socialDone(host, 'apps/feather/logout', 'POST', {}),
   'feather:update-profile': (data, host) =>
     social(host, async (s) => {
@@ -1413,13 +1434,15 @@ const FEATHER_HANDLERS: Record<string, Handler> = {
       return {};
     }),
   'feather:report': (data, host) =>
-    socialDone(host, 'reports', 'POST', {
-      app: 'feather',
-      targetType: 'post',
-      targetId: data.id,
-      reason: REPORT_REASONS[String(data.reason)] ?? 'other',
-      details: data.details,
-    }),
+    once(`feather:report:${JSON.stringify(data)}`, () =>
+      socialDone(host, 'reports', 'POST', {
+        app: 'feather',
+        targetType: 'post',
+        targetId: data.id,
+        reason: REPORT_REASONS[String(data.reason)] ?? 'other',
+        details: data.details,
+      })
+    ),
 };
 
 const messageError = (r: ApiResult) => (r.status === 429 ? fail('rate_limited') : apiError(r));

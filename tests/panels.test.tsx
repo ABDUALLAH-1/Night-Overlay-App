@@ -1383,6 +1383,12 @@ await test('picstagram: replies hang under their comment, and reports keep the a
   assert.deepEqual([report.target_type, report.reason, report.details], ['post', 'illegal', 'citymarkt · Gun']);
 });
 
+  await test('mail in the bin carries the mark the app offers Restore by', () => {
+    const ids = new MailIds();
+    assert.ok(toAppMail(ids, { id: 'm1', folder: 'trash', createdAt: 1 }).trashed_at);
+    assert.equal(toAppMail(ids, { id: 'm2', folder: 'inbox', createdAt: 1 }).trashed_at, null);
+  });
+
   await test('DarkChat shows usernames only and names kinds of media', async () => {
     const account = { id: 'acc_1', username: 'ghost', displayName: 'Ghost', citizenId: 'NT-9' };
     const chat = toDarkConversation({ id: 'dcv_1', with: account, lastMessage: { body: '', mediaId: 'med_1' }, lastMessageAt: 0 });
