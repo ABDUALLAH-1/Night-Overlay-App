@@ -74,7 +74,7 @@ function view(call) {
 async function board(db) {
   const calls = await db
     .collection(CALLS)
-    .find({ status: 'open', createdAt: { $gte: new Date(now() - BOARD_MS) } })
+    .find({ status: 'open', service: { $ne: 'medical' }, createdAt: { $gte: new Date(now() - BOARD_MS) } })
     .sort({ createdAt: -1 })
     .limit(BOARD_SIZE)
     .toArray();
@@ -105,7 +105,9 @@ function players(data) {
 }
 
 /** POST /api/phone/:citizenId/911?device= : any phone the character holds, even a locked one. */
-async function emergencyFromPhone(db, phone, robloxId, { message } = {}) {
+async function emergencyFromPhone(db, phone, robloxId, { message, service } = {}) {
+  if (service !== undefined && !['police', 'medical'].includes(service)) return badInput('Pick police or ambulance.');
+  const medical = service === 'medical';
   if (await jailed(db, robloxId)) return fail(403, 'jailed', 'You cannot use a phone while jailed.');
   const recent = await db
     .collection(CALLS)
@@ -119,7 +121,8 @@ async function emergencyFromPhone(db, phone, robloxId, { message } = {}) {
   const text = clean(message, 300);
   const call = await insert(db, {
     source: 'phone',
-    team: 'Police',
+    team: medical ? 'Fire' : 'Police',
+    service: medical ? 'medical' : 'police',
     code: '911',
     title: 'Emergency call',
     message: `${name} (${phone.phoneNumber})${text ? `: ${text}` : ''}`.slice(0, 500),
@@ -154,6 +157,7 @@ async function ingestEmergencyCalls(db, calls, livePlayers = []) {
             callId: newCallId(),
             source: 'erlc',
             team: clean(raw.Team, 40),
+            service: String(raw.Team).toLowerCase() === 'fire' ? 'medical' : 'police',
             code: '911',
             title: clean(`${raw.Team || 'Emergency'} call #${number}`, 100),
             message: [name, text].filter(Boolean).join(': ').slice(0, 500),
@@ -179,12 +183,12 @@ async function ingestEmergencyCalls(db, calls, livePlayers = []) {
 
 // ------------------------------------------------------------ the MDT
 
-const findOpen = (db, id) => db.collection(CALLS).findOne({ callId: String(id ?? ''), status: 'open' });
+const findOpen = (db, id) => db.collection(CALLS).findOne({ callId: String(id ?? ''), status: 'open', service: { $ne: 'medical' } });
 const NOT_FOUND = () => fail(404, 'call_not_found', 'That call is no longer open.');
 
 async function change(db, id, set, unset) {
   const result = await db.collection(CALLS).updateOne(
-    { callId: String(id ?? ''), status: 'open' },
+    { callId: String(id ?? ''), status: 'open', service: { $ne: 'medical' } },
     { $set: { ...set, updatedAt: new Date(now()) }, ...(unset ? { $unset: unset } : {}) }
   );
   return result.matchedCount ? ok({ success: true }) : NOT_FOUND();
@@ -279,4 +283,4 @@ const handlers = {
   deleteDispatchNote,
 };
 
-module.exports = { handlers, emergencyFromPhone, ingestEmergencyCalls, setClock, setLiveData, CALL_CODES };
+module.exports = { BOARD_MS, BOARD_SIZE, CALLS_PER_MINUTE, clean, insert, players, view, handlers, emergencyFromPhone, ingestEmergencyCalls, setClock, setLiveData, CALL_CODES };
