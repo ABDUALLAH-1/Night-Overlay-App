@@ -16,6 +16,7 @@ import {
   type MediaPhone,
 } from '@/lib/phoneMedia';
 import { toAppArticle, toAppEvent } from '@/lib/phoneApps';
+import { toAppPageProfile, toAppPost } from '@/lib/phonePages';
 import { toCrewMembers, toCrewPings, toCrewState } from '@/lib/phoneCrew';
 import { companyDirectory, toAppCompany, toAppRequest, toAppWork, type Row } from '@/lib/phoneCompanies';
 import { NEW_MESSAGE_EVENT, digits, toAppConversation, toAppMessage, type Conversation } from '@/lib/phoneMessages';
@@ -860,12 +861,51 @@ const CREW_HANDLERS: Record<string, Handler> = {
     }),
 };
 
+/** LocalPages. */
+const onePost = (host: PhoneHost, path: string, method = 'GET', payload?: unknown) =>
+  appCall(host, path, method, payload, (b, session) => (b.post ? toAppPost(mediaPhone(session), b.post as Row) : null));
+
+const postList = (host: PhoneHost, path: string) =>
+  appCall(host, path, 'GET', undefined, async (b, session) => ({
+    items: await Promise.all(rows(b.items).map((post) => toAppPost(mediaPhone(session), post))),
+  }));
+
+const pageProfile = (host: PhoneHost, method = 'GET', payload?: unknown) =>
+  appCall(host, 'pages/profile', method, payload, async (b, session) => {
+    const own = await session.api('pages/own');
+    return toAppPageProfile(mediaPhone(session), (b.profile ?? {}) as Row, rows(own.body.items).length);
+  });
+
+const PAGES_HANDLERS: Record<string, Handler> = {
+  'pages:list': (data, host) =>
+    data.saved
+      ? Promise.resolve(ok({ items: [] }))
+      : postList(host, `pages?${query({ category: data.category === 'all' ? '' : data.category, search: data.search })}`),
+  'pages:list-own': (_data, host) => postList(host, 'pages/own'),
+  'pages:get': (data, host) => onePost(host, `pages/${id(data.id)}`),
+  'pages:create': (data, host) =>
+    onePost(host, 'pages', 'POST', {
+      title: data.title,
+      body: data.body,
+      category: data.category,
+      imageMediaIds: rows(data.images).map((i) => i.id),
+    }),
+  'pages:share-citymarkt': (data, host) => onePost(host, 'pages/share-listing', 'POST', { listingId: data.listingId }),
+  'pages:react': (data, host) =>
+    appCall(host, `pages/${id(data.id)}/like`, 'PUT', { active: data.active === true }, () => ({})),
+  'pages:delete': (data, host) => appCall(host, `pages/${id(data.id)}`, 'DELETE', undefined, () => ({})),
+  'pages:profile': (_data, host) => pageProfile(host),
+  'pages:profile-save': (data, host) =>
+    pageProfile(host, 'PUT', { displayName: data.handle, bio: data.bio, avatarMediaId: data.avatarMediaId || null }),
+};
+
 const messageError = (r: ApiResult) => (r.status === 429 ? fail('rate_limited') : apiError(r));
 
 const NUI_HANDLERS: Record<string, Handler> = {
   ...APP_HANDLERS,
   ...COMPANY_HANDLERS,
   ...CREW_HANDLERS,
+  ...PAGES_HANDLERS,
   close: (_data, host) => {
     host.callbacks().onClose();
     return ok();
