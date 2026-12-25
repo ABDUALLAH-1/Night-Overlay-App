@@ -124,6 +124,16 @@ async function runTests() {
     console.log('✓ App accounts, social apps, DarkChat and Mail are described');
   }
 
+  {
+    const { required, properties } = VALIDATORS.dispatch_calls;
+    for (const field of ['service', 'treatedAt', 'treatedBy', 'patient']) {
+      assert.ok(field in properties && !required.includes(field), `${field} is optional so police calls stay valid`);
+    }
+    assert.deepStrictEqual(properties.service.enum, ['police', 'medical']);
+    assert.ok(INDEXES.dispatch_calls.some(([k]) => 'caller.robloxId' in k), 'a call made without a phone is found by account');
+    console.log('✓ Medical calls and treatment are described');
+  }
+
   console.log('--- All schema tests passed ---');
 }
 
