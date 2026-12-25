@@ -44,3 +44,26 @@ _Avoid_: business (that is one category of job), gang
 **Advert**:
 A free, time-limited offer in CityMarkt or LocalPages. It moves no money or items.
 _Avoid_: listing, sale
+
+### Departments
+
+**Dashboard**:
+The Owner and staff control panel for the server. Department members do not work in it.
+_Avoid_: using it for a department screen
+
+**Department screen**:
+The screen a department's members work from: the police MDT, the EMS hub, the DOT MDT and the court laptop.
+_Avoid_: dashboard
+
+**EMS hub**:
+The EMS department screen: medical calls and marking a patient treated.
+
+**DOT MDT**:
+The DOT department screen: tow and road requests, impound and release.
+
+**Court laptop**:
+The DOJ department screen: cases, warrants and verdicts.
+
+**Treated**:
+An EMS member's record that a patient has been seen to. It ends the patient's incapacitation in the app; healing happens in ER:LC.
+_Avoid_: healed
