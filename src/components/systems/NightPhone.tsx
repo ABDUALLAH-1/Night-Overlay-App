@@ -16,6 +16,7 @@ import {
   type MediaPhone,
 } from '@/lib/phoneMedia';
 import { toAppArticle, toAppEvent } from '@/lib/phoneApps';
+import { companyDirectory, toAppCompany, toAppRequest, toAppWork, type Row } from '@/lib/phoneCompanies';
 import { NEW_MESSAGE_EVENT, digits, toAppConversation, toAppMessage, type Conversation } from '@/lib/phoneMessages';
 import { motion } from 'framer-motion';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
@@ -624,7 +625,7 @@ const appCall = (host: PhoneHost, path: string, method: string, payload: unknown
     return r.ok ? ok(await reply(r.body, session)) : apiError(r);
   });
 
-const rows = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value : []);
+const rows = (value: unknown): Row[] => (Array.isArray(value) ? value : []);
 const id = (value: unknown) => encodeURIComponent(String(value ?? ''));
 const query = (params: Record<string, unknown>) =>
   new URLSearchParams(
@@ -686,10 +687,106 @@ const APP_HANDLERS: Record<string, Handler> = {
     alert(host, `alerts/${id(data.id)}/resolve`, { message: data.message, revision: data.revision }),
 };
 
+/** Companies: the directory, service requests and the job's side of them. */
+const companyOf = async (session: PhoneSession, companyId: unknown) => {
+  const r = await session.api(`companies/${id(companyId)}`);
+  return r.ok ? (r.body.company as Row) : undefined;
+};
+
+async function appRequest(session: PhoneSession, request: Row, company?: Row) {
+  const phone = mediaPhone(session);
+  const images = await Promise.all(
+    rows(request.images).map(async ({ mediaId }) => ({ id: String(mediaId), url: (await mediaUrl(phone, String(mediaId))) ?? '' }))
+  );
+  return toAppRequest(request, images.filter((i) => i.url), company);
+}
+
+/** One request after reading or changing it. */
+const companyRequest = (host: PhoneHost, path: string, method = 'GET', payload?: unknown) =>
+  withState(host, async (session) => {
+    const r = await session.api(`companies${path}`, method, payload);
+    if (!r.ok) return apiError(r);
+    const request = r.body.request as Row;
+    return ok({ request: await appRequest(session, request, await companyOf(session, request.companyId)) });
+  });
+
+const requestList = (host: PhoneHost, path: string) =>
+  appCall(host, `companies${path}`, 'GET', undefined, async (b, session) => ({
+    nextCursor: null,
+    requests: await Promise.all(rows(b.requests).map((r) => appRequest(session, r))),
+  }));
+
+const saveCompany = (host: PhoneHost, change: Record<string, unknown>) =>
+  withState(host, async (session) => {
+    const context = await session.api('companies/work');
+    const companyId = (context.body.context as Row | undefined)?.companyId;
+    if (!companyId) return fail('not_authorized');
+    const r = await session.api(`companies/${id(companyId)}`, 'PUT', change);
+    return r.ok ? ok({ company: toAppCompany(r.body.company as Row) }) : apiError(r);
+  });
+
+const act = (host: PhoneHost, data: Row, action: string, extra: Record<string, unknown> = {}) =>
+  companyRequest(host, `/requests/${id(data.requestId)}/${action}`, 'POST', { revision: data.revision, ...extra });
+
+const callNumber = (host: PhoneHost, number: unknown) =>
+  Promise.resolve(NUI_HANDLERS['calls:dial']({ phoneNumber: String(number ?? '') }, host));
+
+const COMPANY_HANDLERS: Record<string, Handler> = {
+  'companies:list': (data, host) => appCall(host, 'companies', 'GET', undefined, (b) => companyDirectory(rows(b.companies), data)),
+  'companies:get': (data, host) =>
+    appCall(host, `companies/${id(data.companyId)}`, 'GET', undefined, (b) => ({ company: toAppCompany(b.company as Row) })),
+  'companies:my-requests': (data, host) => requestList(host, `/requests?list=${data.list === 'closed' ? 'closed' : 'open'}`),
+  'companies:get-request': (data, host) => companyRequest(host, `/requests/${id(data.requestId)}`),
+  'companies:create-request': (data, host) => companyRequest(host, '/requests', 'POST', data),
+  'companies:cancel-request': (data, host) => act(host, data, 'cancel'),
+  'companies:claim-request': (data, host) => act(host, data, 'claim'),
+  'companies:assign-request': (data, host) => act(host, data, 'assign', { memberId: data.memberId }),
+  'companies:update-request-status': (data, host) => act(host, data, 'status', { status: data.status }),
+  'companies:send-message': (data, host) => act(host, data, 'message', { body: data.body }),
+  'companies:work-context': (_data, host) =>
+    withState(host, async (session) => {
+      const r = await session.api('companies/work');
+      if (!r.ok) return apiError(r);
+      const context = r.body.context as Row;
+      if (!context.authorized) return ok({ context: { authorized: false, unreadCount: 0, ownRequests: [], recentRequests: [] } });
+      const [company, ...lists] = await Promise.all([
+        companyOf(session, context.companyId),
+        ...['open', 'closed', 'mine'].map((filter) => session.api(`companies/work/queue?filter=${filter}`)),
+      ]);
+      if (!company) return fail('request_failed');
+      const [open, closed, mine] = (lists as ApiResult[]).map((list) => rows(list.body.requests));
+      return ok({ context: toAppWork(context, company as Row, open, closed, mine) });
+    }),
+  'companies:work-queue': (data, host) => requestList(host, `/work/queue?${query({ filter: data.filter })}`),
+  'companies:list-members': (_data, host) =>
+    appCall(host, 'companies/work/members', 'GET', undefined, (b) => ({
+      members: rows(b.members).map((m) => ({ id: m.id, name: m.name, online: Boolean(m.onDuty), role: '' })),
+    })),
+  'companies:update-availability': (data, host) => saveCompany(host, { availability: data.availability }),
+  'companies:update-profile': (data, host) =>
+    saveCompany(host, {
+      number: data.number,
+      description: data.description,
+      locationLabel: data.locationLabel,
+      address: data.address,
+    }),
+  'companies:update-hours': (data, host) => saveCompany(host, { hours: data.hours }),
+  'companies:update-services': (data, host) =>
+    saveCompany(host, { services: rows(data.services).map((s) => ({ ...s, price: s.priceText ?? '' })) }),
+  'companies:publish-announcement': (data, host) => saveCompany(host, { announcement: data.body }),
+  'companies:call-customer': (data, host) =>
+    withState(host, async (session) => {
+      const r = await session.api(`companies/requests/${id(data.requestId)}/number`);
+      return r.ok ? callNumber(host, r.body.number) : apiError(r);
+    }),
+  'companies:dial-service-line': (data, host) => callNumber(host, data.phoneNumber),
+};
+
 const messageError = (r: ApiResult) => (r.status === 429 ? fail('rate_limited') : apiError(r));
 
 const NUI_HANDLERS: Record<string, Handler> = {
   ...APP_HANDLERS,
+  ...COMPANY_HANDLERS,
   close: (_data, host) => {
     host.callbacks().onClose();
     return ok();
@@ -1146,7 +1243,9 @@ export function NightPhone({
   useEffect(() => {
     if (!isOpen) return;
     const reload = () => {
-      if (sessionRef.current?.booted) push('citywarn:changed', {});
+      if (!sessionRef.current?.booted) return;
+      push('citywarn:changed', {});
+      push('companies:changed', {});
     };
     window.addEventListener(PHONE_SIGNAL_EVENT, reload);
     return () => window.removeEventListener(PHONE_SIGNAL_EVENT, reload);

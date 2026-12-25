@@ -62,6 +62,16 @@ export const watchReminders = (citizenId: string, deviceId: string | undefined, 
     }
   });
 
+/** Tells a company's members when a new request waits for them. */
+export function watchRequests(citizenId: string, deviceId: string | undefined, onNew: () => void) {
+  let waiting: number | null = null;
+  return watch(citizenId, deviceId, 'companies/work', 30_000, (body) => {
+    const count = Number((body.context as Row | undefined)?.newCount) || 0;
+    if (waiting !== null && count > waiting) onNew();
+    waiting = count;
+  });
+}
+
 /** Tells about city alerts published after it starts. */
 export function watchAlerts(citizenId: string, deviceId: string | undefined, onNew: (title: string, text: string) => void) {
   let seen: Set<string> | null = null;

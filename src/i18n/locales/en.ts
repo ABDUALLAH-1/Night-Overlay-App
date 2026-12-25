@@ -373,6 +373,9 @@ export const en: TranslationSchema = {
       hide_dev_toolbar_ctrl_shift: 'Hide Dev Toolbar (Ctrl+Shift+D)',
       quit_nightos_application: 'Quit NightOS Application',
     },
+    companies: {
+      new_request: 'A new service request is waiting',
+    },
     incoming_call: {
       emergency_sent: 'Your report reached dispatch.',
       emergency_wait: 'Too many reports. Wait a minute.',

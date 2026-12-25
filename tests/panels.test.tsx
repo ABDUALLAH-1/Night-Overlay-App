@@ -2,6 +2,7 @@
  * Panel behaviour tests: roleplay gating, open/close, close-all and
  * per-module error isolation. Run with `npm run test:panels`.
  */
+import { companyDirectory, toAppRequest, toAppWork } from '../src/lib/phoneCompanies';
 import { requestEmergencyHelp } from '../src/modules/death';
 import './helpers/dom-setup';
 import assert from 'node:assert/strict';
@@ -1313,6 +1314,24 @@ await test('phone apps: calendar times reach the app in ms; a due reminder is an
   } finally {
     Object.assign(globalThis, real);
   }
+});
+
+await test('companies: the directory is filtered here, and a request offers only what the server allows', async () => {
+  const list = [
+    { id: 'police', name: 'Police', categoryId: 'gov', number: '555', availability: 'available' },
+    { id: 'bank', name: 'Bank', categoryId: 'money', number: '', availability: 'closed' },
+  ];
+  const all = companyDirectory(list, {});
+  assert.deepEqual(all.categories.map((c) => c.id), ['gov', 'money']);
+  assert.deepEqual(companyDirectory(list, { search: 'ban' }).companies.map((c) => [c.id, c.canCall, c.acceptsRequests]), [['bank', false, false]]);
+  assert.equal(companyDirectory(list, { categoryId: 'gov' }).companies.length, 1);
+  const request = toAppRequest({ id: 'r1', status: 'new', canMessage: true, canClaim: true, canUpdateStatus: false });
+  assert.deepEqual([request.actions.canClaim, request.actions.canReply, request.actions.allowedStatuses], [true, true, []]);
+  const work = toAppWork({ canManage: false, newCount: 2 }, list[0], [{ status: 'waiting_customer' }], [], []);
+  assert.deepEqual([work.role, work.permissions.canManageProfile, work.metrics.new, work.metrics.waiting], ['member', false, 2, 1]);
+  assert.deepEqual([work.recentRequests.length, work.ownRequests.length], [1, 0]);
+  const chat = toAppRequest({ id: 'r', isMine: false, customerName: 'Sam', messages: [{ authorName: 'Sam' }, { authorName: 'Ali' }, { isMine: true }] });
+  assert.deepEqual(chat.messages.map((m) => m.authorLabel), ['customer', 'company', 'you']);
 });
 
 console.log(`panel behaviour: ${passed} passed`);

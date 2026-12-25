@@ -1,5 +1,5 @@
 import { NightPhone } from '@/components/systems/NightPhone';
-import { watchAlerts, watchReminders } from '@/lib/phoneApps';
+import { watchAlerts, watchReminders, watchRequests } from '@/lib/phoneApps';
 import { dispatchPhoneNotification } from '@/components/systems/DynamicIslandNotification';
 import { soundManager } from '@/lib/soundManager';
 import { permissionStore } from '@/lib/permissions';
@@ -53,11 +53,15 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
     const stopAlerts = watchAlerts(citizenId, deviceId, (title, text) =>
       dispatchPhoneNotification({ app: 'citywarn', title, subtitle: text })
     );
+    const stopRequests = watchRequests(citizenId, deviceId, () =>
+      dispatchPhoneNotification({ app: 'general', title: 'Companies', subtitle: t('ui.companies.new_request') })
+    );
     return () => {
+      stopRequests();
       stopReminders();
       stopAlerts();
     };
-  }, [reachable, citizenId, deviceId]);
+  }, [reachable, citizenId, deviceId, t]);
   const call = useSyncExternalStore(callCenter.subscribe, callCenter.current);
   const [appRings, setAppRings] = useState(false);
   const ringing = call?.direction === 'in' && call.status === 'ringing' ? call : null;
