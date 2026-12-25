@@ -61,6 +61,7 @@ async function views(db, records, session, now = Date.now()) {
     return {
       id: record.impoundId,
       status: record.status === 'held' ? 'active' : 'released',
+      department: record.department || 'police',
       plate: record.plate,
       model: vehicle?.label || vehicle?.model || '',
       owner: record.ownerCitizenId,
@@ -143,6 +144,7 @@ async function impoundVehicle(db, officer, data) {
     plate,
     ownerCitizenId,
     status: 'held',
+    department: officer.job?.name === 'dot' ? 'dot' : 'police',
     reason,
     lot: lot.id,
     fee,
@@ -212,6 +214,37 @@ async function releaseImpound(db, officer, data, session) {
   return ok({ message: `${plate} released.` });
 }
 
+/** DOT releases its own impounds, and police ones once paid and past their hold. */
+const dotMayRelease = (view) => view.department === 'dot' || view.hold_releasable;
+
+async function dotLot(db) {
+  const { body } = await getImpoundLot(db);
+  return ok({ vehicles: body.vehicles.map((v) => ({ ...v, hold_releasable: dotMayRelease(v) })) });
+}
+
+async function releaseByDot(db, worker, data) {
+  const plate = plateOf(data);
+  if (!plate) return INVALID_PLATE;
+  const record = await db.collection(IMPOUNDS).findOne({ plate, status: 'held' });
+  if (!record) return NOT_HELD;
+  const vehicle = await db.collection('vehicles').findOne({ plate });
+  const owner = vehicle && (await db.collection('characters').findOne({ citizenId: String(vehicle.ownerCitizenId) }));
+  if (owner && String(owner.robloxId) === String(worker.robloxId)) {
+    return fail(403, 'own_vehicle', 'You cannot release your own vehicle.');
+  }
+  const [view] = await views(db, [record]);
+  // A supervisor hold is never DOT's to lift.
+  if (record.holdType === 'indefinite' || !dotMayRelease(view)) return fail(409, 'held', view.hold_reason);
+  const released = await db.collection(IMPOUNDS).findOneAndUpdate(
+    { impoundId: record.impoundId, status: 'held' },
+    { $set: { status: 'released', releasedBy: officerOf(worker), releasedAt: new Date(), override: false } },
+    { returnDocument: 'after' }
+  );
+  if (!released) return NOT_HELD;
+  await db.collection('vehicles').updateOne({ plate, state: 'impounded' }, { $set: { state: 'stored', updatedAt: new Date() } });
+  return ok({ message: `${plate} released.` });
+}
+
 /** Officers never take the owner's money: the fee is a bill on the owner's phone. */
 async function payImpoundFee() {
   return fail(409, 'owner_pays', 'The owner pays this fee from their phone (Bills).');
@@ -225,4 +258,6 @@ module.exports = {
   impoundVehicle,
   releaseImpound,
   payImpoundFee,
+  dotLot,
+  releaseByDot,
 };
