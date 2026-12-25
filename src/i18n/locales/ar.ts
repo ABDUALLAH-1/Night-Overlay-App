@@ -279,6 +279,7 @@ export const ar: TranslationSchema = {
     no_owner: 'العربية دي مالهاش صاحب يتغرم. احجزها من غير غرامة.',
   },
   court: {
+    my_case: 'قضيتي',
     tab_cases: 'القضايا',
     tab_warrants: 'أوامر القبض',
     send: 'ابعت للمحكمة',

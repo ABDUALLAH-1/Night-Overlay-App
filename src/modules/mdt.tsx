@@ -15,6 +15,10 @@ export function MdtModule({ ctx }: ModuleRendererProps) {
         <NightMDT
           isOpen={mdtOpen}
           onClose={() => setMdtOpen(false)}
+          onMyCase={() => {
+            setMdtOpen(false);
+            ctx.set('courtLaptop')(true);
+          }}
           onFineIssued={(fine) => {
             // The server already saved the fine; tell the officer, and refresh
             // the list when the fined citizen is one of this account's characters.

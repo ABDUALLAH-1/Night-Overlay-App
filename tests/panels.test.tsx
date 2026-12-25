@@ -8,6 +8,7 @@ import { darkReportReason, toDarkConversation, toDarkMessage } from '../src/lib/
 import { toSocialPost, toSocialReport } from '../src/lib/phoneSocial';
 import { toAppListing, toAppMarketProfile } from '../src/lib/phoneMarket';
 import { companyDirectory, toAppRequest, toAppWork } from '../src/lib/phoneCompanies';
+import { MyCaseLink } from '../src/components/department/MyCaseLink';
 import { requestEmergencyHelp } from '../src/modules/death';
 import './helpers/dom-setup';
 import assert from 'node:assert/strict';
@@ -129,6 +130,29 @@ await test('the department key falls back to the court laptop, which anyone may 
   assert.equal(checkModuleAccess(getModule('courtLaptop'), access(civilian)), null);
   const order = OVERLAY_SYSTEMS.filter((s) => s.action === 'mdt').map((s) => s.id);
   assert.equal(order.at(-1), 'courtLaptop');
+});
+
+await test('a job screen links to the court only for an accused character', async () => {
+  const realFetch = globalThis.fetch;
+  let accused = false;
+  globalThis.fetch = (async () => new Response(JSON.stringify({ success: true, cases: [{ id: 'c', isDefendant: accused }] }))) as typeof fetch;
+  let opened = 0;
+  const box = document.createElement('div');
+  document.body.appendChild(box);
+  const r = createRoot(box);
+  try {
+    for (const [citizenId, value] of [['801', false], ['802', true]] as const) {
+      accused = value;
+      await act(async () => r.render(<MyCaseLink citizenId={citizenId} onOpen={() => opened++} />));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+      assert.equal(Boolean(box.querySelector('button')), value);
+    }
+    await act(async () => box.querySelector('button')!.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+    assert.equal(opened, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+    await act(async () => r.unmount());
+  }
 });
 
 await test('police may open police modules; the badge still needs the badge item', () => {

@@ -5,5 +5,14 @@ import type { ModuleRendererProps } from './context';
 export function EmsHubModule({ ctx }: ModuleRendererProps) {
   const setOpen = ctx.set('emsHub');
   if (ctx.appState !== 'IN_GAME' || !ctx.isOpen('emsHub')) return null;
-  return <NightEmsHub citizenId={ctx.game.activeCharacter.citizenId} onClose={() => setOpen(false)} />;
+  return (
+    <NightEmsHub
+      citizenId={ctx.game.activeCharacter.citizenId}
+      onClose={() => setOpen(false)}
+      onMyCase={() => {
+        setOpen(false);
+        ctx.set('courtLaptop')(true);
+      }}
+    />
+  );
 }

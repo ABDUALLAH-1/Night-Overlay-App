@@ -279,6 +279,7 @@ export const en: TranslationSchema = {
     no_owner: 'This vehicle has no owner to charge. Impound it with no fee.',
   },
   court: {
+    my_case: 'My case',
     tab_cases: 'Cases',
     tab_warrants: 'Warrants',
     send: 'Send to court',

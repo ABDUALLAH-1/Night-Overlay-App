@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { Ambulance, MapPin } from 'lucide-react';
 import { CallMap } from '@/components/department/CallMap';
 import { DepartmentWindow } from '@/components/department/DepartmentWindow';
+import { MyCaseLink } from '@/components/department/MyCaseLink';
 import { Button } from '@/components/ui/button';
 import { usePolled } from '@/hooks/usePolled';
 import { useTranslation, type TranslationKey } from '@/i18n';
@@ -21,10 +22,11 @@ const ERRORS: Record<string, TranslationKey> = {
 interface NightEmsHubProps {
   citizenId: string;
   onClose: () => void;
+  onMyCase: () => void;
 }
 
 /** The EMS department screen: open medical calls, where they are, and marking a patient treated. */
-export function NightEmsHub({ citizenId, onClose }: NightEmsHubProps) {
+export function NightEmsHub({ citizenId, onClose, onMyCase }: NightEmsHubProps) {
   const { t } = useTranslation();
   const ask = useCallback(() => emsApi.calls(citizenId), [citizenId]);
   const { items: calls, error: listError, load } = usePolled<EmsCall>(ask, 'calls');
@@ -48,6 +50,7 @@ export function NightEmsHub({ citizenId, onClose }: NightEmsHubProps) {
       icon={<Ambulance className="size-4 text-primary" />}
       title={t('modules.emsHub')}
       error={shownError ? t(ERRORS[shownError] ?? 'ems.failed') : ''}
+      actions={<MyCaseLink citizenId={citizenId} onOpen={onMyCase} />}
       onClose={onClose}
     >
       <div className="flex-1 min-w-0 overflow-y-auto p-4 flex flex-col gap-2">
