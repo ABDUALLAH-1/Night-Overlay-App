@@ -4,6 +4,7 @@
  */
 import { toCrewState } from '../src/lib/phoneCrew';
 import { MailIds, matchesMail, toAppMail } from '../src/lib/phoneMail';
+import { darkReportReason, toDarkConversation, toDarkMessage } from '../src/lib/phoneDarkChat';
 import { toSocialPost, toSocialReport } from '../src/lib/phoneSocial';
 import { toAppListing, toAppMarketProfile } from '../src/lib/phoneMarket';
 import { companyDirectory, toAppRequest, toAppWork } from '../src/lib/phoneCompanies';
@@ -1381,5 +1382,25 @@ await test('picstagram: replies hang under their comment, and reports keep the a
   const report = toSocialReport({ id: 'r', app: 'citymarkt', targetType: 'listing', reason: 'prohibited', target: { title: 'Gun' } });
   assert.deepEqual([report.target_type, report.reason, report.details], ['post', 'illegal', 'citymarkt · Gun']);
 });
+
+  await test('mail in the bin carries the mark the app offers Restore by', () => {
+    const ids = new MailIds();
+    assert.ok(toAppMail(ids, { id: 'm1', folder: 'trash', createdAt: 1 }).trashed_at);
+    assert.equal(toAppMail(ids, { id: 'm2', folder: 'inbox', createdAt: 1 }).trashed_at, null);
+  });
+
+  await test('DarkChat shows usernames only and names kinds of media', async () => {
+    const account = { id: 'acc_1', username: 'ghost', displayName: 'Ghost', citizenId: 'NT-9' };
+    const chat = toDarkConversation({ id: 'dcv_1', with: account, lastMessage: { body: '', mediaId: 'med_1' }, lastMessageAt: 0 });
+    assert.equal(chat.peer.darkId, '@ghost');
+    assert.equal(chat.lastMessage, '📎');
+    assert.ok(!JSON.stringify(chat).includes('NT-9'));
+    const first = { id: 'a', isMine: true, body: 'hi', createdAt: 1000 };
+    const reply = await toDarkMessage({ citizenId: 'NT-1' }, { id: 'b', isMine: false, body: 'yo', replyToId: 'a', createdAt: 2000 }, [first]);
+    assert.equal(reply.direction, 'received');
+    assert.equal(reply.replyBody, 'hi');
+    assert.equal(darkReportReason('threats'), 'harassment');
+    assert.equal(darkReportReason('illegal'), 'prohibited');
+  });
 
 console.log(`panel behaviour: ${passed} passed`);

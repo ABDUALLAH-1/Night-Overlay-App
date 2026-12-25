@@ -38,6 +38,8 @@ export function toAppMail(ids: MailIds, m: Row) {
     is_read: m.read === true,
     folder: folder.startsWith('box_') ? `mailbox:${ids.num(folder)}` : folder,
     created_at: m.createdAt,
+    // What the app offers Restore by.
+    trashed_at: folder === 'trash' ? m.createdAt : null,
   };
 }
 
