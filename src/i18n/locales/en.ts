@@ -213,7 +213,24 @@ export const en: TranslationSchema = {
     ems_hub_only: 'The EMS hub is restricted to EMS members only!',
   },
   ems: {
-    not_connected: 'Calls are not connected yet.',
+    choose_service: 'Who do you need?',
+    police: 'Police',
+    ambulance: 'Ambulance',
+    no_calls: 'No medical calls right now.',
+    unknown_patient: 'Unknown caller',
+    unknown_place: 'Location unknown',
+    responding: 'Responding: {names}',
+    take: 'Take call',
+    drop: 'Drop call',
+    treated: 'Patient treated',
+    not_ems: 'Only EMS members can use this.',
+    off_duty: 'Join the Fire team in the server to go on duty.',
+    jailed: 'You cannot work while jailed.',
+    not_nearby: 'You have to be next to the patient in the server.',
+    self: 'You cannot treat yourself.',
+    position_unavailable: 'Player positions are not available right now.',
+    call_not_found: 'That call is no longer open.',
+    failed: 'That did not work. Try again.',
   },
   modules: {
     bossMenu: "My team",
@@ -279,10 +296,10 @@ export const en: TranslationSchema = {
   ui: {
     death_module: {
       emergency_services_911: 'Emergency Services (911)',
-      no_phone: 'You need a phone to call 911.',
       report_message: 'Unconscious and needs help.',
       central_medical_center: 'Central Medical Center',
       you_have_been_revived_and: 'You have been revived and transferred to the Medical Center.',
+      treated_by: 'Treated by {name}.',
     },
     atm_module: {
       withdrew_amount_successfully: 'Withdrew ${amount} successfully',

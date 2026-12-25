@@ -59,13 +59,15 @@ interface NightPhoneProps {
   onCallRefused?: (error: string) => void;
   /** A 911 report was sent, or refused with `error`. */
   onEmergency?: (error?: string) => void;
+  /** Asks which service a 911 is for, then sends it. Without it the police get it. */
+  onPickEmergency?: (send: (service: 'police' | 'medical') => void) => void;
   /** Whether the running phone app will ring an incoming call itself. */
   onRinger?: (ready: boolean) => void;
 }
 
 type PhoneCallbacks = Pick<
   NightPhoneProps,
-  'onClose' | 'onTransaction' | 'onPayFine' | 'canCall' | 'onCallRefused' | 'onEmergency' | 'onRinger'
+  'onClose' | 'onTransaction' | 'onPayFine' | 'canCall' | 'onCallRefused' | 'onEmergency' | 'onPickEmergency' | 'onRinger'
 >;
 
 // ------------------------------------------------------------
@@ -607,18 +609,25 @@ async function conversations(session: PhoneSession): Promise<{ r: ApiResult; lis
 }
 
 /** 911 is a report to dispatch, not a call: nobody picks up. A locked phone may send it. */
-const report911 = (host: PhoneHost) =>
-  withState(host, async (session) => {
-    const r = await session.api('911', 'POST', {});
-    const { onEmergency } = host.callbacks();
-    if (!r.ok) {
-      const error = r.status === 429 ? 'too_many_calls' : String(r.body.error || 'request_failed');
-      onEmergency?.(error);
-      return fail(error);
-    }
-    onEmergency?.();
-    return ok({ id: String(r.body.callId ?? '911'), state: 'completed', direction: 'outgoing', otherNumber: '911', startedAt: Date.now() });
-  });
+const report911 = (host: PhoneHost) => {
+  const send = (service?: 'police' | 'medical') =>
+    withState(host, async (session) => {
+      const r = await session.api('911', 'POST', service ? { service } : {});
+      const { onEmergency } = host.callbacks();
+      if (!r.ok) {
+        const error = r.status === 429 ? 'too_many_calls' : String(r.body.error || 'request_failed');
+        onEmergency?.(error);
+        return fail(error);
+      }
+      onEmergency?.();
+      return ok({ id: String(r.body.callId ?? '911'), state: 'completed', direction: 'outgoing', otherNumber: '911', startedAt: Date.now() });
+    });
+  const { onPickEmergency } = host.callbacks();
+  if (!onPickEmergency) return send();
+  // The app stops waiting after 500 ms, so it gets its answer now and the report follows the choice.
+  onPickEmergency((service) => void send(service));
+  return ok({ id: '911', state: 'completed', direction: 'outgoing', otherNumber: '911', startedAt: Date.now() });
+};
 
 /**
  * A message for the app's thread. Its bubble draws a picture only from an
@@ -1933,16 +1942,17 @@ export function NightPhone({
   canCall,
   onCallRefused,
   onEmergency,
+  onPickEmergency,
   onRinger,
   onPayFine,
 }: NightPhoneProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<PhoneSession | null>(null);
-  const latest = useRef({ character, callbacks: { onClose, onTransaction, onPayFine, canCall, onCallRefused, onEmergency, onRinger } });
+  const latest = useRef({ character, callbacks: { onClose, onTransaction, onPayFine, canCall, onCallRefused, onEmergency, onPickEmergency, onRinger } });
 
   useEffect(() => {
-    latest.current = { character, callbacks: { onClose, onTransaction, onPayFine, canCall, onCallRefused, onEmergency, onRinger } };
+    latest.current = { character, callbacks: { onClose, onTransaction, onPayFine, canCall, onCallRefused, onEmergency, onPickEmergency, onRinger } };
   });
 
   useRegisterWidgetRect('phone', isOpen, containerRef);

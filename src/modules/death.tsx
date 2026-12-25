@@ -1,33 +1,19 @@
+import { useEffect, useRef } from 'react';
 import { NightDeath } from '@/components/hud/NightDeath';
-import { activePhone, phoneDeviceId } from '@/lib/activePhone';
 import { coordinateEngine } from '@/lib/coordinateEngine';
+import { EMS_SIGNAL_EVENT, emsApi } from '@/lib/ems';
 import type { ModuleRendererProps } from './context';
 
-/**
- * The death screen's button: a real 911 report to dispatch, sent from the phone
- * the character carries. EMS takes these over once it exists.
- */
+const TREATMENT_POLL_MS = 5000;
+
+/** The death screen's button: a medical 911 call to EMS. No phone needed. */
 export async function requestEmergencyHelp({ notify, t, game }: ModuleRendererProps['ctx']) {
   const title = t('ui.death_module.emergency_services_911');
   const tell = (key: Parameters<typeof t>[0], type: 'success' | 'error' = 'error') => notify({ title, description: t(key), type });
-  const character = game.activeCharacter;
-  const phone = activePhone(character);
-  if (!phone) return tell('ui.death_module.no_phone');
-  const deviceId = phoneDeviceId(phone);
-  const query = deviceId ? `?device=${encodeURIComponent(deviceId)}` : '';
-  try {
-    const res = await fetch(`/api/phone/${encodeURIComponent(character.citizenId)}/911${query}`, {
-      method: 'POST',
-      headers: { 'x-nightos-client': 'desktop', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: t('ui.death_module.report_message') }),
-    });
-    const body = await res.json().catch(() => null);
-    if (res.ok && body?.success) return tell('ui.incoming_call.emergency_sent', 'success');
-    if (res.status === 429) return tell('ui.incoming_call.emergency_wait');
-    return tell(body?.error === 'jailed' ? 'ui.incoming_call.jailed' : 'ui.incoming_call.emergency_failed');
-  } catch {
-    return tell('ui.incoming_call.emergency_failed');
-  }
+  const res = await emsApi.down(game.activeCharacter.citizenId, t('ui.death_module.report_message'));
+  if (res.ok) return tell('ui.incoming_call.emergency_sent', 'success');
+  if (res.status === 429) return tell('ui.incoming_call.emergency_wait');
+  return tell(res.error === 'jailed' ? 'ui.incoming_call.jailed' : 'ui.incoming_call.emergency_failed');
 }
 
 /** Incapacitation screen (vendored iframe app; unchanged). */
@@ -35,6 +21,41 @@ export function DeathModule({ ctx }: ModuleRendererProps) {
   const { t, notify } = ctx;
   const isDead = ctx.isOpen('death');
   const setIsDead = ctx.set('death');
+  const citizenId = ctx.game.activeCharacter?.citizenId;
+  // The context is rebuilt every render; the watcher below must not restart with it.
+  const latest = useRef({ t, notify });
+  useEffect(() => {
+    latest.current = { t, notify };
+  });
+
+  // While down, ask whether EMS has treated this character; the voice room also hints it.
+  useEffect(() => {
+    if (!isDead || !citizenId) return;
+    const since = Date.now();
+    let done = false;
+    const check = async () => {
+      const res = await emsApi.treatment(citizenId, since);
+      if (done || !res.ok || res.body.treated !== true) return;
+      done = true;
+      coordinateEngine.resetKillWatermark();
+      setIsDead(false);
+      const { t, notify } = latest.current;
+      notify({
+        title: t('ui.death_module.central_medical_center'),
+        description: t('ui.death_module.treated_by', { name: String(res.body.by || 'EMS') }),
+        type: 'success',
+      });
+    };
+    const onSignal = () => void check();
+    const timer = window.setInterval(onSignal, TREATMENT_POLL_MS);
+    window.addEventListener(EMS_SIGNAL_EVENT, onSignal);
+    return () => {
+      done = true;
+      window.clearInterval(timer);
+      window.removeEventListener(EMS_SIGNAL_EVENT, onSignal);
+    };
+  }, [isDead, citizenId, setIsDead]);
+
   return (
     <>
       {isDead && (

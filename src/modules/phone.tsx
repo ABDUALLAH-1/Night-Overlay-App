@@ -1,3 +1,4 @@
+import { EmergencyChoice, type EmergencyService } from '@/components/systems/EmergencyChoice';
 import { NightPhone } from '@/components/systems/NightPhone';
 import { watchAlerts, watchReminders, watchRequests } from '@/lib/phoneApps';
 import { dispatchPhoneNotification } from '@/components/systems/DynamicIslandNotification';
@@ -23,6 +24,8 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
   const { activeCharacter: character, withdrawMoney, depositMoney, transferMoney, payFine } = game;
   const phoneOpen = ctx.isOpen('phone');
   const setPhoneOpen = ctx.set('phone');
+  // Set while a dialled 911 waits for "police or ambulance".
+  const [emergency, setEmergency] = useState<((service: EmergencyService) => void) | null>(null);
   // Given away or taken: the phone closes with the item.
   const lost = phoneOpen && heldPhones(character).length === 0;
   useEffect(() => {
@@ -94,6 +97,15 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
         }}
         onDecline={(id) => void callCenter.act('decline', id)}
       />
+      {appState === 'IN_GAME' && emergency && (
+        <EmergencyChoice
+          onCancel={() => setEmergency(null)}
+          onPick={(service) => {
+            emergency(service);
+            setEmergency(null);
+          }}
+        />
+      )}
       {appState === 'IN_GAME' && (
         <NightPhone
           isOpen={phoneOpen}
@@ -117,6 +129,7 @@ export function PhoneModule({ ctx }: ModuleRendererProps) {
             );
             notify({ title: '911', description, type: error ? 'error' : 'success' });
           }}
+          onPickEmergency={(send) => setEmergency(() => send)}
           onTransaction={async (type, amount, target) => {
             if (type === 'withdraw') {
               const res = await withdrawMoney(amount);
