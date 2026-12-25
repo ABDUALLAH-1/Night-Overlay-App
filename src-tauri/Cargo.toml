@@ -1,6 +1,6 @@
 [package]
 name = "nightos-overlay"
-version = "1.0.3"
+version = "1.0.4"
 description = "NightOS Overlay - Tactical Gaming Overlay for Night Town RP"
 authors = ["EL10_gazy <el10gazy@night-rp.com>"]
 edition = "2021"

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.4 (2026-12-25)
+
+### Department screens
+- EMS: medical 911 calls, where the patient is, and marking them treated, which closes the death screen.
+- DOT: tow and road requests, and impounding or releasing cars.
+- Court: police send a case, a judge approves warrants and changes jail time or fines, and the accused picks a lawyer.
+- F6 opens your job's screen. Police, EMS and DOT characters accused in a case get a "My case" button.
+- 911 now asks whether you need police or an ambulance.
+
 ## 1.0.3 (2026-12-25)
 
 ### Phone
