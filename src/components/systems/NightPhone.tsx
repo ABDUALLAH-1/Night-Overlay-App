@@ -15,6 +15,7 @@ import {
   type Media,
   type MediaPhone,
 } from '@/lib/phoneMedia';
+import { darkReportReason, toDarkConversation, toDarkMessage, toDarkPeer, toDarkProfile } from '@/lib/phoneDarkChat';
 import { toAppArticle, toAppEvent } from '@/lib/phoneApps';
 import { toAppListing, toAppMarketProfile } from '@/lib/phoneMarket';
 import { MailIds, mailAddress, mailUsername, matchesMail, toAppMail } from '@/lib/phoneMail';
@@ -1423,6 +1424,134 @@ const FEATHER_HANDLERS: Record<string, Handler> = {
 
 const messageError = (r: ApiResult) => (r.status === 429 ? fail('rate_limited') : apiError(r));
 
+/** DarkChat: its own username and password; only usernames are ever shown. */
+const DARKCHAT_ERRORS: Record<string, string> = {
+  username_taken: 'handle_taken',
+  account_exists: 'already_registered',
+  account_not_found: 'profile_not_found',
+};
+const darkRefusal = (r: ApiResult) => {
+  const code = String(r.body.error ?? 'request_failed');
+  return fail(DARKCHAT_ERRORS[code] ?? code);
+};
+const darkCall = (host: PhoneHost, path: string, method: string, payload: unknown, reply: (body: ApiResult['body'], session: PhoneSession) => unknown) =>
+  withState(host, async (session) => {
+    const r = await session.api(path, method, payload);
+    return r.ok ? ok(await reply(r.body, session)) : darkRefusal(r);
+  });
+
+/** The app's whole first screen: who is signed in and their chats. */
+const darkInbox = (host: PhoneHost) =>
+  withState(host, async (session) => {
+    const who = await session.api('apps/darkchat/session');
+    if (!who.ok) return darkRefusal(who);
+    const account = who.body.account as Row | null;
+    if (!account) return ok({ profile: null, contacts: [], conversations: [] });
+    const r = await session.api('darkchat');
+    if (!r.ok) return darkRefusal(r);
+    return ok({ profile: toDarkProfile(account), contacts: [], conversations: rows(r.body.conversations).map(toDarkConversation) });
+  });
+
+/** The other account of a conversation, which block and report ask by. */
+async function darkThread(session: PhoneSession, conversationId: unknown) {
+  const r = await session.api(`darkchat/${id(conversationId)}`);
+  return { r, other: (r.body.with ?? {}) as Row, messages: rows(r.body.messages) };
+}
+
+const darkSend = (host: PhoneHost, data: NuiData) =>
+  withState(host, async (session) => {
+    let mediaId: string | undefined;
+    if (data.messageType === 'image') mediaId = String(data.mediaAssetId ?? '');
+    else if (data.messageType === 'voice') {
+      const blob = fromBase64(String(data.mediaPayload ?? ''), String(data.mediaMime ?? 'audio/webm'));
+      const upload = await uploadMedia(mediaPhone(session), blob, {
+        kind: 'voice',
+        source: 'message',
+        durationMs: String(Math.round(Number(data.mediaDurationMs) || 0)),
+        waveform: waveformParam(data.mediaWaveform),
+      });
+      if (!upload.media) return fail(upload.error ?? 'request_failed');
+      mediaId = upload.media.mediaId;
+    } else if (data.messageType !== 'text') return fail('invalid_message');
+    const r = await session.api(`darkchat/${id(data.conversationId)}`, 'POST', {
+      body: data.body,
+      ...(mediaId ? { mediaId } : {}),
+      ...(data.replyToId ? { replyToId: data.replyToId } : {}),
+    });
+    if (!r.ok) return darkRefusal(r);
+    const sent = (r.body.message ?? {}) as Row;
+    if (sent.mediaId) host.messageMedia.set(String(sent.id), String(sent.mediaId));
+    return ok(await toDarkMessage(mediaPhone(session), sent));
+  });
+
+const DARKCHAT_HANDLERS: Record<string, Handler> = {
+  'darkchat:bootstrap': (_data, host) => darkInbox(host),
+  // The app's one form: sign in, or make the account.
+  'darkchat:create-profile': (data, host) =>
+    withState(host, async (session) => {
+      const r = await session.api(`apps/darkchat/${data.mode === 'login' ? 'login' : 'register'}`, 'POST', {
+        username: data.username,
+        password: data.password,
+      });
+      return r.ok ? darkInbox(host) : darkRefusal(r);
+    }),
+  'darkchat:logout': (_data, host) => darkCall(host, 'apps/darkchat/logout', 'POST', {}, () => ({})),
+  'darkchat:update-profile': (data, host) =>
+    darkCall(host, 'apps/darkchat/profile', 'PUT', { displayName: data.alias }, () => ({})),
+  'darkchat:start': (data, host) =>
+    darkCall(host, 'darkchat', 'POST', { username: String(data.identifier ?? '').trim().replace(/^@/, '') }, (b) => ({
+      conversationId: (b.conversation as Row).id,
+    })),
+  'darkchat:thread': (data, host) =>
+    withState(host, async (session) => {
+      const { r, other, messages } = await darkThread(session, data.conversationId);
+      if (!r.ok) return darkRefusal(r);
+      for (const m of messages) if (m.mediaId) host.messageMedia.set(String(m.id), String(m.mediaId));
+      const shown = await Promise.all(messages.map((m) => toDarkMessage(mediaPhone(session), m, messages)));
+      return ok({
+        conversation: {
+          id: String(data.conversationId),
+          peer: toDarkPeer(other),
+          createdAt: shown[0]?.createdAt ?? new Date().toISOString(),
+          disappearingSeconds: 0,
+        },
+        messages: shown,
+      });
+    }),
+  'darkchat:send': (data, host) => darkSend(host, data),
+  'darkchat:media': (data, host) =>
+    withState(host, async (session) => {
+      const mediaId = host.messageMedia.get(String(data.messageId ?? ''));
+      const blob = mediaId ? await mediaBlob(mediaPhone(session), mediaId) : null;
+      return blob ? ok({ mime: blob.type, payload: await toBase64(blob) }) : fail('not_found');
+    }),
+  'darkchat:block': (data, host) =>
+    withState(host, async (session) => {
+      const { r, other } = await darkThread(session, data.conversationId);
+      if (!r.ok) return darkRefusal(r);
+      const done = await session.api('darkchat/block', 'PUT', { username: other.username, blocked: data.blocked === true });
+      return done.ok ? ok() : darkRefusal(done);
+    }),
+  // A report names the other account; a reported message is quoted to staff.
+  'darkchat:report': (data, host) =>
+    withState(host, async (session) => {
+      const { r, other, messages } = await darkThread(session, data.conversationId);
+      if (!r.ok) return darkRefusal(r);
+      const quoted = messages.find((m) => m.id === data.messageId);
+      const details = [String(data.details ?? ''), quoted ? `Message: "${String(quoted.body || 'a photo or voice note')}"` : '']
+        .filter(Boolean)
+        .join('\n');
+      const sent = await session.api('reports', 'POST', {
+        app: 'darkchat',
+        targetType: 'account',
+        targetId: other.id,
+        reason: darkReportReason(data.reason),
+        details,
+      });
+      return sent.ok ? ok() : darkRefusal(sent);
+    }),
+};
+
 const NUI_HANDLERS: Record<string, Handler> = {
   ...APP_HANDLERS,
   ...COMPANY_HANDLERS,
@@ -1432,6 +1561,7 @@ const NUI_HANDLERS: Record<string, Handler> = {
   ...MAIL_HANDLERS,
   ...PICSTAGRAM_HANDLERS,
   ...FEATHER_HANDLERS,
+  ...DARKCHAT_HANDLERS,
   close: (_data, host) => {
     host.callbacks().onClose();
     return ok();
@@ -1893,6 +2023,7 @@ export function NightPhone({
       if (!sessionRef.current?.booted) return;
       push('citywarn:changed', {});
       push('companies:changed', {});
+      push('darkchat:changed', {});
     };
     window.addEventListener(PHONE_SIGNAL_EVENT, reload);
     return () => window.removeEventListener(PHONE_SIGNAL_EVENT, reload);
