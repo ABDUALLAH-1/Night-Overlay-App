@@ -16,6 +16,7 @@ import {
   type MediaPhone,
 } from '@/lib/phoneMedia';
 import { toAppArticle, toAppEvent } from '@/lib/phoneApps';
+import { toCrewMembers, toCrewPings, toCrewState } from '@/lib/phoneCrew';
 import { companyDirectory, toAppCompany, toAppRequest, toAppWork, type Row } from '@/lib/phoneCompanies';
 import { NEW_MESSAGE_EVENT, digits, toAppConversation, toAppMessage, type Conversation } from '@/lib/phoneMessages';
 import { motion } from 'framer-motion';
@@ -782,11 +783,89 @@ const COMPANY_HANDLERS: Record<string, Handler> = {
   'companies:dial-service-line': (data, host) => callNumber(host, data.phoneNumber),
 };
 
+/** CrewLink. The app keeps which group it shows; the server is told on each read. */
+const crewGroup = new WeakMap<PhoneSession, string>();
+
+const crew = (host: PhoneHost, path: string, method = 'GET', payload?: unknown) =>
+  appCall(host, `crew${path}`, method, payload, () => ({}));
+
+/** A change inside the group on screen. */
+const inCrew = (host: PhoneHost, path: (group: string) => string, method: string, payload?: unknown) =>
+  withState(host, async (session) => {
+    const group = crewGroup.get(session);
+    if (!group) return fail('group_not_found');
+    const r = await session.api(`crew/groups/${id(group)}${path(group)}`, method, payload);
+    return r.ok ? ok({}) : apiError(r);
+  });
+
+const saveCrewProfile = (host: PhoneHost, data: Row) =>
+  appCall(host, 'crew/profile', 'PUT', { displayName: data.username, avatarMediaId: data.avatarMediaId || null }, () => ({}));
+
+const CREW_HANDLERS: Record<string, Handler> = {
+  'crewlink:bootstrap': (_data, host) =>
+    withState(host, async (session) => {
+      const r = await session.api(`crew?${query({ groupId: crewGroup.get(session) })}`);
+      if (!r.ok) return apiError(r);
+      const state = await toCrewState(mediaPhone(session), r.body as Row);
+      const active = (r.body.activeGroup as Row | null)?.id;
+      if (active) crewGroup.set(session, String(active));
+      return ok(state);
+    }),
+  'crewlink:register': (data, host) => saveCrewProfile(host, data),
+  'crewlink:update-profile': async (data, host) => {
+    const saved = await saveCrewProfile(host, data);
+    return saved.success ? crew(host, '/sharing', 'PUT', { sharing: data.mapVisible !== false }) : saved;
+  },
+  'crewlink:create-group': (data, host) =>
+    appCall(host, 'crew/groups', 'POST', { name: data.name }, (b, session) => {
+      crewGroup.set(session, String(b.groupId));
+      return {};
+    }),
+  'crewlink:join-code': (data, host) =>
+    appCall(host, 'crew/join', 'POST', { code: data.code }, (b, session) => {
+      crewGroup.set(session, String(b.groupId));
+      return {};
+    }),
+  'crewlink:set-active': (data, host) =>
+    withState(host, async (session) => {
+      crewGroup.set(session, String(data.groupId));
+      return ok({});
+    }),
+  'crewlink:respond-invite': (data, host) =>
+    crew(host, `/groups/${id(data.invitationId)}/answer`, 'POST', { accepted: data.accepted === true }),
+  'crewlink:update-group': (data, host) => crew(host, `/groups/${id(data.groupId)}`, 'PUT', { name: data.name }),
+  'crewlink:delete-group': (data, host) => crew(host, `/groups/${id(data.groupId)}`, 'DELETE'),
+  'crewlink:leave': (data, host) => crew(host, `/groups/${id(data.groupId)}/leave`, 'POST'),
+  'crewlink:rotate-code': (data, host) => crew(host, `/groups/${id(data.groupId)}/code`, 'POST'),
+  'crewlink:update-member': (data, host) =>
+    crew(host, `/groups/${id(data.groupId)}/members/${id(data.profileId)}`, 'PUT', { role: data.role }),
+  'crewlink:remove-member': (data, host) => crew(host, `/groups/${id(data.groupId)}/members/${id(data.profileId)}`, 'DELETE'),
+  'crewlink:transfer-owner': (data, host) => crew(host, `/groups/${id(data.groupId)}/owner`, 'POST', { citizenId: data.profileId }),
+  'crewlink:nearby': (_data, host) =>
+    appCall(host, 'crew/nearby', 'GET', undefined, (b) =>
+      rows(b.players).map((p) => ({ source: p.citizenId, username: String(p.name ?? ''), distance: p.distance }))
+    ),
+  'crewlink:invite-nearby': (data, host) => inCrew(host, () => '/invites', 'POST', { citizenId: data.targetSource }),
+  'crewlink:create-ping': (data, host) =>
+    inCrew(host, () => '/pings', 'POST', { type: data.type, label: data.label, coords: data.coords, useCurrent: data.useCurrent }),
+  'crewlink:remove-ping': (data, host) => inCrew(host, () => `/pings/${id(data.pingId)}`, 'DELETE'),
+  'crewlink:live': (_data, host) =>
+    withState(host, async (session) => {
+      const group = crewGroup.get(session);
+      if (!group) return fail('group_not_found');
+      const r = await session.api(`crew/groups/${id(group)}/live`);
+      if (!r.ok) return apiError(r);
+      const members = rows(r.body.members);
+      return ok({ members: await toCrewMembers(mediaPhone(session), members), pings: toCrewPings(r.body.pings, members) });
+    }),
+};
+
 const messageError = (r: ApiResult) => (r.status === 429 ? fail('rate_limited') : apiError(r));
 
 const NUI_HANDLERS: Record<string, Handler> = {
   ...APP_HANDLERS,
   ...COMPANY_HANDLERS,
+  ...CREW_HANDLERS,
   close: (_data, host) => {
     host.callbacks().onClose();
     return ok();

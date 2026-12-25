@@ -2,6 +2,7 @@
  * Panel behaviour tests: roleplay gating, open/close, close-all and
  * per-module error isolation. Run with `npm run test:panels`.
  */
+import { toCrewState } from '../src/lib/phoneCrew';
 import { companyDirectory, toAppRequest, toAppWork } from '../src/lib/phoneCompanies';
 import { requestEmergencyHelp } from '../src/modules/death';
 import './helpers/dom-setup';
@@ -1332,6 +1333,19 @@ await test('companies: the directory is filtered here, and a request offers only
   assert.deepEqual([work.recentRequests.length, work.ownRequests.length], [1, 0]);
   const chat = toAppRequest({ id: 'r', isMine: false, customerName: 'Sam', messages: [{ authorName: 'Sam' }, { authorName: 'Ali' }, { isMine: true }] });
   assert.deepEqual(chat.messages.map((m) => m.authorLabel), ['customer', 'company', 'you']);
+});
+
+await test('crewlink: a missing profile asks for one; a guest gets no ping button', async () => {
+  const phone = { citizenId: 'C1' };
+  const none = await toCrewState(phone, { profile: { exists: false } });
+  assert.deepEqual([none.authenticated, none.profile, none.activeGroup], [false, null, null]);
+  const state = await toCrewState(phone, {
+    profile: { exists: true, id: 'C1', displayName: 'Sam', sharing: false },
+    activeGroup: { id: 'g', role: 'guest', code: null, members: [{ id: 'C1', name: 'Sam' }], pings: [{ id: 'p', createdBy: 'C1' }] },
+    invitations: [{ id: 'h', inviterName: 'Alex' }],
+  });
+  assert.deepEqual([state.profile?.username, state.profile?.mapVisible, state.invitations[0].inviterUsername], ['Sam', false, 'Alex']);
+  assert.deepEqual([state.activeGroup?.allowMemberPings, state.activeGroup?.pings[0].creatorUsername], [false, 'Sam']);
 });
 
 console.log(`panel behaviour: ${passed} passed`);
