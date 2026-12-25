@@ -14,6 +14,7 @@ const { issueFine } = require('./fines');
 const roster = require('./mdtRoster');
 const dispatch = require('./dispatch');
 const impound = require('./mdtImpound');
+const court = require('./courtStore');
 const charges = require('./mdtCharges');
 const jail = require('./jail');
 
@@ -781,6 +782,8 @@ function warrantView(doc) {
   };
 }
 
+const OPEN_WARRANT = ['ACTIVE', 'PENDING'];
+
 async function issueWarrant(db, officer, data) {
   const reportId = requireId(data.reportId, REPORT_ID, 'report ID');
   const citizenId = requireId(data.citizenid ?? data.citizenId, CITIZEN_ID, 'citizen ID');
@@ -793,8 +796,12 @@ async function issueWarrant(db, officer, data) {
 
   const now = new Date();
   const warrantId = `war_${randomHex()}`;
+  const taken = () => fail(409, 'warrant_exists', 'This citizen already has a warrant on this report.');
+  if (await db.collection(WARRANTS).findOne({ citizenId, reportId, status: { $in: OPEN_WARRANT } })) return taken();
+  // With a judge in the server the warrant waits for them.
+  const status = (await court.judgeOnline(db)) ? 'PENDING' : 'ACTIVE';
   const result = await db.collection(WARRANTS).updateOne(
-    { citizenId, reportId, status: 'ACTIVE' },
+    { citizenId, reportId, status },
     {
       $setOnInsert: {
         warrantId,
@@ -807,12 +814,12 @@ async function issueWarrant(db, officer, data) {
     },
     { upsert: true }
   );
-  if (!result.upsertedCount) return fail(409, 'warrant_exists', 'This citizen already has an active warrant on this report.');
-  return ok({ success: true, warrantId });
+  if (!result.upsertedCount) return taken();
+  return ok({ success: true, warrantId, pending: status === 'PENDING', ...(status === 'PENDING' ? { message: 'Sent to a judge for approval.' } : {}) });
 }
 
 async function closeWarrant(db, officer, data) {
-  const filter = { status: 'ACTIVE' };
+  const filter = { status: { $in: OPEN_WARRANT } };
   if (data.warrantId != null) {
     filter.warrantId = requireId(data.warrantId, WARRANT_ID, 'warrant ID');
   } else {
@@ -955,6 +962,7 @@ const HANDLERS = {
   deleteBolo,
 
   issueWarrant,
+  sendCaseToCourt: court.sendCase,
   closeWarrant,
   getActiveWarrants: async (db) => ok(await listActiveWarrants(db)),
 
@@ -997,6 +1005,7 @@ const EVENT_KEYS = {
   updateBoloStatus: 'mdt.write',
   deleteBolo: 'mdt.write',
   sendToJail: 'mdt.write',
+  sendCaseToCourt: 'mdt.write',
   issueWarrant: 'mdt.warrant.issue',
   closeWarrant: 'mdt.warrant.issue',
   giveCitation: 'fines.issue',
