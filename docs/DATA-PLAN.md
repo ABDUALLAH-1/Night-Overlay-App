@@ -194,6 +194,38 @@ The list starts empty and staff fill it. A report copies the charge's label,
 fine and time into its own line, so editing the penal code never rewrites old
 reports. A citizen's charges are read from `mdt_reports.charges`.
 
+### Court (DOJ)
+
+Additive; no migration. A person is `{ robloxId, citizenId, name }`.
+
+**`court_cases`**: one per report and defendant while open. Charges are not
+copied: they stay on the report.
+
+| Field | Rule |
+|---|---|
+| `caseId` | unique |
+| `reportId`, `defendant`, `sentBy` | the report police sent, the accused, the officer who sent it |
+| `status`, `closedBy`, `closedAt` | `open` or `closed` |
+| `lawyer` | picked by the defendant; a lawyer sees only cases that name them |
+| `verdicts` | up to 50 `{ type, judge, months?, amount?, jailRecordId?, fineId?, note?, createdAt }`; `type` is `sentence`, `jail_reduced`, `jail_cancelled`, `fine_reduced` or `fine_cancelled` |
+| `createdAt`, `updatedAt` | dates |
+
+Indexes: `caseId` unique; `reportId, defendant.citizenId` unique while `open`;
+`status, createdAt`; `defendant.citizenId, createdAt`; `lawyer.citizenId, createdAt`.
+
+Changes to existing records:
+
+- `mdt_warrants`: `status` adds `PENDING` (waiting for a judge) and `REJECTED`;
+  `approvedBy`, `approvedAt`, `rejectedBy`, `rejectedAt`. One `PENDING` warrant
+  per report and citizen, as for `ACTIVE`.
+- `mdt_jail_records`: `source` is `mdt` or `court`. A judge's change sets
+  `originalMonths`, `revisedBy`, `revisedAt`, `caseId`; cancelling sets `releasedAt`.
+- `fines`: a judge's change sets `originalAmount`, `revisedBy`, `revisedAt`,
+  `caseId`; cancelling sets `status` `void`, and a refund is recorded in
+  `refundedAmount` and `refundedAt`.
+- `money_transfers`: a refunded fine adds a row with `from` `COURT` and `kind`
+  `refund`; the validator already allows it.
+
 ### `vehicle_impounds` (one document per impound)
 
 The history is its own collection so it never grows inside the vehicle

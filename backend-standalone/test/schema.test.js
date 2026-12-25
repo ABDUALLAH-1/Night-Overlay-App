@@ -145,6 +145,27 @@ async function runTests() {
     console.log('✓ DOT impounds and request locations are described');
   }
 
+  {
+    const added = {
+      mdt_warrants: ['approvedBy', 'approvedAt', 'rejectedBy', 'rejectedAt'],
+      mdt_jail_records: ['source', 'caseId', 'originalMonths', 'revisedBy', 'revisedAt'],
+      fines: ['originalAmount', 'revisedBy', 'revisedAt', 'caseId', 'refundedAmount', 'refundedAt'],
+    };
+    for (const [name, fields] of Object.entries(added)) {
+      const { required = [], properties } = VALIDATORS[name];
+      for (const field of fields) {
+        assert.ok(field in properties && !required.includes(field), `${name}.${field} is optional so old records stay valid`);
+      }
+    }
+    assert.ok(!VALIDATORS.mdt_warrants.required, 'old warrants have no fixed shape');
+    const perReport = INDEXES.mdt_warrants.filter(([k]) => JSON.stringify(k) === '{"reportId":1,"citizenId":1}');
+    assert.deepStrictEqual(perReport.map(([, o]) => o.partialFilterExpression.status), ['ACTIVE', 'PENDING']);
+    const open = INDEXES.court_cases.find(([k]) => 'reportId' in k)[1];
+    assert.ok(open.unique && open.partialFilterExpression.status === 'open', 'one open case per report and defendant');
+    assert.ok(INDEXES.court_cases.some(([k]) => 'lawyer.citizenId' in k), "a lawyer finds their clients' cases");
+    console.log('✓ Court cases, warrant approval and revised sentences are described');
+  }
+
   console.log('--- All schema tests passed ---');
 }
 
