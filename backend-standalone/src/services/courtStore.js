@@ -14,6 +14,7 @@ const { hasPermission, effectivePermissions, jobRemoved } = require('./permissio
 const { currentConfig } = require('./permissions/store');
 const { getAuthConfig } = require('../config');
 const erlcService = require('./erlcService');
+const logger = require('../logger');
 
 const CASES = 'court_cases';
 const WARRANTS = 'mdt_warrants';
@@ -22,6 +23,9 @@ const FINES = 'fines';
 const MAX_MONTHS = 1000;
 const LIMIT = 50;
 const MAX_VERDICTS = 50; // the schema's cap
+const SWEEP_MS = 60_000;
+/** How long a judge may be gone before waiting warrants go active. */
+const GRACE_MS = 3 * 60_000;
 
 let liveData = erlcService.fetchLiveServerData;
 /** Tests only: a stand-in for ER:LC. */
@@ -63,6 +67,54 @@ async function judgeOnline(db) {
     if (account?.activeCitizenId === character.citizenId && dojAllowed(account, character, 'mdt.warrant.approve') && !(await jailed(db, robloxId))) return true;
   }
   return false;
+}
+
+let noJudgeSince = null;
+
+/**
+ * Police are not left waiting: once no judge has been in the server for
+ * GRACE_MS, pending warrants become active. Returns how many did.
+ */
+async function sweepWarrants(db, now = Date.now()) {
+  const pending = await db.collection(WARRANTS).find({ status: 'PENDING' }).toArray();
+  if (!pending.length || (await judgeOnline(db))) {
+    noJudgeSince = null;
+    return 0;
+  }
+  noJudgeSince ??= now;
+  if (now - noJudgeSince < GRACE_MS) return 0;
+  let activated = 0;
+  for (const { warrantId } of pending) {
+    try {
+      const result = await db.collection(WARRANTS).updateOne(
+        { warrantId, status: 'PENDING' },
+        { $set: { status: 'ACTIVE', updatedAt: new Date(now) } }
+      );
+      activated += result.matchedCount;
+    } catch (err) {
+      // One that is already active for the same report and citizen stays put.
+      if (err.code !== 11000) throw err;
+    }
+  }
+  return activated;
+}
+
+/** Runs the sweep every minute. Returns a stop function. */
+function startWarrantSweep(getDb) {
+  let busy = false;
+  const timer = setInterval(async () => {
+    const db = getDb();
+    if (!db || busy) return;
+    busy = true;
+    try {
+      await sweepWarrants(db);
+    } catch (err) {
+      logger.warn('[Court] Warrant sweep failed:', { error: err.message });
+    }
+    busy = false;
+  }, SWEEP_MS);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 
 /** Police side: POST /api/mdt/action `sendCaseToCourt`. */
@@ -319,5 +371,5 @@ async function decideWarrant(db, caller, warrantId, { approve } = {}) {
 
 module.exports = {
   judgeOnline, sendCase, getMe, listCases, getCase, listLawyers, pickLawyer, sentence, changeSentence, changeFine,
-  closeCase, pendingWarrants, decideWarrant, setLiveData,
+  closeCase, pendingWarrants, decideWarrant, sweepWarrants, startWarrantSweep, setLiveData,
 };
