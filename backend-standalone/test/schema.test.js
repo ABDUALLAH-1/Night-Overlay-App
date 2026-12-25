@@ -129,9 +129,20 @@ async function runTests() {
     for (const field of ['service', 'treatedAt', 'treatedBy', 'patient']) {
       assert.ok(field in properties && !required.includes(field), `${field} is optional so police calls stay valid`);
     }
-    assert.deepStrictEqual(properties.service.enum, ['police', 'medical']);
+    assert.deepStrictEqual(properties.service.enum, ['police', 'medical', 'dot']);
     assert.ok(INDEXES.dispatch_calls.some(([k]) => 'caller.robloxId' in k), 'a call made without a phone is found by account');
     console.log('✓ Medical calls and treatment are described');
+  }
+
+  {
+    for (const [name, fields] of [['vehicle_impounds', ['department']], ['company_requests', ['coords', 'street', 'postal']]]) {
+      const { required, properties } = VALIDATORS[name];
+      for (const field of fields) {
+        assert.ok(field in properties && !required.includes(field), `${name}.${field} is optional so old records stay valid`);
+      }
+    }
+    assert.deepStrictEqual(VALIDATORS.vehicle_impounds.properties.department.enum, ['police', 'dot']);
+    console.log('✓ DOT impounds and request locations are described');
   }
 
   console.log('--- All schema tests passed ---');
