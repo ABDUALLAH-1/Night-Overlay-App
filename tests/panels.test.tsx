@@ -58,7 +58,7 @@ const civilian: Player = { items: [], police: false };
 const civilianWithKit: Player = { items: ['phone', 'radio', 'id_card'], police: false };
 const officer: Player = { items: ['phone', 'radio', 'police_badge'], police: true };
 const officerNoItems: Player = { items: [], police: true };
-const access = (p: Player) => ({ hasItem: (n: string) => p.items.includes(n), isPolice: () => p.police, isEms: () => false });
+const access = (p: Player) => ({ hasItem: (n: string) => p.items.includes(n), isPolice: () => p.police, isEms: () => false, isDot: () => false });
 
 // ─── Toast spy ──────────────────────────────────────────────────────────────
 const toasts: string[] = [];
@@ -112,10 +112,17 @@ await test('civilians are refused police modules, with the police toast', () => 
 });
 
 await test('the department key opens the EMS hub for EMS and nothing else does', () => {
-  const ems = { hasItem: () => false, isPolice: () => false, isEms: () => true };
+  const ems = { hasItem: () => false, isPolice: () => false, isEms: () => true, isDot: () => false };
   assert.equal(checkModuleAccess(getModule('emsHub'), ems), null);
   assert.ok(checkModuleAccess(getModule('mdt'), ems));
   assert.ok(checkModuleAccess(getModule('emsHub'), access(officer)));
+});
+
+await test('the department key opens the DOT MDT for DOT only', () => {
+  const dot = { hasItem: () => false, isPolice: () => false, isEms: () => false, isDot: () => true };
+  assert.equal(checkModuleAccess(getModule('dotMdt'), dot), null);
+  assert.ok(checkModuleAccess(getModule('mdt'), dot) && checkModuleAccess(getModule('emsHub'), dot));
+  assert.ok(checkModuleAccess(getModule('dotMdt'), access(officer)));
 });
 
 await test('police may open police modules; the badge still needs the badge item', () => {

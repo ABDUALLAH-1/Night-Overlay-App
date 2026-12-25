@@ -21,6 +21,8 @@ export interface ModuleRequirements {
   police?: boolean;
   /** The EMS job. */
   ems?: boolean;
+  /** The DOT job. */
+  dot?: boolean;
   /** The player must carry at least one of these inventory items. */
   anyItem?: readonly string[];
   /** A permission key the server sent (docs/ROLES-PERMISSIONS.md section 6). */
@@ -36,7 +38,7 @@ export interface ModuleManifest {
   keybind?: KeybindAction;
   requires?: ModuleRequirements;
   /** Toast shown when a rule refuses the player, per rule. */
-  denied?: { police?: DeniedMessage; ems?: DeniedMessage; item?: DeniedMessage; permission?: DeniedMessage };
+  denied?: { police?: DeniedMessage; ems?: DeniedMessage; dot?: DeniedMessage; item?: DeniedMessage; permission?: DeniedMessage };
   /** While open, the overlay takes the mouse and keyboard. */
   takesInput?: boolean;
   /** While open, the game is covered by the dark full-screen backdrop. */
@@ -113,6 +115,17 @@ export const MODULE_MANIFEST = [
     keybind: 'mdt',
     requires: { ems: true },
     denied: { ems: { title: 'systems.access_denied', description: 'systems.ems_hub_only' } },
+    takesInput: true,
+    closeWithAll: true,
+    closeOnSignOut: true,
+  },
+  {
+    id: 'dotMdt',
+    kind: 'modal',
+    title: 'modules.dotMdt',
+    keybind: 'mdt',
+    requires: { dot: true },
+    denied: { dot: { title: 'systems.access_denied', description: 'systems.dot_mdt_only' } },
     takesInput: true,
     closeWithAll: true,
     closeOnSignOut: true,
@@ -231,4 +244,4 @@ export function getModule(id: ModuleId): ModuleManifest {
  * Keybind lookup order. A legacy duplicate key keeps opening the same
  * system it always did, so this order must not change.
  */
-export const KEYBIND_ORDER: readonly ModuleId[] = ['phone', 'inventory', 'radio', 'map', 'policeHub', 'mdt', 'emsHub'];
+export const KEYBIND_ORDER: readonly ModuleId[] = ['phone', 'inventory', 'radio', 'map', 'policeHub', 'mdt', 'emsHub', 'dotMdt'];

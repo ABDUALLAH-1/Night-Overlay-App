@@ -205,10 +205,10 @@ async function postMoneyTransaction(tx: {
   return { success: true, cash, bank, fine: body.fine };
 }
 
-/** The EMS job id (backend seeds/rolesData.js). A job's label never counts. */
-export function isEmsJob(job: CharacterJob | string | undefined | null): boolean {
+/** An exact job id (backend seeds/rolesData.js). A job's label never counts. */
+function hasJobId(job: CharacterJob | string | undefined | null, id: string): boolean {
   if (!job) return false;
-  return String(typeof job === 'string' ? job : (job.name ?? '')).trim().toLowerCase() === 'ems';
+  return String(typeof job === 'string' ? job : (job.name ?? '')).trim().toLowerCase() === id;
 }
 
 /** Job ids the backend treats as police (its default POLICE_JOB_IDS). */
@@ -788,7 +788,8 @@ export const gameStore = {
   // Same rule as the backend (isPoliceJob in backend-standalone/src/middleware/auth.js):
   // exact job ids only. The server decides access; this only hides what it would refuse.
   isPolice: (): boolean => isPoliceJob(gameStore.getActiveCharacter().job),
-  isEms: (): boolean => isEmsJob(gameStore.getActiveCharacter().job),
+  isEms: (): boolean => hasJobId(gameStore.getActiveCharacter().job, 'ems'),
+  isDot: (): boolean => hasJobId(gameStore.getActiveCharacter().job, 'dot'),
 
   setJob: (job: CharacterJob | string) => {
     const char = gameStore.getActiveCharacter();
@@ -863,6 +864,7 @@ export function useGameStore() {
     hasItem: gameStore.hasItem,
     isPolice: gameStore.isPolice,
     isEms: gameStore.isEms,
+    isDot: gameStore.isDot,
     setJob: gameStore.setJob,
     toggleInventoryItem: gameStore.toggleInventoryItem,
     syncFromMongo: gameStore.syncFromMongo,

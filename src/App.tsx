@@ -59,6 +59,7 @@ export default function App() {
     hasItem,
     isPolice,
     isEms,
+    isDot,
     syncFromMongo,
     resetSession,
   } = game;
@@ -512,6 +513,7 @@ export default function App() {
       hasItem,
       isPolice,
       isEms,
+      isDot,
       can: perms.can,
       nearbyInteractive,
       panels,
@@ -520,7 +522,7 @@ export default function App() {
       requestInteraction: overlayMode.request,
       releaseInteraction: overlayMode.release,
     }),
-    [appState, hasItem, isPolice, isEms, perms.can, nearbyInteractive, panels, overlayMode, isMenuOpen]
+    [appState, hasItem, isPolice, isEms, isDot, perms.can, nearbyInteractive, panels, overlayMode, isMenuOpen]
   );
 
   // Global hotkeys from the Rust keyboard hook (fired only while the game, not
@@ -583,7 +585,7 @@ export default function App() {
 
   // Opens or toggles a module through its roleplay rules (src/modules/manifest.ts).
   const requestModule = (id: ModuleId, how: 'open' | 'toggle', options?: { silent?: boolean }) => {
-    const denied = checkModuleAccess(getModule(id), { hasItem, isPolice, isEms, can: perms.can });
+    const denied = checkModuleAccess(getModule(id), { hasItem, isPolice, isEms, isDot, can: perms.can });
     if (denied) {
       if (!options?.silent && denied.title && denied.description) {
         notify({ title: t(denied.title), description: t(denied.description), type: 'error' });

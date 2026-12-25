@@ -15,6 +15,7 @@ export interface KeybindHandlers {
   hasItem: (name: string) => boolean;
   isPolice: () => boolean;
   isEms: () => boolean;
+  isDot: () => boolean;
   can?: (key: string) => boolean;
   nearbyInteractive: InteractivePoint | null;
   panels: PanelControls;
@@ -106,7 +107,7 @@ export function runOverlaySystem(system: string, h: KeybindHandlers, t: Translat
 /**
  * In-window keys (the overlay has focus). Roleplay rules:
  * 1. Phone, radio and badge need the item in the inventory.
- * 2. Police hub and MDT need the police job, the EMS hub the EMS job.
+ * 2. Police hub and MDT need the police job, the EMS hub the EMS job, the DOT MDT the DOT job.
  * 3. [E] interacts only near an ATM or the dealership (permanently locked).
  * 4. Other keys come from settingsStore.
  * 5. Escape opens and closes the pause menu, or leaves interaction mode.
