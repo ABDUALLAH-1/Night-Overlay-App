@@ -59,6 +59,7 @@ const usable = (action) => async (db, phone, who = {}, ...args) => {
   const me = {
     ref: { robloxId: String(character.robloxId), citizenId: String(character.citizenId), name },
     job: character.job,
+    account: who.account,
     perms,
     draft: hasPermission(perms, 'news.draft') || hasPermission(perms, 'news.publish'),
     publish: hasPermission(perms, 'news.publish'),
@@ -300,6 +301,7 @@ const alertUpdate = (db, phone, me, id, input) => addLine(db, me, id, input, fal
 const alertResolve = (db, phone, me, id, input) => addLine(db, me, id, input, true);
 
 module.exports = {
+  usable,
   newsContext: usable(newsContext),
   newsList: usable(newsList),
   newsManage: usable(newsManage),

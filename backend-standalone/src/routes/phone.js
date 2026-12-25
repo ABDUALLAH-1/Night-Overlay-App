@@ -16,6 +16,9 @@ const dispatch = require('../services/dispatch');
 const media = require('../services/mediaStore');
 const apps = require('../services/phoneApps');
 const city = require('../services/cityApps');
+const ads = require('../services/advertStore');
+const crew = require('../services/crewStore');
+const companies = require('../services/companyStore');
 const { getAuthConfig } = require('../config');
 const { createRateLimiter } = require('../middleware/rateLimiter');
 
@@ -277,5 +280,64 @@ router.post(
   guard,
   phoneRoute('Alert resolve', (db, phone, req) => city.alertResolve(db, phone, who(req), req.params.id, body(req)))
 );
+
+// ---------------- CityMarkt and LocalPages (adverts, 7 days)
+const advertRoute = (method, path, label, action) =>
+  router[method](`${base}${path}`, guard, ...(method === 'post' || method === 'put' ? [publishLimit] : []), phoneRoute(label, (db, phone, req) => action(db, phone, who(req), req)));
+for (const [path, app] of [['/market', 'citymarkt'], ['/pages', 'localpages']]) {
+  advertRoute('get', `${path}/profile`, 'Advert profile', (db, phone, me) => ads.profile(db, phone, me, app));
+  advertRoute('put', `${path}/profile`, 'Advert profile save', (db, phone, me, req) => ads.saveProfile(db, phone, me, app, body(req)));
+}
+advertRoute('get', '/market', 'Listings', (db, phone, me, req) => ads.listings(db, phone, me, req.query));
+advertRoute('post', '/market', 'Listing save', (db, phone, me, req) => ads.createListing(db, phone, me, body(req)));
+advertRoute('get', '/market/own', 'Own listings', (db, phone, me) => ads.ownListings(db, phone, me));
+advertRoute('get', '/market/:id', 'Listing', (db, phone, me, req) => ads.listing(db, phone, me, req.params.id));
+advertRoute('put', '/market/:id', 'Listing change', (db, phone, me, req) => ads.updateListing(db, phone, me, req.params.id, body(req)));
+advertRoute('delete', '/market/:id', 'Listing delete', (db, phone, me, req) => ads.deleteListing(db, phone, me, req.params.id));
+advertRoute('get', '/pages', 'Posts', (db, phone, me, req) => ads.posts(db, phone, me, req.query));
+advertRoute('post', '/pages', 'Post save', (db, phone, me, req) => ads.createPost(db, phone, me, body(req)));
+advertRoute('post', '/pages/share-listing', 'Listing share', (db, phone, me, req) => ads.shareListing(db, phone, me, body(req)));
+advertRoute('get', '/pages/own', 'Own posts', (db, phone, me) => ads.ownPosts(db, phone, me));
+advertRoute('get', '/pages/:id', 'Post', (db, phone, me, req) => ads.post(db, phone, me, req.params.id));
+advertRoute('put', '/pages/:id/like', 'Post like', (db, phone, me, req) => ads.likePost(db, phone, me, req.params.id, body(req)));
+advertRoute('delete', '/pages/:id', 'Post delete', (db, phone, me, req) => ads.deletePost(db, phone, me, req.params.id));
+
+// ---------------- CrewLink
+const crewRoute = (method, path, label, action) =>
+  router[method](`${base}/crew${path}`, guard, ...(method === 'post' ? [publishLimit] : []), phoneRoute(label, (db, phone, req) => action(db, phone, who(req), req)));
+crewRoute('get', '', 'CrewLink', (db, phone, me, req) => crew.overview(db, phone, me, req.query));
+crewRoute('put', '/profile', 'CrewLink profile', (db, phone, me, req) => crew.profile(db, phone, me, body(req)));
+crewRoute('put', '/sharing', 'CrewLink sharing', (db, phone, me, req) => crew.setSharing(db, phone, me, body(req)));
+crewRoute('get', '/nearby', 'CrewLink nearby', (db, phone, me) => crew.nearby(db, phone, me));
+crewRoute('post', '/join', 'CrewLink join', (db, phone, me, req) => crew.joinByCode(db, phone, me, body(req)));
+crewRoute('post', '/groups', 'CrewLink create', (db, phone, me, req) => crew.create(db, phone, me, body(req)));
+const group = (req) => req.params.groupId;
+crewRoute('put', '/groups/:groupId', 'CrewLink rename', (db, phone, me, req) => crew.rename(db, phone, me, group(req), body(req)));
+crewRoute('delete', '/groups/:groupId', 'CrewLink delete', (db, phone, me, req) => crew.remove(db, phone, me, group(req)));
+crewRoute('get', '/groups/:groupId/live', 'CrewLink live', (db, phone, me, req) => crew.live(db, phone, me, group(req)));
+crewRoute('post', '/groups/:groupId/code', 'CrewLink code', (db, phone, me, req) => crew.rotateCode(db, phone, me, group(req)));
+crewRoute('post', '/groups/:groupId/invites', 'CrewLink invite', (db, phone, me, req) => crew.invite(db, phone, me, group(req), body(req)));
+crewRoute('post', '/groups/:groupId/answer', 'CrewLink answer', (db, phone, me, req) => crew.answerInvite(db, phone, me, group(req), body(req)));
+crewRoute('put', '/groups/:groupId/members/:citizen', 'CrewLink role', (db, phone, me, req) => crew.setRole(db, phone, me, group(req), req.params.citizen, body(req)));
+crewRoute('delete', '/groups/:groupId/members/:citizen', 'CrewLink remove', (db, phone, me, req) => crew.removeMember(db, phone, me, group(req), req.params.citizen));
+crewRoute('post', '/groups/:groupId/owner', 'CrewLink owner', (db, phone, me, req) => crew.transfer(db, phone, me, group(req), body(req)));
+crewRoute('post', '/groups/:groupId/leave', 'CrewLink leave', (db, phone, me, req) => crew.leave(db, phone, me, group(req)));
+crewRoute('post', '/groups/:groupId/pings', 'CrewLink ping', (db, phone, me, req) => crew.addPing(db, phone, me, group(req), body(req)));
+crewRoute('delete', '/groups/:groupId/pings/:pingId', 'CrewLink ping delete', (db, phone, me, req) => crew.removePing(db, phone, me, group(req), req.params.pingId));
+
+// ---------------- Companies
+const companyRoute = (method, path, label, action) =>
+  router[method](`${base}/companies${path}`, guard, ...(method === 'post' ? [sendLimit] : []), phoneRoute(label, (db, phone, req) => action(db, phone, who(req), req)));
+companyRoute('get', '', 'Companies', (db, phone, me) => companies.list(db, phone, me));
+companyRoute('get', '/work', 'Company work', (db, phone, me) => companies.context(db, phone, me));
+companyRoute('get', '/work/queue', 'Company queue', (db, phone, me, req) => companies.queue(db, phone, me, req.query));
+companyRoute('get', '/work/members', 'Company members', (db, phone, me) => companies.members(db, phone, me));
+companyRoute('get', '/requests', 'My requests', (db, phone, me, req) => companies.myRequests(db, phone, me, req.query));
+companyRoute('post', '/requests', 'Request save', (db, phone, me, req) => companies.create(db, phone, me, body(req)));
+companyRoute('get', '/requests/:id', 'Request', (db, phone, me, req) => companies.request(db, phone, me, req.params.id));
+companyRoute('get', '/requests/:id/number', 'Request number', (db, phone, me, req) => companies.callNumber(db, phone, me, req.params.id));
+companyRoute('post', '/requests/:id/:action', 'Request change', (db, phone, me, req) => companies.act(db, phone, me, req.params.id, req.params.action, body(req)));
+companyRoute('get', '/:companyId', 'Company', (db, phone, me, req) => companies.get(db, phone, me, req.params.companyId));
+companyRoute('put', '/:companyId', 'Company save', (db, phone, me, req) => companies.update(db, phone, me, req.params.companyId, body(req)));
 
 module.exports = router;
