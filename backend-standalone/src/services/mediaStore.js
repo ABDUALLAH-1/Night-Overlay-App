@@ -179,7 +179,9 @@ const owned = (db, phone, mediaId) =>
 async function read(db, phone, mediaId) {
   const media = await db.collection(MEDIA).findOne({ mediaId: String(mediaId) });
   const readable = media
-    && ((media.deviceId === phone.deviceId && !media.deletedAt) || (media.sharedWith || []).includes(phone.deviceId));
+    && (media.public
+      || (media.deviceId === phone.deviceId && !media.deletedAt)
+      || (media.sharedWith || []).includes(phone.deviceId));
   if (!readable) return NOT_FOUND();
   const expired = () => fail(410, 'media_expired', 'This file has expired.');
   if (!media.stored) return expired();
@@ -209,9 +211,12 @@ async function remove(db, phone, mediaId) {
   if (!(await owned(db, phone, mediaId))) return NOT_FOUND();
   await db.collection(MEDIA).updateOne({ mediaId: String(mediaId) }, { $set: { deletedAt: new Date(now()) } });
   const media = await db.collection(MEDIA).findOne({ mediaId: String(mediaId) });
-  if (media.stored && !(media.sharedWith || []).length) await removeFile(db, media, {});
+  if (media.stored && !media.public && !(media.sharedWith || []).length) await removeFile(db, media, {});
   return ok({});
 }
+
+/** A picture in a post: anyone may read it, and it outlives the gallery copy. */
+const publish = (db, mediaId) => db.collection(MEDIA).updateOne({ mediaId }, { $set: { public: true } });
 
 /** For sending: the phone's own file that is still there, or null. */
 async function sendable(db, phone, mediaId) {
@@ -238,6 +243,7 @@ module.exports = {
   remove: usable(remove),
   sendable,
   share,
+  publish,
   setClock,
   setSettings,
   MAX_BYTES,

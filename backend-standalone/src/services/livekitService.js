@@ -61,7 +61,8 @@ async function sendHint(room, identity, topic, message) {
     config.livekit.apiSecret
   );
   await client.sendData(room, new TextEncoder().encode(JSON.stringify(message)), livekit.DataPacket_Kind.RELIABLE, {
-    destinationIdentities: [identity],
+    // No identity: everyone in the room.
+    ...(identity ? { destinationIdentities: [identity] } : {}),
     topic,
   });
 }

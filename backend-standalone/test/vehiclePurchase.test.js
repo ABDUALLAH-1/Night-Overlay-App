@@ -33,6 +33,7 @@ function createMockDb({ characters = [], failVehicleInsert = false, failRefund =
       },
     },
     vehicles: {
+      findOne: async (filter) => store.vehicles.find((d) => matches(d, filter)) || null,
       insertOne: async (doc) => {
         if (failVehicleInsert) throw new Error('write failed');
         store.vehicles.push(doc);
@@ -114,7 +115,18 @@ async function runTests() {
     console.log('✓ Failed refund keeps original error passed');
   }
 
-  console.log('\nAll 6 vehicle purchase unit tests passed successfully!\n');
+  // Test 7: A free car is given once per character, even to two quick requests
+  {
+    const db = createMockDb({ characters: [OWNER] });
+    const claim = () => purchaseVehicle(db, { citizenId: '101', robloxId: 'r1', model: 'chevlon-captain-1992', paymentType: 'cash' });
+    const [first, second] = await Promise.all([claim(), claim()]);
+    assert.deepStrictEqual([first.status, second.body.error], [200, 'already_owned']);
+    assert.strictEqual((await claim()).body.error, 'already_owned');
+    assert.deepStrictEqual([db.store.vehicles.length, db.store.characters[0].cash], [1, 1000]);
+    console.log('✓ One of each free car passed');
+  }
+
+  console.log('\nAll 7 vehicle purchase unit tests passed successfully!\n');
 }
 
 runTests().catch((err) => {
