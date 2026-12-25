@@ -279,6 +279,7 @@ export interface TranslationSchema {
     no_owner: string;
   };
   court: {
+    my_case: string;
     tab_cases: string;
     tab_warrants: string;
     send: string;

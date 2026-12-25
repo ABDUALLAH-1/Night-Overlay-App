@@ -8,6 +8,7 @@ import { isPanelKeybind } from '@/lib/settingsStore';
 import { usePermissions } from '@/lib/permissions';
 import { useTranslation } from '@/i18n';
 import { useGameStore } from '@/lib/gameStore';
+import { MyCaseLink } from '@/components/department/MyCaseLink';
 import { SendToCourt } from './SendToCourt';
 
 /** The keys the terminal's changes can need (see public/mdt/api-shim.js). */
@@ -30,6 +31,7 @@ interface NightMDTProps {
   onClose: () => void;
   serverPort?: number;
   onFineIssued?: (fine: IssuedFine) => void;
+  onMyCase?: () => void;
 }
 
 const isText = (value: unknown, max: number): value is string =>
@@ -76,7 +78,7 @@ const isMdtFrameCloseKey = (e: KeyboardEvent) => isMdtCloseKey(e) || isPanelKeyb
  * NightMDT (Mobile Data Terminal) for Night Town RP
  * Clean, borderless police terminal interface without redundant title bars or portal navigation.
  */
-export function NightMDT({ isOpen, onClose, onFineIssued }: NightMDTProps) {
+export function NightMDT({ isOpen, onClose, onFineIssued, onMyCase }: NightMDTProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const { t } = useTranslation();
@@ -171,19 +173,23 @@ export function NightMDT({ isOpen, onClose, onFineIssued }: NightMDTProps) {
             <X className="size-3.5" />
           </Button>
 
-          {maySend && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setCourtOpen((open) => !open)}
-              aria-expanded={courtOpen}
-              className="absolute bottom-3 right-3 z-40 h-8 rounded-md bg-card/80 backdrop-blur border border-border text-xs text-muted-foreground hover:text-foreground hover:bg-card shadow-sm"
-            >
-              <Gavel className="size-3.5" />
-              {t('court.send')}
-            </Button>
-          )}
+          <div className="absolute bottom-3 right-3 z-40 flex items-center gap-2">
+            {/* Mounted only while open, so it asks again each time the terminal is shown. */}
+            {isOpen && citizenId && onMyCase && <MyCaseLink citizenId={citizenId} onOpen={onMyCase} className="h-8 bg-card/80 backdrop-blur shadow-sm" />}
+            {maySend && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setCourtOpen((open) => !open)}
+                aria-expanded={courtOpen}
+                className="h-8 rounded-md bg-card/80 backdrop-blur border border-border text-xs text-muted-foreground hover:text-foreground hover:bg-card shadow-sm"
+              >
+                <Gavel className="size-3.5" />
+                {t('court.send')}
+              </Button>
+            )}
+          </div>
           {maySend && courtOpen && citizenId && <SendToCourt citizenId={citizenId} onClose={() => setCourtOpen(false)} />}
 
           {readOnly && (

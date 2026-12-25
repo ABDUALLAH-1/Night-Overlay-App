@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { MapPin, Truck } from 'lucide-react';
 import { CallMap } from '@/components/department/CallMap';
 import { DepartmentWindow } from '@/components/department/DepartmentWindow';
+import { MyCaseLink } from '@/components/department/MyCaseLink';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { usePolled } from '@/hooks/usePolled';
@@ -252,7 +253,7 @@ function Impounds({ citizenId, onError }: ScreenProps) {
 const TABS = ['requests', 'impounds'] as const;
 
 /** The DOT department screen: tow and road work, and the impound lot it shares with the police. */
-export function NightDotMdt({ citizenId, onClose }: { citizenId: string; onClose: () => void }) {
+export function NightDotMdt({ citizenId, onClose, onMyCase }: { citizenId: string; onClose: () => void; onMyCase: () => void }) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<(typeof TABS)[number]>('requests');
   const [error, setError] = useState('');
@@ -263,11 +264,16 @@ export function NightDotMdt({ citizenId, onClose }: { citizenId: string; onClose
       icon={<Truck className="size-4 text-primary" />}
       title={t('modules.dotMdt')}
       error={error ? t(ERRORS[error] ?? 'ems.failed') : ''}
-      actions={TABS.map((name) => (
-        <Button key={name} size="sm" variant={tab === name ? 'secondary' : 'ghost'} aria-pressed={tab === name} onClick={() => setTab(name)}>
-          {t(`dot.tab_${name}`)}
-        </Button>
-      ))}
+      actions={
+        <>
+          <MyCaseLink citizenId={citizenId} onOpen={onMyCase} />
+          {TABS.map((name) => (
+            <Button key={name} size="sm" variant={tab === name ? 'secondary' : 'ghost'} aria-pressed={tab === name} onClick={() => setTab(name)}>
+              {t(`dot.tab_${name}`)}
+            </Button>
+          ))}
+        </>
+      }
       onClose={onClose}
     >
       {tab === 'requests' ? <Requests citizenId={citizenId} onError={setError} /> : <Impounds citizenId={citizenId} onError={setError} />}
