@@ -210,6 +210,27 @@ export interface TranslationSchema {
     badge_police_only: string;
     no_badge: string;
     mdt_only: string;
+    ems_hub_only: string;
+  };
+  ems: {
+    choose_service: string;
+    police: string;
+    ambulance: string;
+    no_calls: string;
+    unknown_patient: string;
+    unknown_place: string;
+    responding: string;
+    take: string;
+    drop: string;
+    treated: string;
+    not_ems: string;
+    off_duty: string;
+    jailed: string;
+    not_nearby: string;
+    self: string;
+    position_unavailable: string;
+    call_not_found: string;
+    failed: string;
   };
   modules: {
     bossMenu: string;
@@ -220,6 +241,7 @@ export interface TranslationSchema {
     radio: string;
     policeHub: string;
     mdt: string;
+    emsHub: string;
     death: string;
     badge: string;
     atm: string;
@@ -274,10 +296,10 @@ export interface TranslationSchema {
   ui: {
     death_module: {
       emergency_services_911: string;
-      no_phone: string;
       report_message: string;
       central_medical_center: string;
       you_have_been_revived_and: string;
+      treated_by: string;
     };
     atm_module: {
       withdrew_amount_successfully: string;

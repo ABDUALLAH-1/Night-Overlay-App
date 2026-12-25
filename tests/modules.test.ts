@@ -34,7 +34,8 @@ test('module ids are unique', () => {
 
 test('each keybind opens one module, and the lookup order lists exactly those', () => {
   const bound = modules.filter((m) => m.keybind);
-  const actions = bound.map((m) => m.keybind);
+  // Only the department key is shared: the player's job picks the screen.
+  const actions = bound.filter((m) => !m.requires?.ems).map((m) => m.keybind);
   assert.equal(new Set(actions).size, actions.length, 'two modules share a keybind');
   assert.deepEqual([...KEYBIND_ORDER].sort(), bound.map((m) => m.id).sort());
   for (const m of bound) assert.ok(DEFAULT_KEYBINDS[m.keybind!], `${m.id}: unknown keybind ${m.keybind}`);
@@ -43,6 +44,8 @@ test('each keybind opens one module, and the lookup order lists exactly those', 
 test('module default keys are F-keys, unique and never F9/F11/F12', () => {
   const seen = new Map<string, string>();
   for (const m of modules.filter((x) => x.keybind)) {
+    // The department key is shared on purpose: the player's job picks the screen.
+    if (m.requires?.ems) continue;
     const key = DEFAULT_KEYBINDS[m.keybind!].defaultKey;
     assert.match(key, /^F([1-9]|1[0-9]|2[0-4])$/, `${m.id}: default key ${key} is not an F-key`);
     assert.ok(!ROBLOX_RESERVED_KEYS.includes(key), `${m.id}: ${key} is reserved by Roblox`);
@@ -66,13 +69,14 @@ test('no default keybind clashes with another or uses a Roblox key', () => {
 test('every gated module has a refusal toast for each rule', () => {
   for (const m of modules) {
     if (m.requires?.police) assert.ok(m.denied?.police, `${m.id}: police rule without a toast`);
+    if (m.requires?.ems) assert.ok(m.denied?.ems, `${m.id}: ems rule without a toast`);
     if (m.requires?.anyItem?.length) assert.ok(m.denied?.item, `${m.id}: item rule without a toast`);
   }
 });
 
 test('every module string exists in English and Arabic', () => {
   for (const m of modules) {
-    const keys = [m.title, m.denied?.police?.title, m.denied?.police?.description, m.denied?.item?.title, m.denied?.item?.description];
+    const keys = [m.title, m.denied?.police?.title, m.denied?.police?.description, m.denied?.ems?.title, m.denied?.ems?.description, m.denied?.item?.title, m.denied?.item?.description];
     for (const key of keys.filter(Boolean) as string[]) {
       for (const [lang, table] of [['en', en], ['ar', ar]] as const) {
         const value = lookup(table, key);

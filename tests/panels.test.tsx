@@ -58,7 +58,7 @@ const civilian: Player = { items: [], police: false };
 const civilianWithKit: Player = { items: ['phone', 'radio', 'id_card'], police: false };
 const officer: Player = { items: ['phone', 'radio', 'police_badge'], police: true };
 const officerNoItems: Player = { items: [], police: true };
-const access = (p: Player) => ({ hasItem: (n: string) => p.items.includes(n), isPolice: () => p.police });
+const access = (p: Player) => ({ hasItem: (n: string) => p.items.includes(n), isPolice: () => p.police, isEms: () => false });
 
 // ─── Toast spy ──────────────────────────────────────────────────────────────
 const toasts: string[] = [];
@@ -109,6 +109,13 @@ await test('civilians are refused police modules, with the police toast', () => 
     assert.ok(denied, `${id} opened for a civilian`);
     assert.equal(denied!.description, getModule(id).denied!.police!.description);
   }
+});
+
+await test('the department key opens the EMS hub for EMS and nothing else does', () => {
+  const ems = { hasItem: () => false, isPolice: () => false, isEms: () => true };
+  assert.equal(checkModuleAccess(getModule('emsHub'), ems), null);
+  assert.ok(checkModuleAccess(getModule('mdt'), ems));
+  assert.ok(checkModuleAccess(getModule('emsHub'), access(officer)));
 });
 
 await test('police may open police modules; the badge still needs the badge item', () => {
@@ -866,7 +873,13 @@ await test('phone: a jailed player cannot dial; others can', async () => {
 
     dialled.length = 0;
     assert.equal((await call('calls:dial', { phoneNumber: '911' })).success, true);
-    assert.deepEqual(dialled, ['/api/phone/801/911 {}'], '911 goes to dispatch, not to a phone');
+    assert.deepEqual(dialled, [], '911 first asks police or ambulance');
+    const ambulance = [...box.querySelectorAll('button')].find((b) => b.textContent?.includes('Ambulance'))!;
+    await act(async () => {
+      ambulance.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    assert.deepEqual(dialled, ['/api/phone/801/911 {"service":"medical"}'], '911 goes to dispatch, not to a phone');
   } finally {
     globalThis.fetch = realFetch;
     permissionStore.clear();
@@ -1262,7 +1275,7 @@ await test('media: only uploads are taken from the phone app; a photo message is
   assert.equal(bars[63], '94');
 });
 
-await test('death screen: the emergency button reports 911 from the carried phone, or says why not', async () => {
+await test('death screen: the emergency button calls EMS without a phone, or says why not', async () => {
   const realFetch = globalThis.fetch;
   const posted: string[] = [];
   const told: string[] = [];
@@ -1271,20 +1284,17 @@ await test('death screen: the emergency button reports 911 from the carried phon
     posted.push(String(url));
     return new Response(JSON.stringify({ success: status === 200 }), { status });
   }) as typeof fetch;
-  const ctx = (inventory: unknown[]) => ({
+  const ctx = {
     t: (key: string) => key,
     notify: (n: { description: string }) => told.push(n.description),
-    game: { activeCharacter: { citizenId: '801', inventory } },
-  }) as unknown as Parameters<typeof requestEmergencyHelp>[0];
+    game: { activeCharacter: { citizenId: '801', inventory: [] } },
+  } as unknown as Parameters<typeof requestEmergencyHelp>[0];
   try {
-    await requestEmergencyHelp(ctx([]));
-    assert.deepEqual(posted, [], 'no phone, no report');
-    const phone = { name: 'phone', metadata: { deviceId: 'd1' } };
-    await requestEmergencyHelp(ctx([phone]));
+    await requestEmergencyHelp(ctx);
     status = 429;
-    await requestEmergencyHelp(ctx([phone]));
-    assert.equal(posted[0], '/api/phone/801/911?device=d1');
-    assert.deepEqual(told, ['ui.death_module.no_phone', 'ui.incoming_call.emergency_sent', 'ui.incoming_call.emergency_wait']);
+    await requestEmergencyHelp(ctx);
+    assert.equal(posted[0], '/api/ems/801/down');
+    assert.deepEqual(told, ['ui.incoming_call.emergency_sent', 'ui.incoming_call.emergency_wait']);
   } finally {
     globalThis.fetch = realFetch;
   }
