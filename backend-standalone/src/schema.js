@@ -130,6 +130,8 @@ const INDEXES = {
     // The same in-game call is read on every poll and stored once.
     [{ erlcKey: 1 }, { unique: true, partialFilterExpression: { erlcKey: { $type: 'string' } } }],
     [{ 'caller.deviceId': 1, createdAt: -1 }],
+    // A death screen call needs no phone, so a player's own call is found by account.
+    [{ 'caller.robloxId': 1, createdAt: -1 }],
   ],
   news_articles: [[{ articleId: 1 }, { unique: true }], [{ status: 1, publishedAt: -1 }], [{ updatedAt: -1 }]],
   citywarn_alerts: [[{ alertId: 1 }, { unique: true }], [{ status: 1, expiresAt: -1 }], [{ createdAt: -1 }]],
@@ -690,6 +692,8 @@ const VALIDATORS = {
     properties: {
       callId: str(40),
       source: { enum: ['phone', 'erlc', 'mdt'] },
+      // Who answers. Calls without it are police calls.
+      service: { enum: ['police', 'medical'] },
       erlcKey: str(40),
       team: str(40),
       code: str(20),
@@ -709,6 +713,10 @@ const VALIDATORS = {
       createdBy: officer,
       closedBy: officer,
       closedAt: date,
+      // Set once, when an EMS member marks the patient treated.
+      treatedAt: date,
+      treatedBy: officer,
+      patient: { bsonType: 'object', required: ['robloxId'], properties: { robloxId: str(25), citizenId: str(12), name: str(80) } },
       createdAt: date,
     },
   },

@@ -367,6 +367,7 @@ One board for 911 from the phone, in-game calls and calls officers create.
 |---|---|
 | `callId` | unique |
 | `source` | `phone`, `erlc` or `mdt` |
+| `service` | `police` or `medical`; missing means `police` |
 | `erlcKey` | in-game only: `<CallNumber>:<StartedAt>`, unique |
 | `team`, `code`, `title`, `message`, `priority` | `priority` 1 (red), 2 (amber) or 3 |
 | `coords`, `street`, `postal` | `coords` is `{ x, y }` as the MDT map reads it |
@@ -374,6 +375,11 @@ One board for 911 from the phone, in-game calls and calls officers create.
 | `units`, `note` | up to 50 officers; one note `{ text, author, updatedAt }` |
 | `status`, `closedBy`, `closedAt` | `open` or `closed` ("dismiss" closes it for everyone) |
 | `createdBy`, `createdAt`, `updatedAt` | `createdBy` for calls made in the MDT |
+| `treatedAt`, `treatedBy` | medical calls: set once, with the call closed; `treatedBy` is `{ robloxId, citizenId, name }` |
+| `patient` | medical calls: who was treated, `{ robloxId, citizenId, name }` |
+
+Indexes: `callId` unique; `status, createdAt`; `erlcKey` unique; `caller.deviceId,
+createdAt`; `caller.robloxId, createdAt` (a death screen call needs no phone).
 
 - In-game calls come from `EmergencyCalls=true` on the ER:LC server query
   (`Team`, `Caller`, `Position` as `[x, z]`, `StartedAt`, `CallNumber`,
