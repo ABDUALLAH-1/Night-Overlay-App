@@ -2,6 +2,10 @@
 
 Decisions the owner has made about NightOS Overlay, newest first. Each one holds until the owner changes it. Add new ones here in the PR that acts on them.
 
+## 25 December 2026
+
+**EMS, DOT and DOJ get department screens, linked to the rest of the app.** An EMS hub (medical 911 calls, map, marking a patient treated), a DOT MDT (tow and road requests, impound and release with the police's impound records) and a court laptop for DOJ (cases sent by police, warrant approval, verdicts that can change jail time or fines, lawyers see only their clients). 911 and company requests reach the right screen, with duty, radio, map and pay. One key opens the screen of the player's job. The pause menu is not touched. Built one at a time: EMS, then DOT, then DOJ.
+
 ## 24 December 2026
 
 **No fake controls.** The developer menu and map editor are for staff and the owner only, and the database reset button is gone. The display picker and the dealership's test drive, rotate and colour controls are hidden. The radio stays on its channel when closed. The emergency call says that EMS dispatch is not connected yet. Phone apps and the MDT get real infrastructure later, after a design he approves; the pause menu is left for a separate sitting.
