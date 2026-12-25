@@ -44,6 +44,10 @@ export async function toSocialPost(phone: MediaPhone, names: SocialNames, post: 
     media_type: 'photo',
     // A reply hangs under the comment it answers.
     parent_id: post.replyToId ?? null,
+    // Feather calls these by other names; a reply there is a comment on a post.
+    reply_to_id: post.parentId ?? null,
+    reply_count: Number(post.replyCount) || 0,
+    is_bookmarked: Boolean(post.isSaved),
     like_count: Number(post.likeCount) || 0,
     comment_count: Number(post.replyCount) || 0,
     view_count: 0,

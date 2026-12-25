@@ -1132,8 +1132,8 @@ const postPage = (host: PhoneHost, path: string, cursor: unknown) =>
   });
 
 /** A whole profile: the account, its counts and its posts. */
-async function profilePage(s: Social, name: string) {
-  const body = await s.call(`${PICSTAGRAM}/profile${name ? `/${id(name)}` : ''}`);
+async function profilePage(s: Social, name: string, app = PICSTAGRAM) {
+  const body = await s.call(`${app}/profile${name ? `/${id(name)}` : ''}`);
   const profile = {
     ...(await toSocialProfile(s.phone, s.names, body.account as Row)),
     followers: body.followers,
@@ -1284,6 +1284,143 @@ const PICSTAGRAM_HANDLERS: Record<string, Handler> = {
     socialDone(host, `reports/${id(data.id)}`, 'POST', { action: data.action }),
 };
 
+/** Feather: the same server rules as Picstagram, under other names. */
+const FEATHER = 'feather';
+
+const following = async (s: Social) =>
+  new Set(rows((await s.call(`${FEATHER}/connections?list=following`)).accounts).map((a) => String(a.id)));
+
+/** Posts with the follow button's state, which the server keeps apart. */
+async function featherPosts(s: Social, value: unknown) {
+  const [items, followed] = await Promise.all([posts(s, value), following(s)]);
+  return items.map((post) => ({ ...post, is_following: followed.has(post.profile_id) }));
+}
+
+async function featherPeople(s: Social, value: unknown) {
+  const [found, followed, { account }] = await Promise.all([people(s, value), following(s), s.call('apps/feather/session')]);
+  return found.map((p) => ({
+    ...p,
+    is_owner: p.id === (account as Row | null)?.id,
+    is_following: followed.has(p.id),
+    followers: 0,
+  }));
+}
+
+async function featherProfile(s: Social, name: string) {
+  const { profile, posts: page } = await profilePage(s, name, FEATHER);
+  return { profile, posts: page.items.map((post) => ({ ...post, is_following: profile.is_following })) };
+}
+
+const featherList = (host: PhoneHost, path: string) =>
+  social(host, async (s) => ({ items: await featherPosts(s, (await s.call(`${FEATHER}/${path}`)).items) }));
+
+const FEATHER_HANDLERS: Record<string, Handler> = {
+  'feather:bootstrap': (_data, host) =>
+    social(host, async (s) => {
+      const { account } = await s.call('apps/feather/session');
+      if (!account) return { onboarded: false };
+      const [own, feed] = await Promise.all([featherProfile(s, ''), s.call(`${FEATHER}/explore`)]);
+      return {
+        onboarded: true,
+        profile: own.profile,
+        feed: { items: await featherPosts(s, feed.items) },
+        suggestions: [],
+        topics: [],
+      };
+    }),
+  // The app's one form: sign in, or make the account.
+  'feather:create-profile': (data, host) =>
+    socialDone(host, `apps/feather/${data.mode === 'login' ? 'login' : 'register'}`, 'POST', {
+      username: data.handle,
+      password: data.password,
+      displayName: data.displayName,
+    }),
+  'feather:logout': (_data, host) => socialDone(host, 'apps/feather/logout', 'POST', {}),
+  'feather:update-profile': (data, host) =>
+    social(host, async (s) => {
+      const { account } = await s.call('apps/feather/session');
+      if (data.handle && data.handle !== (account as Row | null)?.username) throw new Refused('handle_locked');
+      await s.call('apps/feather/profile', 'PUT', {
+        displayName: data.displayName,
+        bio: data.bio,
+        avatarMediaId: data.avatarId || undefined,
+      });
+      return {};
+    }),
+  'feather:feed': (data, host) => featherList(host, data.mode === 'following' ? 'feed' : 'explore'),
+  'feather:explore': (data, host) =>
+    social(host, async (s) => {
+      const body = await s.call(`${FEATHER}/explore?${query({ search: data.search })}`);
+      return { posts: await featherPosts(s, body.items), profiles: await featherPeople(s, body.accounts), topics: [] };
+    }),
+  'feather:network': (data, host) =>
+    social(host, async (s) => {
+      const body = await s.call(`${FEATHER}/explore?${query({ search: data.search })}`);
+      return { results: await featherPeople(s, body.accounts), suggestions: [] };
+    }),
+  'feather:create-post': (data, host) =>
+    socialDone(host, `${FEATHER}/posts`, 'POST', {
+      kind: data.replyToId ? 'comment' : 'post',
+      parentId: data.replyToId,
+      text: data.body,
+      mediaIds: data.mediaIds,
+    }),
+  'feather:react': (data, host) =>
+    socialDone(host, `${FEATHER}/posts/${id(data.id)}/react`, 'PUT', {
+      kind: data.kind === 'bookmark' ? 'save' : data.kind,
+      active: data.active,
+    }),
+  'feather:bookmarks': (_data, host) => featherList(host, 'saved'),
+  'feather:thread': (data, host) =>
+    social(host, async (s) => {
+      const body = await s.call(`${FEATHER}/posts/${id(data.id)}`);
+      const [post] = await featherPosts(s, [body.post]);
+      return { post, replies: await featherPosts(s, body.comments) };
+    }),
+  'feather:delete': (data, host) => socialDone(host, `${FEATHER}/posts/${id(data.id)}`, 'DELETE'),
+  'feather:profile': (data, host) => social(host, (s) => featherProfile(s, username(s, data.profileId))),
+  'feather:follow': (data, host) =>
+    social(host, async (s) => {
+      await s.call(`${FEATHER}/follow`, 'PUT', { username: username(s, data.profileId), active: data.active });
+      return {};
+    }),
+  'feather:connections': (data, host) =>
+    social(host, async (s) => {
+      const body = await s.call(`${FEATHER}/connections?${query({ list: data.mode, username: username(s, data.profileId) })}`);
+      return { items: await featherPeople(s, body.accounts) };
+    }),
+  'feather:remove-connection': (data, host) =>
+    social(host, async (s) => {
+      const name = username(s, data.profileId);
+      if (data.mode === 'followers') await s.call(`${FEATHER}/followers/${id(name)}`, 'DELETE');
+      else await s.call(`${FEATHER}/follow`, 'PUT', { username: name, active: false });
+      return {};
+    }),
+  'feather:activities': (_data, host) =>
+    social(host, async (s) =>
+      Promise.all(
+        rows((await s.call(`${FEATHER}/activities`)).activities).map(async (a) => {
+          const activity = await toSocialActivity(s.phone, s.names, a);
+          return { ...activity, kind: activity.kind === 'comment' ? 'reply' : activity.kind, read: Boolean(a.read) };
+        })
+      )
+    ),
+  'feather:mark-activities': (_data, host) => socialDone(host, `${FEATHER}/activities/read`, 'PUT', {}),
+  'feather:block': (data, host) =>
+    social(host, async (s) => {
+      await s.call(`${FEATHER}/block`, 'PUT', { username: username(s, data.profileId), blocked: true });
+      return {};
+    }),
+  'feather:report': (data, host) =>
+    socialDone(host, 'reports', 'POST', {
+      app: 'feather',
+      targetType: 'post',
+      targetId: data.id,
+      reason: REPORT_REASONS[String(data.reason)] ?? 'other',
+      details: data.details,
+    }),
+};
+
 const messageError = (r: ApiResult) => (r.status === 429 ? fail('rate_limited') : apiError(r));
 
 const NUI_HANDLERS: Record<string, Handler> = {
@@ -1294,6 +1431,7 @@ const NUI_HANDLERS: Record<string, Handler> = {
   ...MARKET_HANDLERS,
   ...MAIL_HANDLERS,
   ...PICSTAGRAM_HANDLERS,
+  ...FEATHER_HANDLERS,
   close: (_data, host) => {
     host.callbacks().onClose();
     return ok();
