@@ -748,7 +748,7 @@ const COMPANY_HANDLERS: Record<string, Handler> = {
       const r = await session.api('companies/work');
       if (!r.ok) return apiError(r);
       const context = r.body.context as Row;
-      if (!context.authorized) return ok({ context: { authorized: false, unreadCount: 0 } });
+      if (!context.authorized) return ok({ context: { authorized: false, unreadCount: 0, ownRequests: [], recentRequests: [] } });
       const [company, ...lists] = await Promise.all([
         companyOf(session, context.companyId),
         ...['open', 'closed', 'mine'].map((filter) => session.api(`companies/work/queue?filter=${filter}`)),
