@@ -88,11 +88,13 @@ function applyUpdate(doc, update, inserting) {
   }
   for (const [path, value] of Object.entries(update.$addToSet || {})) {
     const list = getPath(doc, path) || [];
-    if (!list.includes(value)) setPath(doc, path, [...list, value]);
+    const same = (item) => item === value || (value && typeof value === 'object' && JSON.stringify(item) === JSON.stringify(value));
+    if (!list.some(same)) setPath(doc, path, [...list, value]);
   }
   for (const [path, value] of Object.entries(update.$pull || {})) {
     const list = getPath(doc, path);
-    if (list) setPath(doc, path, list.filter((item) => item !== value));
+    const condition = value && typeof value === 'object';
+    if (list) setPath(doc, path, list.filter((item) => (condition ? !matches(item, value) : item !== value)));
   }
   if (inserting) for (const [path, value] of Object.entries(update.$setOnInsert || {})) setPath(doc, path, value);
 }
