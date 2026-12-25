@@ -27,8 +27,13 @@ function isPinHash(value) {
 /** Hashes a 4-digit PIN. Throws on anything else. */
 async function hashPin(pin) {
   if (!isValidPin(pin)) throw new Error('hashPin: the PIN must be 4 digits');
+  return hashSecret(pin);
+}
+
+/** The same format for any password; the caller checks its rules. */
+async function hashSecret(secret) {
   const salt = crypto.randomBytes(SALT_BYTES);
-  const key = await scrypt(pin, salt, KEY_BYTES);
+  const key = await scrypt(secret, salt, KEY_BYTES);
   return `${PREFIX}$${salt.toString('base64')}$${key.toString('base64')}`;
 }
 
@@ -42,4 +47,4 @@ async function verifyPin(pin, stored) {
   return crypto.timingSafeEqual(actual, expected);
 }
 
-module.exports = { hashPin, verifyPin, isPinHash, isValidPin };
+module.exports = { hashPin, hashSecret, verifyPin, verifySecret: verifyPin, isPinHash, isValidPin };

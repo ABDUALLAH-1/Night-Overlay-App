@@ -19,6 +19,11 @@ const city = require('../services/cityApps');
 const ads = require('../services/advertStore');
 const crew = require('../services/crewStore');
 const companies = require('../services/companyStore');
+const appAccounts = require('../services/appAccounts');
+const darkChat = require('../services/darkChat');
+const social = require('../services/socialStore');
+const mail = require('../services/mailStore');
+const reports = require('../services/appReports');
 const { getAuthConfig } = require('../config');
 const { createRateLimiter } = require('../middleware/rateLimiter');
 
@@ -282,8 +287,11 @@ router.post(
 );
 
 // ---------------- CityMarkt and LocalPages (adverts, 7 days)
+const socialLimit = createRateLimiter({ windowMs: 60000, maxRequests: 60, name: 'social' });
+// Likes are tapped often, so they do not share the posting limit.
+const advertLimit = (method, path) => (path.endsWith('/like') ? [socialLimit] : method === 'post' || method === 'put' ? [publishLimit] : []);
 const advertRoute = (method, path, label, action) =>
-  router[method](`${base}${path}`, guard, ...(method === 'post' || method === 'put' ? [publishLimit] : []), phoneRoute(label, (db, phone, req) => action(db, phone, who(req), req)));
+  router[method](`${base}${path}`, guard, ...advertLimit(method, path), phoneRoute(label, (db, phone, req) => action(db, phone, who(req), req)));
 for (const [path, app] of [['/market', 'citymarkt'], ['/pages', 'localpages']]) {
   advertRoute('get', `${path}/profile`, 'Advert profile', (db, phone, me) => ads.profile(db, phone, me, app));
   advertRoute('put', `${path}/profile`, 'Advert profile save', (db, phone, me, req) => ads.saveProfile(db, phone, me, app, body(req)));
@@ -339,5 +347,65 @@ companyRoute('get', '/requests/:id/number', 'Request number', (db, phone, me, re
 companyRoute('post', '/requests/:id/:action', 'Request change', (db, phone, me, req) => companies.act(db, phone, me, req.params.id, req.params.action, body(req)));
 companyRoute('get', '/:companyId', 'Company', (db, phone, me, req) => companies.get(db, phone, me, req.params.companyId));
 companyRoute('put', '/:companyId', 'Company save', (db, phone, me, req) => companies.update(db, phone, me, req.params.companyId, body(req)));
+
+// ---------------- App accounts (Mail, Picstagram, Feather, DarkChat)
+const loginLimit = createRateLimiter({ windowMs: 60000, maxRequests: 10, name: 'app-login' });
+const appRoute = (method, path, label, action, limit) =>
+  router[method](`${base}${path}`, guard, ...(limit ? [limit] : []), phoneRoute(label, (db, phone, req) => action(db, phone, who(req), req)));
+appRoute('get', '/apps/:app/session', 'App session', (db, phone, me, req) => appAccounts.session(db, phone, me, req.params.app));
+for (const action of ['register', 'login', 'resetPassword']) {
+  const path = action === 'resetPassword' ? 'password' : action;
+  appRoute('post', `/apps/:app/${path}`, `App ${path}`, (db, phone, me, req) => appAccounts[action](db, phone, me, req.params.app, body(req)), loginLimit);
+}
+appRoute('post', '/apps/:app/logout', 'App logout', (db, phone, me, req) => appAccounts.logout(db, phone, me, req.params.app));
+appRoute('put', '/apps/:app/profile', 'App profile', (db, phone, me, req) => appAccounts.updateProfile(db, phone, me, req.params.app, body(req)));
+
+// ---------------- DarkChat
+appRoute('get', '/darkchat', 'DarkChat', (db, phone, me) => darkChat.conversations(db, phone, me));
+appRoute('post', '/darkchat', 'DarkChat start', (db, phone, me, req) => darkChat.start(db, phone, me, body(req)), sendLimit);
+appRoute('put', '/darkchat/block', 'DarkChat block', (db, phone, me, req) => darkChat.block(db, phone, me, body(req)));
+appRoute('get', '/darkchat/:id', 'DarkChat thread', (db, phone, me, req) => darkChat.thread(db, phone, me, req.params.id, req.query.before));
+appRoute('post', '/darkchat/:id', 'DarkChat send', (db, phone, me, req) => darkChat.send(db, phone, me, req.params.id, body(req)), sendLimit);
+
+// ---------------- Picstagram and Feather
+for (const app of ['picstagram', 'feather']) {
+  const s = social[app];
+  const get = (path, label, run) => appRoute('get', `/${app}${path}`, `${app} ${label}`, (db, phone, me, req) => run(db, phone, me, req));
+  const write = (method, path, label, run) => appRoute(method, `/${app}${path}`, `${app} ${label}`, (db, phone, me, req) => run(db, phone, me, req), socialLimit);
+  get('/feed', 'feed', (db, phone, me, req) => s.feed(db, phone, me, req.query));
+  get('/explore', 'explore', (db, phone, me, req) => s.explore(db, phone, me, req.query));
+  get('/saved', 'saved', (db, phone, me) => s.saved(db, phone, me));
+  get('/profile', 'own profile', (db, phone, me, req) => s.profile(db, phone, me, null, req.query));
+  get('/profile/:username', 'profile', (db, phone, me, req) => s.profile(db, phone, me, req.params.username, req.query));
+  get('/stories', 'stories', (db, phone, me) => s.stories(db, phone, me));
+  get('/connections', 'connections', (db, phone, me, req) => s.connections(db, phone, me, req.query));
+  get('/activities', 'activities', (db, phone, me) => s.activities(db, phone, me));
+  get('/posts/:id', 'post', (db, phone, me, req) => s.thread(db, phone, me, req.params.id));
+  get('/posts/:id/viewers', 'viewers', (db, phone, me, req) => s.viewers(db, phone, me, req.params.id));
+  write('post', '/posts', 'publish', (db, phone, me, req) => s.publish(db, phone, me, body(req)));
+  write('put', '/posts/:id/react', 'react', (db, phone, me, req) => s.react(db, phone, me, req.params.id, body(req)));
+  write('put', '/posts/:id/status', 'post status', (db, phone, me, req) => s.setStatus(db, phone, me, req.params.id, body(req)));
+  write('delete', '/posts/:id', 'post delete', (db, phone, me, req) => s.remove(db, phone, me, req.params.id));
+  write('put', '/follow', 'follow', (db, phone, me, req) => s.follow(db, phone, me, body(req)));
+  write('put', '/follow/respond', 'follow answer', (db, phone, me, req) => s.respondFollow(db, phone, me, body(req)));
+  write('delete', '/followers/:username', 'follower remove', (db, phone, me, req) => s.removeFollower(db, phone, me, req.params.username));
+  write('put', '/block', 'block', (db, phone, me, req) => s.block(db, phone, me, body(req)));
+  write('put', '/activities/read', 'activities read', (db, phone, me) => s.markActivities(db, phone, me));
+}
+
+// ---------------- Mail
+appRoute('get', '/mail', 'Mail', (db, phone, me, req) => mail.list(db, phone, me, req.query));
+appRoute('post', '/mail/drafts', 'Mail draft', (db, phone, me, req) => mail.saveDraft(db, phone, me, body(req)), socialLimit);
+appRoute('post', '/mail/send', 'Mail send', (db, phone, me, req) => mail.send(db, phone, me, body(req)), sendLimit);
+appRoute('post', '/mail/move', 'Mail move', (db, phone, me, req) => mail.move(db, phone, me, body(req)));
+appRoute('post', '/mail/delete', 'Mail delete', (db, phone, me, req) => mail.remove(db, phone, me, body(req)));
+appRoute('post', '/mail/mailboxes', 'Mail folder', (db, phone, me, req) => mail.saveMailbox(db, phone, me, body(req)), socialLimit);
+appRoute('delete', '/mail/mailboxes/:id', 'Mail folder delete', (db, phone, me, req) => mail.deleteMailbox(db, phone, me, req.params.id));
+appRoute('get', '/mail/messages/:id', 'Mail read', (db, phone, me, req) => mail.get(db, phone, me, req.params.id));
+
+// ---------------- Reports (players report, staff decide)
+appRoute('post', '/reports', 'Report', (db, phone, me, req) => reports.create(db, phone, me, body(req)), publishLimit);
+appRoute('get', '/reports', 'Open reports', (db, phone, me) => reports.list(db, phone, me));
+appRoute('post', '/reports/:id', 'Report decision', (db, phone, me, req) => reports.resolve(db, phone, me, req.params.id, body(req)));
 
 module.exports = router;
