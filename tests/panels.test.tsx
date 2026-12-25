@@ -2,6 +2,8 @@
  * Panel behaviour tests: roleplay gating, open/close, close-all and
  * per-module error isolation. Run with `npm run test:panels`.
  */
+import { toCrewState } from '../src/lib/phoneCrew';
+import { toAppListing, toAppMarketProfile } from '../src/lib/phoneMarket';
 import { companyDirectory, toAppRequest, toAppWork } from '../src/lib/phoneCompanies';
 import { requestEmergencyHelp } from '../src/modules/death';
 import './helpers/dom-setup';
@@ -1332,6 +1334,32 @@ await test('companies: the directory is filtered here, and a request offers only
   assert.deepEqual([work.recentRequests.length, work.ownRequests.length], [1, 0]);
   const chat = toAppRequest({ id: 'r', isMine: false, customerName: 'Sam', messages: [{ authorName: 'Sam' }, { authorName: 'Ali' }, { isMine: true }] });
   assert.deepEqual(chat.messages.map((m) => m.authorLabel), ['customer', 'company', 'you']);
+});
+
+await test('crewlink: a missing profile asks for one; a guest gets no ping button', async () => {
+  const phone = { citizenId: 'C1' };
+  const none = await toCrewState(phone, { profile: { exists: false } });
+  assert.deepEqual([none.authenticated, none.profile, none.activeGroup], [false, null, null]);
+  const state = await toCrewState(phone, {
+    profile: { exists: true, id: 'C1', displayName: 'Sam', sharing: false },
+    activeGroup: { id: 'g', role: 'guest', code: null, members: [{ id: 'C1', name: 'Sam' }], pings: [{ id: 'p', createdBy: 'C1' }] },
+    invitations: [{ id: 'h', inviterName: 'Alex' }],
+  });
+  assert.deepEqual([state.profile?.username, state.profile?.mapVisible, state.invitations[0].inviterUsername], ['Sam', false, 'Alex']);
+  assert.deepEqual([state.activeGroup?.allowMemberPings, state.activeGroup?.pings[0].creatorUsername], [false, 'Sam']);
+  const owned = await toCrewState(phone, { activeGroup: { id: 'g', role: 'owner', members: [] } });
+  assert.deepEqual([state.activeGroup?.isOwner, owned.activeGroup?.isOwner], [false, true]);
+});
+
+await test('citymarkt: the app gets its field names and no states the server lacks', async () => {
+  const phone = { citizenId: 'C1' };
+  const listing = await toAppListing(phone, { id: 'a1', condition: 'used', priceType: 'fixed', price: 500, number: '5550100', seller: { name: 'Sam' }, images: [] });
+  assert.deepEqual(
+    [listing.item_condition, listing.price_type, listing.phone_number, listing.show_phone, listing.seller_name, listing.status, listing.is_favorite],
+    ['used', 'fixed', '5550100', true, 'Sam', 'active', false]
+  );
+  const profile = await toAppMarketProfile(phone, {});
+  assert.deepEqual([profile.exists, profile.display_name], [false, '']);
 });
 
 console.log(`panel behaviour: ${passed} passed`);

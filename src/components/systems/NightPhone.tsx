@@ -16,6 +16,9 @@ import {
   type MediaPhone,
 } from '@/lib/phoneMedia';
 import { toAppArticle, toAppEvent } from '@/lib/phoneApps';
+import { toAppListing, toAppMarketProfile } from '@/lib/phoneMarket';
+import { toAppPageProfile, toAppPost } from '@/lib/phonePages';
+import { toCrewMembers, toCrewPings, toCrewState } from '@/lib/phoneCrew';
 import { companyDirectory, toAppCompany, toAppRequest, toAppWork, type Row } from '@/lib/phoneCompanies';
 import { NEW_MESSAGE_EVENT, digits, toAppConversation, toAppMessage, type Conversation } from '@/lib/phoneMessages';
 import { motion } from 'framer-motion';
@@ -782,11 +785,208 @@ const COMPANY_HANDLERS: Record<string, Handler> = {
   'companies:dial-service-line': (data, host) => callNumber(host, data.phoneNumber),
 };
 
+/** CrewLink. The app keeps which group it shows; the server is told on each read. */
+const crewGroup = new WeakMap<PhoneSession, string>();
+
+const crew = (host: PhoneHost, path: string, method = 'GET', payload?: unknown) =>
+  appCall(host, `crew${path}`, method, payload, () => ({}));
+
+/** Leaving or deleting also stops the live updates for that group. */
+const leaveCrew = (host: PhoneHost, path: string, method: string) =>
+  appCall(host, `crew${path}`, method, undefined, (_body, session) => {
+    crewGroup.delete(session);
+    return {};
+  });
+
+/** A change inside the group on screen. */
+const inCrew = (host: PhoneHost, path: (group: string) => string, method: string, payload?: unknown) =>
+  withState(host, async (session) => {
+    const group = crewGroup.get(session);
+    if (!group) return fail('group_not_found');
+    const r = await session.api(`crew/groups/${id(group)}${path(group)}`, method, payload);
+    return r.ok ? ok({}) : apiError(r);
+  });
+
+const saveCrewProfile = (host: PhoneHost, data: Row) =>
+  appCall(host, 'crew/profile', 'PUT', { displayName: data.username, avatarMediaId: data.avatarMediaId || null }, () => ({}));
+
+const CREW_HANDLERS: Record<string, Handler> = {
+  'crewlink:bootstrap': (_data, host) =>
+    withState(host, async (session) => {
+      const r = await session.api(`crew?${query({ groupId: crewGroup.get(session) })}`);
+      if (!r.ok) return apiError(r);
+      const state = await toCrewState(mediaPhone(session), r.body as Row);
+      // Forget a group that has been left, or the app keeps asking for it.
+      const active = (r.body.activeGroup as Row | null)?.id;
+      if (active) crewGroup.set(session, String(active));
+      else crewGroup.delete(session);
+      return ok(state);
+    }),
+  'crewlink:register': (data, host) => saveCrewProfile(host, data),
+  'crewlink:update-profile': async (data, host) => {
+    const saved = await saveCrewProfile(host, data);
+    return saved.success ? crew(host, '/sharing', 'PUT', { sharing: data.mapVisible !== false }) : saved;
+  },
+  'crewlink:create-group': (data, host) =>
+    appCall(host, 'crew/groups', 'POST', { name: data.name }, (b, session) => {
+      crewGroup.set(session, String(b.groupId));
+      return {};
+    }),
+  'crewlink:join-code': (data, host) =>
+    appCall(host, 'crew/join', 'POST', { code: data.code }, (b, session) => {
+      crewGroup.set(session, String(b.groupId));
+      return {};
+    }),
+  'crewlink:set-active': (data, host) =>
+    withState(host, async (session) => {
+      crewGroup.set(session, String(data.groupId));
+      return ok({});
+    }),
+  'crewlink:respond-invite': (data, host) =>
+    crew(host, `/groups/${id(data.invitationId)}/answer`, 'POST', { accepted: data.accepted === true }),
+  'crewlink:update-group': (data, host) => crew(host, `/groups/${id(data.groupId)}`, 'PUT', { name: data.name }),
+  'crewlink:delete-group': (data, host) => leaveCrew(host, `/groups/${id(data.groupId)}`, 'DELETE'),
+  'crewlink:leave': (data, host) => leaveCrew(host, `/groups/${id(data.groupId)}/leave`, 'POST'),
+  'crewlink:rotate-code': (data, host) => crew(host, `/groups/${id(data.groupId)}/code`, 'POST'),
+  'crewlink:update-member': (data, host) =>
+    crew(host, `/groups/${id(data.groupId)}/members/${id(data.profileId)}`, 'PUT', { role: data.role }),
+  'crewlink:remove-member': (data, host) => crew(host, `/groups/${id(data.groupId)}/members/${id(data.profileId)}`, 'DELETE'),
+  'crewlink:transfer-owner': (data, host) => crew(host, `/groups/${id(data.groupId)}/owner`, 'POST', { citizenId: data.profileId }),
+  'crewlink:nearby': (_data, host) =>
+    appCall(host, 'crew/nearby', 'GET', undefined, (b) =>
+      rows(b.players).map((p) => ({ source: p.citizenId, username: String(p.name ?? ''), distance: p.distance }))
+    ),
+  'crewlink:invite-nearby': (data, host) => inCrew(host, () => '/invites', 'POST', { citizenId: data.targetSource }),
+  'crewlink:create-ping': (data, host) =>
+    inCrew(host, () => '/pings', 'POST', { type: data.type, label: data.label, coords: data.coords, useCurrent: data.useCurrent }),
+  'crewlink:remove-ping': (data, host) => inCrew(host, () => `/pings/${id(data.pingId)}`, 'DELETE'),
+  'crewlink:live': (_data, host) =>
+    withState(host, async (session) => {
+      const group = crewGroup.get(session);
+      if (!group) return fail('group_not_found');
+      const r = await session.api(`crew/groups/${id(group)}/live`);
+      if (!r.ok) return apiError(r);
+      const members = rows(r.body.members);
+      return ok({ members: await toCrewMembers(mediaPhone(session), members), pings: toCrewPings(r.body.pings, members) });
+    }),
+};
+
+/** LocalPages. */
+const onePost = (host: PhoneHost, path: string, method = 'GET', payload?: unknown) =>
+  appCall(host, path, method, payload, (b, session) => (b.post ? toAppPost(mediaPhone(session), b.post as Row) : null));
+
+const postList = (host: PhoneHost, path: string) =>
+  appCall(host, path, 'GET', undefined, async (b, session) => ({
+    items: await Promise.all(rows(b.items).map((post) => toAppPost(mediaPhone(session), post))),
+  }));
+
+const pageProfile = (host: PhoneHost, method = 'GET', payload?: unknown) =>
+  appCall(host, 'pages/profile', method, payload, async (b, session) => {
+    const own = await session.api('pages/own');
+    return toAppPageProfile(mediaPhone(session), (b.profile ?? {}) as Row, rows(own.body.items).length);
+  });
+
+const PAGES_HANDLERS: Record<string, Handler> = {
+  'pages:list': (data, host) =>
+    data.saved
+      ? Promise.resolve(ok({ items: [] }))
+      : postList(host, `pages?${query({ category: data.category === 'all' ? '' : data.category, search: data.search })}`),
+  'pages:list-own': (_data, host) => postList(host, 'pages/own'),
+  'pages:get': (data, host) => onePost(host, `pages/${id(data.id)}`),
+  'pages:create': (data, host) =>
+    onePost(host, 'pages', 'POST', {
+      title: data.title,
+      body: data.body,
+      category: data.category,
+      imageMediaIds: rows(data.images).map((i) => i.id),
+    }),
+  'pages:share-citymarkt': (data, host) => onePost(host, 'pages/share-listing', 'POST', { listingId: data.listingId }),
+  'pages:react': (data, host) =>
+    appCall(host, `pages/${id(data.id)}/like`, 'PUT', { active: data.active === true }, () => ({})),
+  'pages:delete': (data, host) => appCall(host, `pages/${id(data.id)}`, 'DELETE', undefined, () => ({})),
+  'pages:profile': (_data, host) => pageProfile(host),
+  'pages:profile-save': (data, host) =>
+    pageProfile(host, 'PUT', { displayName: data.handle, bio: data.bio, avatarMediaId: data.avatarMediaId || null }),
+};
+
+/** CityMarkt. */
+const oneListing = (host: PhoneHost, path: string, method = 'GET', payload?: unknown) =>
+  appCall(host, path, method, payload, (b, session) => (b.listing ? toAppListing(mediaPhone(session), b.listing as Row) : null));
+
+const listingList = (host: PhoneHost, path: string) =>
+  appCall(host, path, 'GET', undefined, async (b, session) => ({
+    items: await Promise.all(rows(b.items).map((item) => toAppListing(mediaPhone(session), item))),
+  }));
+
+const listingPayload = (data: Row) => ({
+  title: data.title,
+  description: data.description,
+  category: data.category,
+  condition: data.condition,
+  district: data.district,
+  priceType: data.priceType,
+  price: data.price,
+  showPhone: data.showPhone,
+  imageMediaIds: rows(data.images).map((i) => i.id),
+});
+
+const marketProfile = (host: PhoneHost, method = 'GET', payload?: unknown) =>
+  appCall(host, 'market/profile', method, payload, (b, session) => toAppMarketProfile(mediaPhone(session), (b.profile ?? {}) as Row));
+
+const MARKET_HANDLERS: Record<string, Handler> = {
+  'marketplace:list': (data, host) =>
+    data.favorites
+      ? Promise.resolve(ok({ items: [] }))
+      : listingList(
+          host,
+          `market?${query({
+            category: data.category === 'all' ? '' : data.category,
+            district: data.district === 'all' ? '' : data.district,
+            search: data.search,
+            sort: data.sort,
+          })}`
+        ),
+  'marketplace:list-own': (_data, host) => listingList(host, 'market/own'),
+  'marketplace:counts': (_data, host) =>
+    appCall(host, 'market/own', 'GET', undefined, (b) => ({ active: rows(b.items).length, unread: 0 })),
+  'marketplace:get': (data, host) => oneListing(host, `market/${id(data.id)}`),
+  'marketplace:create': (data, host) => oneListing(host, 'market', 'POST', listingPayload(data)),
+  'marketplace:update': (data, host) => oneListing(host, `market/${id(data.id)}`, 'PUT', listingPayload(data)),
+  // Removing is the only change of state an advert has.
+  'marketplace:set-status': (data, host) =>
+    data.status === 'removed'
+      ? appCall(host, `market/${id(data.id)}`, 'DELETE', undefined, () => ({}))
+      : Promise.resolve(fail('request_failed')),
+  'marketplace:profile': (_data, host) => marketProfile(host),
+  'marketplace:profile-save': (data, host) =>
+    marketProfile(host, 'PUT', { displayName: data.displayName, bio: data.bio, avatarMediaId: data.avatarMediaId || null }),
+  // A plain text message to the seller's number.
+  'marketplace:send-message': (data, host) =>
+    withState(host, async (session) => {
+      const found = await session.api(`market/${id(data.listingId)}`);
+      const number = (found.body.listing as Row | undefined)?.number;
+      if (!found.ok || !number) return apiError(found);
+      const r = await session.api('messages', 'POST', { number, text: String(data.body ?? '').trim() });
+      return r.ok ? ok({}) : messageError(r);
+    }),
+  'marketplace:report': (data, host) =>
+    appCall(
+      host,
+      'reports',
+      'POST',
+      { app: 'citymarkt', targetType: 'listing', targetId: data.id, reason: data.reason, details: data.details },
+      () => ({})
+    ),
+};
+
 const messageError = (r: ApiResult) => (r.status === 429 ? fail('rate_limited') : apiError(r));
 
 const NUI_HANDLERS: Record<string, Handler> = {
   ...APP_HANDLERS,
   ...COMPANY_HANDLERS,
+  ...CREW_HANDLERS,
+  ...PAGES_HANDLERS,
+  ...MARKET_HANDLERS,
   close: (_data, host) => {
     host.callbacks().onClose();
     return ok();
