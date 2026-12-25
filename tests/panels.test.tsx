@@ -1347,6 +1347,8 @@ await test('crewlink: a missing profile asks for one; a guest gets no ping butto
   });
   assert.deepEqual([state.profile?.username, state.profile?.mapVisible, state.invitations[0].inviterUsername], ['Sam', false, 'Alex']);
   assert.deepEqual([state.activeGroup?.allowMemberPings, state.activeGroup?.pings[0].creatorUsername], [false, 'Sam']);
+  const owned = await toCrewState(phone, { activeGroup: { id: 'g', role: 'owner', members: [] } });
+  assert.deepEqual([state.activeGroup?.isOwner, owned.activeGroup?.isOwner], [false, true]);
 });
 
 await test('citymarkt: the app gets its field names and no states the server lacks', async () => {

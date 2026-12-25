@@ -38,11 +38,12 @@ export async function toCrewState(phone: MediaPhone, body: Row) {
           overheadVisible: false,
         }
       : null,
-    groups: rows(body.groups).map((g) => ({ ...g, colour: COLOUR })),
+    groups: rows(body.groups).map((g) => ({ ...g, colour: COLOUR, isOwner: g.role === 'owner' })),
     activeGroup: active
       ? {
           ...active,
           colour: COLOUR,
+          isOwner: active.role === 'owner',
           inviteCode: active.code ?? null,
           memberCount: members.length,
           // Guests only watch; everyone above them may ping.

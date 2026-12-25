@@ -791,6 +791,13 @@ const crewGroup = new WeakMap<PhoneSession, string>();
 const crew = (host: PhoneHost, path: string, method = 'GET', payload?: unknown) =>
   appCall(host, `crew${path}`, method, payload, () => ({}));
 
+/** Leaving or deleting also stops the live updates for that group. */
+const leaveCrew = (host: PhoneHost, path: string, method: string) =>
+  appCall(host, `crew${path}`, method, undefined, (_body, session) => {
+    crewGroup.delete(session);
+    return {};
+  });
+
 /** A change inside the group on screen. */
 const inCrew = (host: PhoneHost, path: (group: string) => string, method: string, payload?: unknown) =>
   withState(host, async (session) => {
@@ -809,8 +816,10 @@ const CREW_HANDLERS: Record<string, Handler> = {
       const r = await session.api(`crew?${query({ groupId: crewGroup.get(session) })}`);
       if (!r.ok) return apiError(r);
       const state = await toCrewState(mediaPhone(session), r.body as Row);
+      // Forget a group that has been left, or the app keeps asking for it.
       const active = (r.body.activeGroup as Row | null)?.id;
       if (active) crewGroup.set(session, String(active));
+      else crewGroup.delete(session);
       return ok(state);
     }),
   'crewlink:register': (data, host) => saveCrewProfile(host, data),
@@ -836,8 +845,8 @@ const CREW_HANDLERS: Record<string, Handler> = {
   'crewlink:respond-invite': (data, host) =>
     crew(host, `/groups/${id(data.invitationId)}/answer`, 'POST', { accepted: data.accepted === true }),
   'crewlink:update-group': (data, host) => crew(host, `/groups/${id(data.groupId)}`, 'PUT', { name: data.name }),
-  'crewlink:delete-group': (data, host) => crew(host, `/groups/${id(data.groupId)}`, 'DELETE'),
-  'crewlink:leave': (data, host) => crew(host, `/groups/${id(data.groupId)}/leave`, 'POST'),
+  'crewlink:delete-group': (data, host) => leaveCrew(host, `/groups/${id(data.groupId)}`, 'DELETE'),
+  'crewlink:leave': (data, host) => leaveCrew(host, `/groups/${id(data.groupId)}/leave`, 'POST'),
   'crewlink:rotate-code': (data, host) => crew(host, `/groups/${id(data.groupId)}/code`, 'POST'),
   'crewlink:update-member': (data, host) =>
     crew(host, `/groups/${id(data.groupId)}/members/${id(data.profileId)}`, 'PUT', { role: data.role }),
