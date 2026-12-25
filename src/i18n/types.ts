@@ -373,6 +373,9 @@ export interface TranslationSchema {
       hide_dev_toolbar_ctrl_shift: string;
       quit_nightos_application: string;
     };
+    companies: {
+      new_request: string;
+    };
     incoming_call: {
       emergency_sent: string;
       emergency_wait: string;

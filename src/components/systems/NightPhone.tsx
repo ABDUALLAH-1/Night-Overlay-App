@@ -764,7 +764,12 @@ const COMPANY_HANDLERS: Record<string, Handler> = {
     })),
   'companies:update-availability': (data, host) => saveCompany(host, { availability: data.availability }),
   'companies:update-profile': (data, host) =>
-    saveCompany(host, { description: data.description, locationLabel: data.locationLabel, address: data.address }),
+    saveCompany(host, {
+      number: data.number,
+      description: data.description,
+      locationLabel: data.locationLabel,
+      address: data.address,
+    }),
   'companies:update-hours': (data, host) => saveCompany(host, { hours: data.hours }),
   'companies:update-services': (data, host) =>
     saveCompany(host, { services: rows(data.services).map((s) => ({ ...s, price: s.priceText ?? '' })) }),
@@ -1238,7 +1243,9 @@ export function NightPhone({
   useEffect(() => {
     if (!isOpen) return;
     const reload = () => {
-      if (sessionRef.current?.booted) push('citywarn:changed', {});
+      if (!sessionRef.current?.booted) return;
+      push('citywarn:changed', {});
+      push('companies:changed', {});
     };
     window.addEventListener(PHONE_SIGNAL_EVENT, reload);
     return () => window.removeEventListener(PHONE_SIGNAL_EVENT, reload);

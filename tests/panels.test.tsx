@@ -1329,6 +1329,9 @@ await test('companies: the directory is filtered here, and a request offers only
   assert.deepEqual([request.actions.canClaim, request.actions.canReply, request.actions.allowedStatuses], [true, true, []]);
   const work = toAppWork({ canManage: false, newCount: 2 }, list[0], [{ status: 'waiting_customer' }], [], []);
   assert.deepEqual([work.role, work.permissions.canManageProfile, work.metrics.new, work.metrics.waiting], ['member', false, 2, 1]);
+  assert.deepEqual([work.recentRequests.length, work.ownRequests.length], [1, 0]);
+  const chat = toAppRequest({ id: 'r', isMine: false, customerName: 'Sam', messages: [{ authorName: 'Sam' }, { authorName: 'Ali' }, { isMine: true }] });
+  assert.deepEqual(chat.messages.map((m) => m.authorLabel), ['customer', 'company', 'you']);
 });
 
 console.log(`panel behaviour: ${passed} passed`);

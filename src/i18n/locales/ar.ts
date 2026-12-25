@@ -373,6 +373,9 @@ export const ar: TranslationSchema = {
       hide_dev_toolbar_ctrl_shift: 'إخفاء شريط المطور (Ctrl+Shift+D)',
       quit_nightos_application: 'إغلاق البرنامج بالكامل (Quit NightOS)',
     },
+    companies: {
+      new_request: 'فيه طلب خدمة جديد مستني',
+    },
     incoming_call: {
       emergency_sent: 'البلاغ وصل للديسباتش.',
       emergency_wait: 'بلاغات كتير. استنى دقيقة.',

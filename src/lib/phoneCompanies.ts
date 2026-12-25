@@ -56,7 +56,11 @@ export function toAppRequest(r: Row, images: { id: string; url: string }[] = [],
     // The server keeps no history of status changes, only the current one.
     events: [],
     unreadCount: 0,
-    messages: rows(r.messages).map((m, index) => ({ ...m, id: `${str(r.id)}:${index}`, authorLabel: str(m.authorName) })),
+    messages: rows(r.messages).map((m, index) => ({
+      ...m,
+      id: `${str(r.id)}:${index}`,
+      authorLabel: m.isMine ? 'you' : !r.isMine && m.authorName === r.customerName ? 'customer' : 'company',
+    })),
     actions: {
       canCall: Boolean(r.canMessage),
       canReply: Boolean(r.canMessage),
@@ -92,5 +96,8 @@ export function toAppWork(context: Row, company: Row, open: Row[], closed: Row[]
     },
     unreadCount: 0,
     callAvailable: false,
+    // The app's work page lists these and keeps them current.
+    ownRequests: mine.map((r) => toAppRequest(r, [], company)),
+    recentRequests: open.map((r) => toAppRequest(r, [], company)),
   };
 }
