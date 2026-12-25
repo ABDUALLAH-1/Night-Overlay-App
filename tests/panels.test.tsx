@@ -3,6 +3,7 @@
  * per-module error isolation. Run with `npm run test:panels`.
  */
 import { toCrewState } from '../src/lib/phoneCrew';
+import { MailIds, matchesMail, toAppMail } from '../src/lib/phoneMail';
 import { toAppListing, toAppMarketProfile } from '../src/lib/phoneMarket';
 import { companyDirectory, toAppRequest, toAppWork } from '../src/lib/phoneCompanies';
 import { requestEmergencyHelp } from '../src/modules/death';
@@ -1360,6 +1361,15 @@ await test('citymarkt: the app gets its field names and no states the server lac
   );
   const profile = await toAppMarketProfile(phone, {});
   assert.deepEqual([profile.exists, profile.display_name], [false, '']);
+});
+
+await test('mail: string ids become numbers and back, and filters apply to the page', async () => {
+  const ids = new MailIds();
+  const mail = toAppMail(ids, { id: 'mal_1', folder: 'box_9', from: { username: 'sam' }, to: ['alex'], subject: 'Hi', read: false });
+  assert.deepEqual([mail.id, mail.sender, mail.recipients, mail.folder], [1, 'sam@ifruit.com', ['alex@ifruit.com'], 'mailbox:2']);
+  assert.deepEqual([ids.str(1), ids.str('mailbox:2'), ids.str('inbox')], ['mal_1', 'box_9', 'inbox']);
+  assert.equal(matchesMail(mail, 'alex@ifruit.com', 'hi', { read: 'unread', address: 'to-me' }), true);
+  assert.equal(matchesMail(mail, 'alex@ifruit.com', 'bye'), false);
 });
 
 console.log(`panel behaviour: ${passed} passed`);

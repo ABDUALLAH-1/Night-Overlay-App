@@ -17,6 +17,7 @@ import {
 } from '@/lib/phoneMedia';
 import { toAppArticle, toAppEvent } from '@/lib/phoneApps';
 import { toAppListing, toAppMarketProfile } from '@/lib/phoneMarket';
+import { MailIds, mailAddress, mailUsername, matchesMail, toAppMail } from '@/lib/phoneMail';
 import { toAppPageProfile, toAppPost } from '@/lib/phonePages';
 import { toCrewMembers, toCrewPings, toCrewState } from '@/lib/phoneCrew';
 import { companyDirectory, toAppCompany, toAppRequest, toAppWork, type Row } from '@/lib/phoneCompanies';
@@ -456,6 +457,7 @@ function listInvoices(fines: CharacterFine[], data: NuiData) {
 // ------------------------------------------------------------
 
 interface PhoneHost {
+  mailIds: MailIds;
   character: () => CharacterData;
   callbacks: () => PhoneCallbacks;
   session: () => PhoneSession | null;
@@ -979,6 +981,100 @@ const MARKET_HANDLERS: Record<string, Handler> = {
     ),
 };
 
+/** Mail. Signing in belongs to the app, not to the Night Cloud account. */
+const APP_ERRORS: Record<string, string> = {
+  wrong_credentials: 'invalid_credentials',
+  username_taken: 'email_taken',
+  account_exists: 'email_taken',
+  account_locked: 'rate_limited',
+  account_not_found: 'recipient_not_found',
+  app_login_required: 'not_authenticated',
+};
+
+/** Like appCall, with the names the app has for the server's refusals. */
+const mailCall = (host: PhoneHost, path: string, method: string, payload: unknown, reply: (body: ApiResult['body']) => unknown) =>
+  withState(host, async (session) => {
+    const r = await session.api(path, method, payload);
+    if (r.ok) return ok(reply(r.body));
+    return fail(APP_ERRORS[String(r.body.error)] ?? String(r.body.error ?? 'request_failed'));
+  });
+
+const mailSession = (body: ApiResult['body']) => ({ email: mailAddress((body.account as Row | null)?.username) });
+
+const mailSignIn = (host: PhoneHost, action: 'login' | 'register', data: Row) =>
+  mailCall(
+    host,
+    `apps/mail/${action}`,
+    'POST',
+    { username: mailUsername(data.email), password: data.password, displayName: mailUsername(data.email) },
+    mailSession
+  );
+
+const mailList = (host: PhoneHost, folder: unknown, offset = 0) =>
+  `mail?${query({ folder: host.mailIds.str(folder), offset })}`;
+
+const mailDraft = (host: PhoneHost, data: Row) => ({
+  id: data.id ? host.mailIds.str(data.id) : (data.draftId ? host.mailIds.str(data.draftId) : undefined),
+  to: rows(data.recipients).map(mailUsername),
+  subject: data.subject,
+  body: data.body,
+});
+
+const mailOne = (host: PhoneHost, data: Row) =>
+  mailCall(host, `mail/messages/${id(host.mailIds.str(data.id))}`, 'GET', undefined, (b) => toAppMail(host.mailIds, b.message as Row));
+
+const mailMove = (host: PhoneHost, ids: unknown[], change: Row) =>
+  mailCall(host, 'mail/move', 'POST', { ids: ids.map((n) => host.mailIds.str(n)), ...change }, () => ({}));
+
+const mailErase = (host: PhoneHost, ids: unknown[]) =>
+  mailCall(host, 'mail/delete', 'POST', { ids: ids.map((n) => host.mailIds.str(n)) }, () => ({}));
+
+const MAIL_HANDLERS: Record<string, Handler> = {
+  'mail:session': (_data, host) => mailCall(host, 'apps/mail/session', 'GET', undefined, mailSession),
+  'mail:login': (data, host) => mailSignIn(host, 'login', data),
+  'mail:register': (data, host) => mailSignIn(host, 'register', data),
+  'mail:logout': (_data, host) => mailCall(host, 'apps/mail/logout', 'POST', {}, () => ({})),
+  'mail:list': (data, host) =>
+    withState(host, async (session) => {
+      const [r, me] = await Promise.all([
+        session.api(mailList(host, data.folder, Number(data.offset) || 0)),
+        session.api('apps/mail/session'),
+      ]);
+      if (!r.ok) return fail(APP_ERRORS[String(r.body.error)] ?? 'request_failed');
+      const own = mailSession(me.body).email;
+      const items = rows(r.body.messages)
+        .map((m) => toAppMail(host.mailIds, m))
+        .filter((m) => matchesMail(m, own, data.search, (data.filters ?? {}) as Row));
+      return ok({ items, hasMore: Boolean(r.body.hasMore) });
+    }),
+  // The app shows unread numbers per folder.
+  'mail:counts': (_data, host) =>
+    mailCall(host, mailList(host, 'inbox'), 'GET', undefined, (b) => ({ inbox: 0, sent: 0, drafts: 0, trash: 0, ...(b.unread as Row) })),
+  'mail:mailboxes': (_data, host) =>
+    mailCall(host, mailList(host, 'inbox'), 'GET', undefined, (b) => ({
+      mailboxes: rows(b.mailboxes).map((box) => ({ id: host.mailIds.num(box.id), name: box.name })),
+    })),
+  'mail:create-mailbox': (data, host) => mailCall(host, 'mail/mailboxes', 'POST', { name: data.name }, () => ({})),
+  'mail:delete-mailbox': (data, host) =>
+    mailCall(host, `mail/mailboxes/${id(host.mailIds.str(data.id))}`, 'DELETE', undefined, () => ({})),
+  'mail:get': (data, host) => mailOne(host, data),
+  'mail:get-draft': (data, host) => mailOne(host, data),
+  'mail:save-draft': (data, host) =>
+    mailCall(host, 'mail/drafts', 'POST', mailDraft(host, data), (b) => ({ id: host.mailIds.num(b.id) })),
+  'mail:send': (data, host) => mailCall(host, 'mail/send', 'POST', mailDraft(host, { ...data, id: undefined }), () => ({})),
+  'mail:move': (data, host) => mailMove(host, [data.id], { folder: data.mailboxId ? host.mailIds.str(data.mailboxId) : 'inbox' }),
+  'mail:set-read': (data, host) => mailMove(host, [data.id], { read: Boolean(data.read) }),
+  'mail:trash': (data, host) => mailMove(host, [data.id], { folder: 'trash' }),
+  'mail:restore': (data, host) => mailMove(host, [data.id], { folder: 'inbox' }),
+  'mail:delete-forever': (data, host) => mailErase(host, [data.id]),
+  'mail:delete-draft': (data, host) => mailErase(host, [data.id]),
+  'mail:delete-many': (data, host) =>
+    data.folder === 'trash' || data.folder === 'drafts'
+      ? mailErase(host, rows(data.ids))
+      : mailMove(host, rows(data.ids), { folder: 'trash' }),
+  'mail:empty-trash': (_data, host) => mailCall(host, 'mail/delete', 'POST', { emptyTrash: true }, () => ({})),
+};
+
 const messageError = (r: ApiResult) => (r.status === 429 ? fail('rate_limited') : apiError(r));
 
 const NUI_HANDLERS: Record<string, Handler> = {
@@ -987,6 +1083,7 @@ const NUI_HANDLERS: Record<string, Handler> = {
   ...CREW_HANDLERS,
   ...PAGES_HANDLERS,
   ...MARKET_HANDLERS,
+  ...MAIL_HANDLERS,
   close: (_data, host) => {
     host.callbacks().onClose();
     return ok();
@@ -1386,6 +1483,7 @@ export function NightPhone({
     booted: () => setBootCount((n) => n + 1),
     uploads: new Map(),
     messageMedia: new Map(),
+    mailIds: new MailIds(),
     capture: async () => {
       const take = window.nightosAPI?.takeCameraPhoto;
       const phone = containerRef.current;
