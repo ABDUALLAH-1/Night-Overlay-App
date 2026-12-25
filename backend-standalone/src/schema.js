@@ -75,6 +75,16 @@ const INDEXES = {
     [{ citizenId: 1, status: 1 }],
     // One active warrant per report and citizen, even when two issue at once.
     [{ reportId: 1, citizenId: 1 }, { unique: true, partialFilterExpression: { status: 'ACTIVE' } }],
+    // And one waiting for a judge.
+    [{ reportId: 1, citizenId: 1 }, { name: 'reportId_citizenId_pending', unique: true, partialFilterExpression: { status: 'PENDING' } }],
+  ],
+  court_cases: [
+    [{ caseId: 1 }, { unique: true }],
+    [{ reportId: 1, 'defendant.citizenId': 1 }, { unique: true, partialFilterExpression: { status: 'open' } }],
+    [{ status: 1, createdAt: -1 }],
+    [{ 'defendant.citizenId': 1, createdAt: -1 }],
+    // A lawyer lists only their clients' cases.
+    [{ 'lawyer.citizenId': 1, createdAt: -1 }],
   ],
   mdt_bolos: [
     [{ status: 1, createdAt: -1 }],
@@ -293,6 +303,13 @@ const VALIDATORS = {
       issuedBy: officer,
       createdAt: date,
       paidAt: date,
+      // Set when a judge reduces or cancels it; a cancelled fine is `void`.
+      originalAmount: int(1, 1_000_000),
+      revisedBy: officer,
+      revisedAt: date,
+      caseId: str(40),
+      refundedAmount: int(0, 1_000_000),
+      refundedAt: date,
     },
   },
   money_transfers: {
@@ -338,6 +355,55 @@ const VALIDATORS = {
       roleAdded: { bsonType: 'bool' },
       roleAddedAt: date,
       resyncDue: { bsonType: 'bool' },
+      // `court` sentences come from a judge; the rest are set when a judge changes one.
+      source: { enum: ['mdt', 'court'] },
+      caseId: str(40),
+      originalMonths: int(1, 1000),
+      revisedBy: officer,
+      revisedAt: date,
+      createdAt: date,
+    },
+  },
+  // Warrants from the old apps have other shapes, so nothing is required.
+  mdt_warrants: {
+    properties: {
+      status: { enum: ['PENDING', 'ACTIVE', 'CLOSED', 'REJECTED'] },
+      approvedBy: officer,
+      approvedAt: date,
+      rejectedBy: officer,
+      rejectedAt: date,
+    },
+  },
+  // The charges stay on the report; sentences and fines stay in their own records.
+  court_cases: {
+    required: ['caseId', 'reportId', 'defendant', 'sentBy', 'status', 'createdAt'],
+    properties: {
+      caseId: str(40),
+      reportId: str(40),
+      defendant: officer,
+      sentBy: officer,
+      status: { enum: ['open', 'closed'] },
+      lawyer: officer,
+      verdicts: {
+        bsonType: 'array',
+        maxItems: 50,
+        items: {
+          bsonType: 'object',
+          required: ['type', 'judge', 'createdAt'],
+          properties: {
+            type: { enum: ['sentence', 'jail_reduced', 'jail_cancelled', 'fine_reduced', 'fine_cancelled'] },
+            judge: officer,
+            months: int(0, 1000),
+            amount: int(0, 1_000_000),
+            jailRecordId: str(40),
+            fineId: str(64),
+            note: str(2000),
+            createdAt: date,
+          },
+        },
+      },
+      closedBy: officer,
+      closedAt: date,
       createdAt: date,
     },
   },
