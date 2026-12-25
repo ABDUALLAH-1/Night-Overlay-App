@@ -568,7 +568,7 @@ async function finishUpload(host: PhoneHost, requestId: unknown, error?: string)
   host.push(
     type,
     kind === 'photo'
-      ? { correlationId, success: true, ...toAppPhoto(media, url) }
+      ? { correlationId, success: true, media: toAppPhoto(media, url) }
       : { correlationId, success: true, memo: toAppMemo(media, url) }
   );
   return ok();
