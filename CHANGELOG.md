@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.3 (2026-12-25)
+
+### Phone
+- The phone follows the device: one active handset, several phones, and a lock on a phone taken from someone else. Items can only be given to nearby players.
+- Calls, text messages, photos, voice notes and 911 calls to the MDT dispatch board work between players.
+- Maps, Calendar, Weazel News, CityWarn, Companies, CrewLink, Local Pages, CityMarkt, Mail, Picstagram, Feather and DarkChat are connected, with staff reports for the social apps.
+- The garage shows spawned cars, and the weather comes from the game.
+
+### Other changes
+- The dealership sells ER:LC cars.
+- The death screen's emergency button sends a real 911 call.
+- The MDT offers "Detach yourself" on a dispatch call.
+- The white box behind the phone, radio and other embedded screens is gone.
+
 ## 1.0.2 (2026-12-24)
 
 ### Phone
