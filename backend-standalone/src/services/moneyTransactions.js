@@ -189,7 +189,7 @@ async function payFine(db, owner, fineId) {
  * in money_transfers. The character must belong to robloxId; returns false
  * when it does not (or no longer exists).
  */
-async function creditBank(db, { citizenId, robloxId }, amount, description) {
+async function creditBank(db, { citizenId, robloxId }, amount, description, { from = 'CITY_PAYROLL', kind = 'salary' } = {}) {
   const value = parseAmount(amount);
   if (!value || !citizenId || !robloxId) return false;
   const characters = db.collection('characters');
@@ -201,10 +201,10 @@ async function creditBank(db, { citizenId, robloxId }, amount, description) {
   );
   if (credited.matchedCount === 0) return false;
   await db.collection('money_transfers').insertOne({
-    from: 'CITY_PAYROLL',
+    from,
     to: owner.citizenId,
     amount: value,
-    kind: 'salary',
+    kind,
     description: String(description || '').slice(0, 120),
     status: 'completed',
     createdAt: new Date(),

@@ -41,6 +41,7 @@ const itemRoutes = require('./src/routes/items');
 const adminRoutes = require('./src/routes/admin');
 const emsRoutes = require('./src/routes/ems');
 const dotRoutes = require('./src/routes/dot');
+const courtRoutes = require('./src/routes/court');
 
 const app = express();
 
@@ -79,6 +80,7 @@ app.use(vehicleImageRoutes);
 app.use(adminRoutes);
 app.use(emsRoutes);
 app.use(dotRoutes);
+app.use(courtRoutes);
 
 // Catch-all 404 for undefined endpoints
 app.use((req, res) => {

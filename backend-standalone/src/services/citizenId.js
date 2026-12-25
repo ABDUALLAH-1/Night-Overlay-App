@@ -20,6 +20,7 @@ const USED_IN = [
   ['mdt_reports', 'victims.citizenId'],
   ['mdt_reports', 'charges.citizenId'],
   ['mdt_bolos', 'subjectId'],
+  ['court_cases', 'defendant.citizenId'],
 ];
 
 async function isUsed(db, citizenId) {

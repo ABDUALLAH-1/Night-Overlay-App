@@ -154,7 +154,7 @@ const sentenceListeners = new Set();
 const onSentence = (listener) => sentenceListeners.add(listener);
 
 /** Records a sentence and puts the role on. Returns the stored record. */
-async function sentence(db, { citizen, months, reportId, officer }) {
+async function sentence(db, { citizen, months, reportId, officer, source = 'mdt', caseId }) {
   const now = new Date();
   const record = {
     recordId: `jail_${crypto.randomBytes(6).toString('hex')}`,
@@ -162,7 +162,8 @@ async function sentence(db, { citizen, months, reportId, officer }) {
     ...(citizen.robloxId ? { robloxId: String(citizen.robloxId) } : {}),
     months,
     reportId,
-    source: 'mdt',
+    source,
+    ...(caseId ? { caseId } : {}),
     releaseAt: new Date(now.getTime() + months * monthMs()),
     roleStatus: 'pending',
     roleAdded: false,
@@ -180,6 +181,37 @@ async function sentence(db, { citizen, months, reportId, officer }) {
   ]);
   clearTimeout(timer);
   return db.collection(RECORDS).findOne({ recordId: record.recordId });
+}
+
+/**
+ * A judge shortens a running sentence, or cancels it with 0 months. Returns
+ * false when it has already ended. The role follows as for any release.
+ */
+async function revise(db, recordId, months, { revisedBy, caseId }) {
+  const changed = await inTurn(async () => {
+    const record = await db.collection(RECORDS).findOne({ recordId });
+    const now = new Date();
+    if (!record || record.releasedAt || !(record.releaseAt > now)) return false;
+    const releaseAt = months ? new Date(new Date(record.createdAt).getTime() + months * monthMs()) : now;
+    await save(db, record, {
+      ...(months ? { months } : {}),
+      originalMonths: record.originalMonths ?? record.months,
+      revisedBy,
+      revisedAt: now,
+      caseId,
+      releaseAt,
+      ...(releaseAt <= now ? { releasedAt: now } : {}),
+    });
+    return true;
+  });
+  if (!changed) return false;
+  let timer;
+  await Promise.race([
+    settleInTurn(db, recordId).catch((err) => logger.warn('[Jail] Change not settled:', { error: err.message })),
+    new Promise((resolve) => { timer = setTimeout(resolve, ROLE_WAIT_MS); }),
+  ]);
+  clearTimeout(timer);
+  return true;
 }
 
 /** One turn per record, so a new sentence never waits for the whole sweep. */
@@ -210,4 +242,4 @@ function startJailSweep(getDb) {
   return () => clearInterval(timer);
 }
 
-module.exports = { isJailed, sentence, sweep, startJailSweep, onSentence, setDiscord, monthMs };
+module.exports = { isJailed, sentence, revise, sweep, startJailSweep, onSentence, setDiscord, monthMs };
