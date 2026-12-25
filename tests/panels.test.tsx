@@ -17,7 +17,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast } from 'sonner';
 import { MODULE_MANIFEST, getModule, type ModuleId, type ModuleManifest } from '../src/modules/manifest';
-import { checkModuleAccess } from '../src/lib/overlaySystems';
+import { checkModuleAccess, OVERLAY_SYSTEMS } from '../src/lib/overlaySystems';
 import { runOverlaySystem, type KeybindHandlers } from '../src/hooks/useOverlayKeybinds';
 import { usePanels, type PanelControls, type PanelOpenState } from '../src/modules/usePanels';
 import { ModuleErrorBoundary } from '../src/modules/ModuleErrorBoundary';
@@ -125,6 +125,12 @@ await test('the department key opens the DOT MDT for DOT only', () => {
   assert.ok(checkModuleAccess(getModule('dotMdt'), access(officer)));
 });
 
+await test('the department key falls back to the court laptop, which anyone may open', () => {
+  assert.equal(checkModuleAccess(getModule('courtLaptop'), access(civilian)), null);
+  const order = OVERLAY_SYSTEMS.filter((s) => s.action === 'mdt').map((s) => s.id);
+  assert.equal(order.at(-1), 'courtLaptop');
+});
+
 await test('police may open police modules; the badge still needs the badge item', () => {
   assert.equal(checkModuleAccess(getModule('mdt'), access(officerNoItems)), null);
   assert.equal(checkModuleAccess(getModule('policeHub'), access(officerNoItems)), null);
@@ -157,12 +163,19 @@ await test('a keybind toggles its module open and closed', () => {
   assert.equal(panels.open.inventory, true);
 });
 
+await test('the department key opens the court laptop for a civilian', () => {
+  const panels = fakePanels();
+  runOverlaySystem('mdt', handlers(civilian, panels), t);
+  assert.equal(panels.open.mdt, false);
+  assert.equal(panels.open.courtLaptop, true);
+});
+
 await test('a refused keybind leaves the module closed and shows one toast', () => {
   const panels = fakePanels();
   toasts.length = 0;
-  runOverlaySystem('mdt', handlers(civilian, panels), t);
+  runOverlaySystem('policeHub', handlers(civilian, panels), t);
   runOverlaySystem('phone', handlers(civilian, panels), t);
-  assert.equal(panels.open.mdt, false);
+  assert.equal(panels.open.policeHub, false);
   assert.equal(panels.open.phone, false);
   assert.deepEqual(toasts, ['systems.access_denied', 'systems.inventory_title']);
 });

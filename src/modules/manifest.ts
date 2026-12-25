@@ -131,6 +131,17 @@ export const MODULE_MANIFEST = [
     closeOnSignOut: true,
   },
   {
+    id: 'courtLaptop',
+    kind: 'modal',
+    title: 'modules.courtLaptop',
+    // Last on the department key and open to everyone else: the accused picks
+    // a lawyer here, and the server decides what each caller sees.
+    keybind: 'mdt',
+    takesInput: true,
+    closeWithAll: true,
+    closeOnSignOut: true,
+  },
+  {
     id: 'death',
     kind: 'hud',
     title: 'modules.death',
@@ -244,4 +255,4 @@ export function getModule(id: ModuleId): ModuleManifest {
  * Keybind lookup order. A legacy duplicate key keeps opening the same
  * system it always did, so this order must not change.
  */
-export const KEYBIND_ORDER: readonly ModuleId[] = ['phone', 'inventory', 'radio', 'map', 'policeHub', 'mdt', 'emsHub', 'dotMdt'];
+export const KEYBIND_ORDER: readonly ModuleId[] = ['phone', 'inventory', 'radio', 'map', 'policeHub', 'mdt', 'emsHub', 'dotMdt', 'courtLaptop'];

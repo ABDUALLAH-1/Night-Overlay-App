@@ -186,7 +186,7 @@ export const DEFAULT_KEYBINDS: Record<KeybindAction, KeybindItem> = {
     defaultKey: 'F6',
     currentKey: 'F6',
     isLocked: false,
-    description: 'Open your department screen (police MDT, EMS hub or DOT MDT)',
+    description: 'Open your department screen (police MDT, EMS hub, DOT MDT or court)',
   },
 
   // Voice & Audio

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X } from 'lucide-react';
+import { Gavel, X } from 'lucide-react';
 import { useRegisterWidgetRect } from '@/hooks/useRegisterWidgetRect';
 import { useFrameCloseKeys, useFrameMessages, type FrameMessage } from '@/lib/frameBridge';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,7 @@ import { isPanelKeybind } from '@/lib/settingsStore';
 import { usePermissions } from '@/lib/permissions';
 import { useTranslation } from '@/i18n';
 import { useGameStore } from '@/lib/gameStore';
+import { SendToCourt } from './SendToCourt';
 
 /** The keys the terminal's changes can need (see public/mdt/api-shim.js). */
 const MDT_WRITE_KEYS = ['mdt.write', 'mdt.warrant.issue', 'fines.issue'];
@@ -85,6 +86,9 @@ export function NightMDT({ isOpen, onClose, onFineIssued }: NightMDTProps) {
   // here; the server still refuses what the officer may not do.
   const heldKeys = permissions.length ? MDT_WRITE_KEYS.filter(can) : null;
   const readOnly = heldKeys !== null && heldKeys.length === 0;
+
+  const [courtOpen, setCourtOpen] = useState(false);
+  const maySend = heldKeys === null || heldKeys.includes('mdt.write');
 
   useRegisterWidgetRect('mdt-window', isOpen, containerRef);
 
@@ -166,6 +170,21 @@ export function NightMDT({ isOpen, onClose, onFineIssued }: NightMDTProps) {
           >
             <X className="size-3.5" />
           </Button>
+
+          {maySend && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setCourtOpen((open) => !open)}
+              aria-expanded={courtOpen}
+              className="absolute bottom-3 right-3 z-40 h-8 rounded-md bg-card/80 backdrop-blur border border-border text-xs text-muted-foreground hover:text-foreground hover:bg-card shadow-sm"
+            >
+              <Gavel className="size-3.5" />
+              {t('court.send')}
+            </Button>
+          )}
+          {maySend && courtOpen && citizenId && <SendToCourt citizenId={citizenId} onClose={() => setCourtOpen(false)} />}
 
           {readOnly && (
             <div role="status" className="shrink-0 border-b border-border bg-amber-500/15 px-3 py-1.5 text-center text-xs text-amber-300">

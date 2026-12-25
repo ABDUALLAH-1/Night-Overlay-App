@@ -8,6 +8,7 @@ import { PoliceHubModule } from './policeHub';
 import { MdtModule } from './mdt';
 import { EmsHubModule } from './emsHub';
 import { DotMdtModule } from './dotMdt';
+import { CourtLaptopModule } from './courtLaptop';
 import { DeathModule } from './death';
 import { BadgeModule } from './badge';
 import { AtmModule } from './atm';
@@ -32,6 +33,7 @@ export const MODULE_RENDERERS: Record<ModuleId, ComponentType<ModuleRendererProp
   mdt: MdtModule,
   emsHub: EmsHubModule,
   dotMdt: DotMdtModule,
+  courtLaptop: CourtLaptopModule,
   death: DeathModule,
   badge: BadgeModule,
   atm: AtmModule,
