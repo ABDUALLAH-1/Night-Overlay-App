@@ -92,7 +92,20 @@ async function runTests() {
   assert.strictEqual((await court.decideWarrant(db, lawyer, warrant.body.warrantId, { approve: true })).status, 403);
   assert.strictEqual((await court.decideWarrant(db, judge, warrant.body.warrantId, { approve: true })).status, 200);
   assert.strictEqual((await police(db, 'getActiveWarrants', {})).body.length, 1);
+  const waiting = await police(db, 'issueWarrant', { reportId, citizenid: '5' });
+  assert.strictEqual(waiting.body.pending, true);
+  const minute = 60_000;
+  assert.strictEqual(await court.sweepWarrants(db, 0), 0); // judge present
   online = [];
+  assert.strictEqual(await court.sweepWarrants(db, 10 * minute), 0);
+  online = ['33']; // a quick reconnect starts the wait again
+  assert.strictEqual(await court.sweepWarrants(db, 11 * minute), 0);
+  online = [];
+  assert.strictEqual(await court.sweepWarrants(db, 12 * minute), 0);
+  assert.strictEqual(await court.sweepWarrants(db, 14 * minute), 0);
+  assert.strictEqual(await court.sweepWarrants(db, 15 * minute), 1);
+  assert.strictEqual((await police(db, 'getActiveWarrants', {})).body.length, 2);
+  console.log('✓ A waiting warrant goes active once the judge has been gone');
   assert.strictEqual((await police(db, 'issueWarrant', { reportId, citizenid: '4' })).body.pending, false);
   console.log('✓ A warrant waits for a judge who is in the server, else it is active at once');
 }
