@@ -7,9 +7,7 @@
 const { BOARD_MS, BOARD_SIZE, CALLS_PER_MINUTE, clean, insert, players, view } = require('./dispatch');
 const { jailed } = require('./giveRules');
 const { ownedCharacter } = require('./characterData');
-const { hasPermission, effectivePermissions, jobRemoved } = require('./permissions/engine');
-const { currentConfig } = require('./permissions/store');
-const { getAuthConfig } = require('../config');
+const { onDutyAs, inServer: serverNow, nameOf } = require('./departmentDuty');
 const erlcService = require('./erlcService');
 const livekitService = require('./livekitService');
 const logger = require('../logger');
@@ -31,31 +29,8 @@ const ok = (body) => ({ status: 200, body: { success: true, ...body } });
 const fail = (status, error, message) => ({ status, body: { success: false, error, message } });
 const NOT_OWNED = () => fail(403, 'citizen_not_found', 'The requested citizen ID does not belong to this Roblox account.');
 const NOT_FOUND = () => fail(404, 'call_not_found', 'That call is no longer open.');
-const nameOf = (c) => clean(c?.name || `${c?.firstName || ''} ${c?.lastName || ''}`.trim(), 80);
-
-const inServer = async () => {
-  const data = await liveData();
-  const teams = new Map((data?.players || []).map((e) => [String(e?.Player || '').split(':')[1]?.trim(), e.Team]));
-  return { teams, at: new Map(players(data).map((p) => [p.robloxId, p])) };
-};
-
-/** The calling medic as an officer reference, or the refusal. */
-async function medic(db, { citizenId, robloxId }) {
-  const character = await ownedCharacter(db, citizenId, robloxId);
-  if (!character) return { error: NOT_OWNED() };
-  if (await jailed(db, robloxId)) return { error: fail(403, 'jailed', 'You cannot work while jailed.') };
-  const account = await db.collection('accounts').findOne({ 'roblox.id': String(robloxId) });
-  const config = currentConfig();
-  const perms = effectivePermissions(config, { account, character, ownerDiscordIds: getAuthConfig().ownerDiscordIds });
-  if (character.job?.name !== 'ems' || jobRemoved(account, character.job) || !hasPermission(perms, 'ems.powers')) {
-    return { error: fail(403, 'not_ems', 'Only EMS members can use this.') };
-  }
-  const server = await inServer();
-  if (account?.activeCitizenId !== character.citizenId || server.teams.get(String(robloxId)) !== TEAM) {
-    return { error: fail(403, 'off_duty', 'Join the Fire team in the server to go on duty.') };
-  }
-  return { me: { robloxId: String(robloxId), citizenId: String(character.citizenId), name: nameOf(character) }, server };
-}
+const EMS = { jobId: 'ems', permission: 'ems.powers', team: TEAM, label: 'EMS' };
+const medic = (db, caller) => onDutyAs(db, caller, EMS, liveData);
 
 const openMedical = () => ({ status: 'open', service: 'medical', createdAt: { $gte: new Date(now() - BOARD_MS) } });
 
@@ -136,7 +111,7 @@ async function callFromDeathScreen(db, { citizenId, robloxId }, { message } = {}
   if (open) return ok({ callId: open.callId });
   const recent = await db.collection(CALLS).countDocuments({ ...mine, createdAt: { $gte: new Date(now() - 60000) } });
   if (recent >= CALLS_PER_MINUTE) return fail(429, 'too_many_calls', 'Wait a minute before calling 911 again.');
-  const here = (await inServer()).at.get(String(robloxId));
+  const here = (await serverNow(liveData)).at.get(String(robloxId));
   const name = nameOf(character);
   const text = clean(message, 300);
   const call = await insert(db, {

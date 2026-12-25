@@ -74,7 +74,7 @@ function view(call) {
 async function board(db) {
   const calls = await db
     .collection(CALLS)
-    .find({ status: 'open', service: { $ne: 'medical' }, createdAt: { $gte: new Date(now() - BOARD_MS) } })
+    .find({ status: 'open', service: { $nin: ['medical', 'dot'] }, createdAt: { $gte: new Date(now() - BOARD_MS) } })
     .sort({ createdAt: -1 })
     .limit(BOARD_SIZE)
     .toArray();
@@ -157,7 +157,7 @@ async function ingestEmergencyCalls(db, calls, livePlayers = []) {
             callId: newCallId(),
             source: 'erlc',
             team: clean(raw.Team, 40),
-            service: String(raw.Team).toLowerCase() === 'fire' ? 'medical' : 'police',
+            service: { fire: 'medical', dot: 'dot' }[String(raw.Team).toLowerCase()] || 'police',
             code: '911',
             title: clean(`${raw.Team || 'Emergency'} call #${number}`, 100),
             message: [name, text].filter(Boolean).join(': ').slice(0, 500),
@@ -183,12 +183,12 @@ async function ingestEmergencyCalls(db, calls, livePlayers = []) {
 
 // ------------------------------------------------------------ the MDT
 
-const findOpen = (db, id) => db.collection(CALLS).findOne({ callId: String(id ?? ''), status: 'open', service: { $ne: 'medical' } });
+const findOpen = (db, id) => db.collection(CALLS).findOne({ callId: String(id ?? ''), status: 'open', service: { $nin: ['medical', 'dot'] } });
 const NOT_FOUND = () => fail(404, 'call_not_found', 'That call is no longer open.');
 
 async function change(db, id, set, unset) {
   const result = await db.collection(CALLS).updateOne(
-    { callId: String(id ?? ''), status: 'open', service: { $ne: 'medical' } },
+    { callId: String(id ?? ''), status: 'open', service: { $nin: ['medical', 'dot'] } },
     { $set: { ...set, updatedAt: new Date(now()) }, ...(unset ? { $unset: unset } : {}) }
   );
   return result.matchedCount ? ok({ success: true }) : NOT_FOUND();

@@ -82,7 +82,8 @@ async function runTests() {
     assert.strictEqual(engine.isDutyTeam('Sheriff'), true);
     assert.strictEqual(engine.isDutyTeam('Fire'), true);
     assert.strictEqual(engine.isDutyTeam('Civilian'), false);
-    assert.strictEqual(engine.isDutyTeam('DOT'), false);
+    assert.strictEqual(engine.isDutyTeam('DOT'), true);
+    assert.strictEqual(engine.getPayRate('DOT'), 6);
 
     assert.strictEqual(engine.getPayRate('Police'), 7); // $420/hr
     assert.strictEqual(engine.getPayRate('Fire'), 6);   // $360/hr

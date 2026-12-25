@@ -11,6 +11,7 @@ const { usable } = require('./cityApps');
 const mediaStore = require('./mediaStore');
 const erlcService = require('./erlcService');
 const livekitService = require('./livekitService');
+const { players } = require('./dispatch');
 const { currentConfig } = require('./permissions/store');
 const { jobRemoved } = require('./permissions/engine');
 
@@ -225,8 +226,15 @@ async function create(db, phone, me, input) {
   }
   // The pictures are read by id, which only those who see the request learn.
   for (const mediaId of mediaIds) await mediaStore.publish(db, mediaId);
+  // DOT drives to the customer, so their place in the server is kept.
+  let place = {};
+  if (def.jobId === 'dot') {
+    const here = players(await liveData()).find((p) => p.robloxId === String(me.ref.robloxId));
+    if (here?.coords) place = { coords: here.coords, street: here.street, postal: here.postal };
+  }
   const at = new Date();
   const doc = {
+    ...place,
     requestId: newId('req'), companyId: def.jobId, ...(serviceId ? { serviceId } : {}), subject, description, mediaIds,
     customer: me.ref, status: 'new', messages: [], revision: 1, createdAt: at, updatedAt: at,
   };
@@ -355,6 +363,7 @@ async function callNumber(db, phone, me, id) {
 }
 
 module.exports = {
+  notify: ping,
   list: usable(list),
   get: usable(get),
   update: usable(update),

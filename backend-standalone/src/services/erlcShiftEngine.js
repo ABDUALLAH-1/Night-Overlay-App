@@ -11,6 +11,7 @@ const POLICE_TEAMS = new Set(['police', 'sheriff', 'state police', 'state troope
 const EMS_TEAMS = new Set(['fire', 'ems', 'medical', 'paramedic']);
 
 // Pay rates per minute ($420/hr for police = $7/min; $360/hr for EMS = $6/min)
+const DOT_TEAMS = new Set(['dot']);
 const POLICE_RATE_PER_MIN = 7;
 const EMS_RATE_PER_MIN = 6;
 const MINIMUM_SHIFT_MINUTES = 3; // Minimum 3 mins to qualify for paycheck
@@ -24,13 +25,14 @@ class ErlcShiftEngine {
   isDutyTeam(teamName) {
     if (!teamName || typeof teamName !== 'string') return false;
     const lower = teamName.toLowerCase().trim();
-    return POLICE_TEAMS.has(lower) || EMS_TEAMS.has(lower);
+    return POLICE_TEAMS.has(lower) || EMS_TEAMS.has(lower) || DOT_TEAMS.has(lower);
   }
 
   getPayRate(teamName) {
     const lower = (teamName || '').toLowerCase().trim();
     if (POLICE_TEAMS.has(lower)) return POLICE_RATE_PER_MIN;
-    if (EMS_TEAMS.has(lower)) return EMS_RATE_PER_MIN;
+    // DOT is paid like EMS.
+    if (EMS_TEAMS.has(lower) || DOT_TEAMS.has(lower)) return EMS_RATE_PER_MIN;
     return 5;
   }
 
