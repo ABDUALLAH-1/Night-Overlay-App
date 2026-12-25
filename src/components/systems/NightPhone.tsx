@@ -17,6 +17,15 @@ import {
 } from '@/lib/phoneMedia';
 import { toAppArticle, toAppEvent } from '@/lib/phoneApps';
 import { toAppListing, toAppMarketProfile } from '@/lib/phoneMarket';
+import { MailIds, mailAddress, mailUsername, matchesMail, toAppMail } from '@/lib/phoneMail';
+import {
+  REPORT_REASONS,
+  toSocialActivity,
+  toSocialPost,
+  toSocialProfile,
+  toSocialReport,
+  type SocialNames,
+} from '@/lib/phoneSocial';
 import { toAppPageProfile, toAppPost } from '@/lib/phonePages';
 import { toCrewMembers, toCrewPings, toCrewState } from '@/lib/phoneCrew';
 import { companyDirectory, toAppCompany, toAppRequest, toAppWork, type Row } from '@/lib/phoneCompanies';
@@ -456,6 +465,8 @@ function listInvoices(fines: CharacterFine[], data: NuiData) {
 // ------------------------------------------------------------
 
 interface PhoneHost {
+  mailIds: MailIds;
+  socialNames: SocialNames;
   character: () => CharacterData;
   callbacks: () => PhoneCallbacks;
   session: () => PhoneSession | null;
@@ -566,7 +577,7 @@ async function finishUpload(host: PhoneHost, requestId: unknown, error?: string)
   host.push(
     type,
     kind === 'photo'
-      ? { correlationId, success: true, ...toAppPhoto(media, url) }
+      ? { correlationId, success: true, media: toAppPhoto(media, url) }
       : { correlationId, success: true, memo: toAppMemo(media, url) }
   );
   return ok();
@@ -979,6 +990,437 @@ const MARKET_HANDLERS: Record<string, Handler> = {
     ),
 };
 
+/** Mail. Signing in belongs to the app, not to the Night Cloud account. */
+const APP_ERRORS: Record<string, string> = {
+  wrong_credentials: 'invalid_credentials',
+  username_taken: 'email_taken',
+  account_exists: 'email_taken',
+  account_locked: 'rate_limited',
+  account_not_found: 'recipient_not_found',
+  app_login_required: 'not_authenticated',
+};
+
+/** Like appCall, with the names the app has for the server's refusals. */
+const mailCall = (host: PhoneHost, path: string, method: string, payload: unknown, reply: (body: ApiResult['body']) => unknown) =>
+  withState(host, async (session) => {
+    const r = await session.api(path, method, payload);
+    if (r.ok) return ok(reply(r.body));
+    return fail(APP_ERRORS[String(r.body.error)] ?? String(r.body.error ?? 'request_failed'));
+  });
+
+const mailSession = (body: ApiResult['body']) => ({ email: mailAddress((body.account as Row | null)?.username) });
+
+const mailSignIn = (host: PhoneHost, action: 'login' | 'register', data: Row) =>
+  mailCall(
+    host,
+    `apps/mail/${action}`,
+    'POST',
+    { username: mailUsername(data.email), password: data.password, displayName: mailUsername(data.email) },
+    mailSession
+  );
+
+const mailList = (host: PhoneHost, folder: unknown, offset = 0) =>
+  `mail?${query({ folder: host.mailIds.str(folder), offset })}`;
+
+const mailDraft = (host: PhoneHost, data: Row) => ({
+  id: data.id ? host.mailIds.str(data.id) : (data.draftId ? host.mailIds.str(data.draftId) : undefined),
+  to: rows(data.recipients).map(mailUsername),
+  subject: data.subject,
+  body: data.body,
+});
+
+const mailOne = (host: PhoneHost, data: Row) =>
+  mailCall(host, `mail/messages/${id(host.mailIds.str(data.id))}`, 'GET', undefined, (b) => toAppMail(host.mailIds, b.message as Row));
+
+const mailMove = (host: PhoneHost, ids: unknown[], change: Row) =>
+  mailCall(host, 'mail/move', 'POST', { ids: ids.map((n) => host.mailIds.str(n)), ...change }, () => ({}));
+
+const mailErase = (host: PhoneHost, ids: unknown[]) =>
+  mailCall(host, 'mail/delete', 'POST', { ids: ids.map((n) => host.mailIds.str(n)) }, () => ({}));
+
+const MAIL_HANDLERS: Record<string, Handler> = {
+  'mail:session': (_data, host) => mailCall(host, 'apps/mail/session', 'GET', undefined, mailSession),
+  'mail:login': (data, host) => mailSignIn(host, 'login', data),
+  'mail:register': (data, host) => mailSignIn(host, 'register', data),
+  'mail:logout': (_data, host) => mailCall(host, 'apps/mail/logout', 'POST', {}, () => ({})),
+  'mail:list': (data, host) =>
+    withState(host, async (session) => {
+      const [r, me] = await Promise.all([
+        session.api(mailList(host, data.folder, Number(data.offset) || 0)),
+        session.api('apps/mail/session'),
+      ]);
+      if (!r.ok) return fail(APP_ERRORS[String(r.body.error)] ?? 'request_failed');
+      const own = mailSession(me.body).email;
+      const items = rows(r.body.messages)
+        .map((m) => toAppMail(host.mailIds, m))
+        .filter((m) => matchesMail(m, own, data.search, (data.filters ?? {}) as Row));
+      return ok({ items, hasMore: Boolean(r.body.hasMore) });
+    }),
+  // The app shows unread numbers per folder.
+  'mail:counts': (_data, host) =>
+    mailCall(host, mailList(host, 'inbox'), 'GET', undefined, (b) => ({ inbox: 0, sent: 0, drafts: 0, trash: 0, ...(b.unread as Row) })),
+  'mail:mailboxes': (_data, host) =>
+    mailCall(host, mailList(host, 'inbox'), 'GET', undefined, (b) => ({
+      mailboxes: rows(b.mailboxes).map((box) => ({ id: host.mailIds.num(box.id), name: box.name })),
+    })),
+  'mail:create-mailbox': (data, host) => mailCall(host, 'mail/mailboxes', 'POST', { name: data.name }, () => ({})),
+  'mail:delete-mailbox': (data, host) =>
+    mailCall(host, `mail/mailboxes/${id(host.mailIds.str(data.id))}`, 'DELETE', undefined, () => ({})),
+  'mail:get': (data, host) => mailOne(host, data),
+  'mail:get-draft': (data, host) => mailOne(host, data),
+  'mail:save-draft': (data, host) =>
+    mailCall(host, 'mail/drafts', 'POST', mailDraft(host, data), (b) => ({ id: host.mailIds.num(b.id) })),
+  'mail:send': (data, host) => mailCall(host, 'mail/send', 'POST', mailDraft(host, { ...data, id: undefined }), () => ({})),
+  'mail:move': (data, host) => mailMove(host, [data.id], { folder: data.mailboxId ? host.mailIds.str(data.mailboxId) : 'inbox' }),
+  'mail:set-read': (data, host) => mailMove(host, [data.id], { read: Boolean(data.read) }),
+  'mail:trash': (data, host) => mailMove(host, [data.id], { folder: 'trash' }),
+  'mail:restore': (data, host) => mailMove(host, [data.id], { folder: 'inbox' }),
+  'mail:delete-forever': (data, host) => mailErase(host, [data.id]),
+  'mail:delete-draft': (data, host) => mailErase(host, [data.id]),
+  'mail:delete-many': (data, host) =>
+    data.folder === 'trash' || data.folder === 'drafts'
+      ? mailErase(host, rows(data.ids))
+      : mailMove(host, rows(data.ids), { folder: 'trash' }),
+  'mail:empty-trash': (_data, host) => mailCall(host, 'mail/delete', 'POST', { emptyTrash: true }, () => ({})),
+};
+
+/** Picstagram. */
+const SOCIAL_ERRORS: Record<string, string> = {
+  wrong_credentials: 'invalid_credentials',
+  account_locked: 'invalid_credentials',
+  username_taken: 'handle_taken',
+  account_exists: 'already_registered',
+  account_not_found: 'profile_not_found',
+  comments_off: 'comments_disabled',
+};
+
+/** Runs as the app's signed-in account; `work` gets a caller that throws the refusal. */
+type Social = {
+  call: (path: string, method?: string, payload?: unknown) => Promise<ApiResult['body']>;
+  phone: MediaPhone;
+  names: SocialNames;
+};
+class Refused extends Error {}
+const social = (host: PhoneHost, work: (s: Social) => Promise<unknown>) =>
+  withState(host, async (session) => {
+    const call: Social['call'] = async (path, method, payload) => {
+      const r = await session.api(path, method, payload);
+      if (!r.ok) throw new Refused(SOCIAL_ERRORS[String(r.body.error)] ?? String(r.body.error ?? 'request_failed'));
+      return r.body;
+    };
+    try {
+      return ok(await work({ call, phone: mediaPhone(session), names: host.socialNames }));
+    } catch (error) {
+      if (error instanceof Refused) return fail(error.message);
+      throw error;
+    }
+  });
+
+const PICSTAGRAM = 'picstagram';
+const PAGE_STEP = 20;
+
+const posts = (s: Social, value: unknown) => Promise.all(rows(value).map((p) => toSocialPost(s.phone, s.names, p)));
+const people = (s: Social, value: unknown) => Promise.all(rows(value).map((p) => toSocialProfile(s.phone, s.names, p)));
+const username = (s: Social, profileId: unknown) => s.names.get(String(profileId)) ?? '';
+
+/** A page of posts, with the offset to ask for the next one. */
+const postPage = (host: PhoneHost, path: string, cursor: unknown) =>
+  social(host, async (s) => {
+    const offset = Number(cursor) || 0;
+    const body = await s.call(`${path}?${query({ offset })}`);
+    return { items: await posts(s, body.items), nextCursor: body.hasMore ? offset + PAGE_STEP : null };
+  });
+
+/** A whole profile: the account, its counts and its posts. */
+async function profilePage(s: Social, name: string, app = PICSTAGRAM) {
+  const body = await s.call(`${app}/profile${name ? `/${id(name)}` : ''}`);
+  const profile = {
+    ...(await toSocialProfile(s.phone, s.names, body.account as Row)),
+    followers: body.followers,
+    following: body.following,
+    post_count: body.postCount,
+    is_owner: body.isMe,
+    is_following: body.isFollowing,
+    is_requested: body.isRequested,
+  };
+  return { profile, posts: { items: await posts(s, body.items) } };
+}
+
+const socialDone = (host: PhoneHost, path: string, method: string, payload?: unknown) =>
+  social(host, async (s) => {
+    await s.call(path, method, payload);
+    return {};
+  });
+
+const socialPublish = (host: PhoneHost, payload: Row) =>
+  social(host, async (s) => toSocialPost(s.phone, s.names, (await s.call(`${PICSTAGRAM}/posts`, 'POST', payload)).post as Row));
+
+const react = (host: PhoneHost, postId: unknown, kind: string, active: boolean) =>
+  socialDone(host, `${PICSTAGRAM}/posts/${id(postId)}/react`, 'PUT', { kind, active });
+
+const PICSTAGRAM_HANDLERS: Record<string, Handler> = {
+  'picstagram:bootstrap': (_data, host) =>
+    social(host, async (s) => {
+      const { account } = await s.call('apps/picstagram/session');
+      if (!account) return { authenticated: false, isAdmin: false, profile: null, feed: { items: [], nextCursor: null } };
+      const [own, feed, staff] = await Promise.all([
+        profilePage(s, ''),
+        s.call(`${PICSTAGRAM}/feed`),
+        // Only staff may read the reports, so asking tells us.
+        s.call('reports').then(
+          () => true,
+          () => false
+        ),
+      ]);
+      return {
+        authenticated: true,
+        isAdmin: staff,
+        profile: own.profile,
+        feed: { items: await posts(s, feed.items), nextCursor: feed.hasMore ? PAGE_STEP : null },
+      };
+    }),
+  'picstagram:login': (data, host) =>
+    socialDone(host, 'apps/picstagram/login', 'POST', { username: data.handle, password: data.password }),
+  'picstagram:register': (data, host) =>
+    socialDone(host, 'apps/picstagram/register', 'POST', {
+      username: data.handle,
+      password: data.password,
+      displayName: data.displayName,
+    }),
+  'picstagram:logout': (_data, host) => socialDone(host, 'apps/picstagram/logout', 'POST', {}),
+  'picstagram:feed': (data, host) => postPage(host, `${PICSTAGRAM}/feed`, data.cursor),
+  'picstagram:explore': (data, host) => postPage(host, `${PICSTAGRAM}/explore`, data.cursor),
+  'picstagram:search': (data, host) =>
+    social(host, async (s) => {
+      const body = await s.call(`${PICSTAGRAM}/explore?${query({ search: data.search })}`);
+      return { posts: await posts(s, body.items), profiles: await people(s, body.accounts) };
+    }),
+  'picstagram:saved': (_data, host) => postPage(host, `${PICSTAGRAM}/saved`, 0),
+  'picstagram:profile': (data, host) => social(host, (s) => profilePage(s, username(s, data.profileId))),
+  'picstagram:update-profile': (data, host) =>
+    social(host, async (s) => {
+      const { account } = await s.call('apps/picstagram/session');
+      if (data.handle && data.handle !== (account as Row | null)?.username) throw new Refused('handle_locked');
+      await s.call('apps/picstagram/profile', 'PUT', {
+        displayName: data.displayName,
+        bio: data.bio,
+        private: data.private,
+        avatarMediaId: data.avatarMediaId || undefined,
+      });
+      return (await profilePage(s, '')).profile;
+    }),
+  'picstagram:post': (data, host) =>
+    social(host, async (s) => toSocialPost(s.phone, s.names, (await s.call(`${PICSTAGRAM}/posts/${id(data.id)}`)).post as Row)),
+  'picstagram:publish-post': (data, host) =>
+    socialPublish(host, {
+      kind: 'post',
+      text: data.caption,
+      location: data.location,
+      mediaIds: data.mediaIds,
+      commentsEnabled: data.commentsEnabled,
+    }),
+  'picstagram:publish-story': (data, host) =>
+    socialPublish(host, { kind: 'story', text: data.body, mediaIds: [data.mediaId] }),
+  'picstagram:set-post-status': (data, host) =>
+    socialDone(host, `${PICSTAGRAM}/posts/${id(data.id)}/status`, 'PUT', { status: data.status }),
+  'picstagram:react': (data, host) => react(host, data.id, data.kind === 'saved' ? 'save' : String(data.kind), Boolean(data.active)),
+  'picstagram:comments': (data, host) =>
+    social(host, async (s) => posts(s, (await s.call(`${PICSTAGRAM}/posts/${id(data.id)}`)).comments)),
+  'picstagram:comment': (data, host) =>
+    socialPublish(host, { kind: 'comment', parentId: data.id, text: data.body, replyToId: data.parentId }),
+  'picstagram:remove-comment': (data, host) => socialDone(host, `${PICSTAGRAM}/posts/${id(data.id)}`, 'DELETE'),
+  'picstagram:comment-react': (data, host) => react(host, data.id, 'like', Boolean(data.active)),
+  'picstagram:stories': (_data, host) =>
+    social(host, async (s) => posts(s, (await s.call(`${PICSTAGRAM}/stories`)).stories)),
+  'picstagram:view-story': (data, host) => react(host, data.id, 'view', true),
+  'picstagram:story-viewers': (data, host) =>
+    social(host, async (s) => people(s, (await s.call(`${PICSTAGRAM}/posts/${id(data.id)}/viewers`)).viewers)),
+  'picstagram:remove-story': (data, host) => socialDone(host, `${PICSTAGRAM}/posts/${id(data.id)}`, 'DELETE'),
+  'picstagram:follow': (data, host) =>
+    social(host, async (s) => {
+      const body = await s.call(`${PICSTAGRAM}/follow`, 'PUT', { username: username(s, data.profileId), active: data.active });
+      return { status: body.status === 'none' ? '' : body.status };
+    }),
+  'picstagram:respond-follow': (data, host) =>
+    social(host, async (s) => {
+      await s.call(`${PICSTAGRAM}/follow/respond`, 'PUT', { username: username(s, data.profileId), accepted: data.accept });
+      return {};
+    }),
+  'picstagram:connections': (data, host) =>
+    social(host, async (s) => {
+      const [{ account }, shown] = await Promise.all([
+        s.call('apps/picstagram/session'),
+        s.call(`${PICSTAGRAM}/connections?${query({ list: data.mode, username: username(s, data.profileId) })}`),
+      ]);
+      const mine = await s.call(`${PICSTAGRAM}/connections?list=following`);
+      const followed = new Set(rows(mine.accounts).map((a) => a.id));
+      return (await people(s, shown.accounts)).map((p) => ({
+        ...p,
+        is_owner: p.id === (account as Row | null)?.id,
+        is_following: followed.has(p.id),
+      }));
+    }),
+  'picstagram:activities': (_data, host) =>
+    social(host, async (s) =>
+      Promise.all(rows((await s.call(`${PICSTAGRAM}/activities`)).activities).map((a) => toSocialActivity(s.phone, s.names, a)))
+    ),
+  'picstagram:mark-activities': (_data, host) => socialDone(host, `${PICSTAGRAM}/activities/read`, 'PUT', {}),
+  'picstagram:block': (data, host) =>
+    social(host, async (s) => {
+      await s.call(`${PICSTAGRAM}/block`, 'PUT', { username: username(s, data.profileId), blocked: data.active });
+      return {};
+    }),
+  'picstagram:report': (data, host) =>
+    socialDone(host, 'reports', 'POST', {
+      app: 'picstagram',
+      targetType: data.targetType === 'profile' ? 'account' : 'post',
+      targetId: data.targetId,
+      reason: REPORT_REASONS[String(data.reason)] ?? 'other',
+      details: data.details,
+    }),
+  'picstagram:admin-reports': (_data, host) =>
+    social(host, async (s) => rows((await s.call('reports')).reports).map(toSocialReport)),
+  'picstagram:admin-resolve-report': (data, host) =>
+    socialDone(host, `reports/${id(data.id)}`, 'POST', { action: data.action }),
+};
+
+/** Feather: the same server rules as Picstagram, under other names. */
+const FEATHER = 'feather';
+
+const following = async (s: Social) =>
+  new Set(rows((await s.call(`${FEATHER}/connections?list=following`)).accounts).map((a) => String(a.id)));
+
+/** Posts with the follow button's state, which the server keeps apart. */
+async function featherPosts(s: Social, value: unknown) {
+  const [items, followed] = await Promise.all([posts(s, value), following(s)]);
+  return items.map((post) => ({ ...post, is_following: followed.has(post.profile_id) }));
+}
+
+async function featherPeople(s: Social, value: unknown) {
+  const [found, followed, { account }] = await Promise.all([people(s, value), following(s), s.call('apps/feather/session')]);
+  return found.map((p) => ({
+    ...p,
+    is_owner: p.id === (account as Row | null)?.id,
+    is_following: followed.has(p.id),
+    followers: 0,
+  }));
+}
+
+async function featherProfile(s: Social, name: string) {
+  const { profile, posts: page } = await profilePage(s, name, FEATHER);
+  return { profile, posts: page.items.map((post) => ({ ...post, is_following: profile.is_following })) };
+}
+
+const featherList = (host: PhoneHost, path: string) =>
+  social(host, async (s) => ({ items: await featherPosts(s, (await s.call(`${FEATHER}/${path}`)).items) }));
+
+const FEATHER_HANDLERS: Record<string, Handler> = {
+  'feather:bootstrap': (_data, host) =>
+    social(host, async (s) => {
+      const { account } = await s.call('apps/feather/session');
+      if (!account) return { onboarded: false };
+      const [own, feed] = await Promise.all([featherProfile(s, ''), s.call(`${FEATHER}/explore`)]);
+      return {
+        onboarded: true,
+        profile: own.profile,
+        feed: { items: await featherPosts(s, feed.items) },
+        suggestions: [],
+        topics: [],
+      };
+    }),
+  // The app's one form: sign in, or make the account.
+  'feather:create-profile': (data, host) =>
+    socialDone(host, `apps/feather/${data.mode === 'login' ? 'login' : 'register'}`, 'POST', {
+      username: data.handle,
+      password: data.password,
+      displayName: data.displayName,
+    }),
+  'feather:logout': (_data, host) => socialDone(host, 'apps/feather/logout', 'POST', {}),
+  'feather:update-profile': (data, host) =>
+    social(host, async (s) => {
+      const { account } = await s.call('apps/feather/session');
+      if (data.handle && data.handle !== (account as Row | null)?.username) throw new Refused('handle_locked');
+      await s.call('apps/feather/profile', 'PUT', {
+        displayName: data.displayName,
+        bio: data.bio,
+        avatarMediaId: data.avatarId || undefined,
+      });
+      return {};
+    }),
+  'feather:feed': (data, host) => featherList(host, data.mode === 'following' ? 'feed' : 'explore'),
+  'feather:explore': (data, host) =>
+    social(host, async (s) => {
+      const body = await s.call(`${FEATHER}/explore?${query({ search: data.search })}`);
+      return { posts: await featherPosts(s, body.items), profiles: await featherPeople(s, body.accounts), topics: [] };
+    }),
+  'feather:network': (data, host) =>
+    social(host, async (s) => {
+      const body = await s.call(`${FEATHER}/explore?${query({ search: data.search })}`);
+      return { results: await featherPeople(s, body.accounts), suggestions: [] };
+    }),
+  'feather:create-post': (data, host) =>
+    socialDone(host, `${FEATHER}/posts`, 'POST', {
+      kind: data.replyToId ? 'comment' : 'post',
+      parentId: data.replyToId,
+      text: data.body,
+      mediaIds: data.mediaIds,
+    }),
+  'feather:react': (data, host) =>
+    socialDone(host, `${FEATHER}/posts/${id(data.id)}/react`, 'PUT', {
+      kind: data.kind === 'bookmark' ? 'save' : data.kind,
+      active: data.active,
+    }),
+  'feather:bookmarks': (_data, host) => featherList(host, 'saved'),
+  'feather:thread': (data, host) =>
+    social(host, async (s) => {
+      const body = await s.call(`${FEATHER}/posts/${id(data.id)}`);
+      const [post] = await featherPosts(s, [body.post]);
+      return { post, replies: await featherPosts(s, body.comments) };
+    }),
+  'feather:delete': (data, host) => socialDone(host, `${FEATHER}/posts/${id(data.id)}`, 'DELETE'),
+  'feather:profile': (data, host) => social(host, (s) => featherProfile(s, username(s, data.profileId))),
+  'feather:follow': (data, host) =>
+    social(host, async (s) => {
+      await s.call(`${FEATHER}/follow`, 'PUT', { username: username(s, data.profileId), active: data.active });
+      return {};
+    }),
+  'feather:connections': (data, host) =>
+    social(host, async (s) => {
+      const body = await s.call(`${FEATHER}/connections?${query({ list: data.mode, username: username(s, data.profileId) })}`);
+      return { items: await featherPeople(s, body.accounts) };
+    }),
+  'feather:remove-connection': (data, host) =>
+    social(host, async (s) => {
+      const name = username(s, data.profileId);
+      if (data.mode === 'followers') await s.call(`${FEATHER}/followers/${id(name)}`, 'DELETE');
+      else await s.call(`${FEATHER}/follow`, 'PUT', { username: name, active: false });
+      return {};
+    }),
+  'feather:activities': (_data, host) =>
+    social(host, async (s) =>
+      Promise.all(
+        rows((await s.call(`${FEATHER}/activities`)).activities).map(async (a) => {
+          const activity = await toSocialActivity(s.phone, s.names, a);
+          return { ...activity, kind: activity.kind === 'comment' ? 'reply' : activity.kind, read: Boolean(a.read) };
+        })
+      )
+    ),
+  'feather:mark-activities': (_data, host) => socialDone(host, `${FEATHER}/activities/read`, 'PUT', {}),
+  'feather:block': (data, host) =>
+    social(host, async (s) => {
+      await s.call(`${FEATHER}/block`, 'PUT', { username: username(s, data.profileId), blocked: true });
+      return {};
+    }),
+  'feather:report': (data, host) =>
+    socialDone(host, 'reports', 'POST', {
+      app: 'feather',
+      targetType: 'post',
+      targetId: data.id,
+      reason: REPORT_REASONS[String(data.reason)] ?? 'other',
+      details: data.details,
+    }),
+};
+
 const messageError = (r: ApiResult) => (r.status === 429 ? fail('rate_limited') : apiError(r));
 
 const NUI_HANDLERS: Record<string, Handler> = {
@@ -987,6 +1429,9 @@ const NUI_HANDLERS: Record<string, Handler> = {
   ...CREW_HANDLERS,
   ...PAGES_HANDLERS,
   ...MARKET_HANDLERS,
+  ...MAIL_HANDLERS,
+  ...PICSTAGRAM_HANDLERS,
+  ...FEATHER_HANDLERS,
   close: (_data, host) => {
     host.callbacks().onClose();
     return ok();
@@ -1386,6 +1831,8 @@ export function NightPhone({
     booted: () => setBootCount((n) => n + 1),
     uploads: new Map(),
     messageMedia: new Map(),
+    mailIds: new MailIds(),
+    socialNames: new Map(),
     capture: async () => {
       const take = window.nightosAPI?.takeCameraPhoto;
       const phone = containerRef.current;

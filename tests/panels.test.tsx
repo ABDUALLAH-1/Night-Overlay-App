@@ -3,6 +3,8 @@
  * per-module error isolation. Run with `npm run test:panels`.
  */
 import { toCrewState } from '../src/lib/phoneCrew';
+import { MailIds, matchesMail, toAppMail } from '../src/lib/phoneMail';
+import { toSocialPost, toSocialReport } from '../src/lib/phoneSocial';
 import { toAppListing, toAppMarketProfile } from '../src/lib/phoneMarket';
 import { companyDirectory, toAppRequest, toAppWork } from '../src/lib/phoneCompanies';
 import { requestEmergencyHelp } from '../src/modules/death';
@@ -1360,6 +1362,24 @@ await test('citymarkt: the app gets its field names and no states the server lac
   );
   const profile = await toAppMarketProfile(phone, {});
   assert.deepEqual([profile.exists, profile.display_name], [false, '']);
+});
+
+await test('mail: string ids become numbers and back, and filters apply to the page', async () => {
+  const ids = new MailIds();
+  const mail = toAppMail(ids, { id: 'mal_1', folder: 'box_9', from: { username: 'sam' }, to: ['alex'], subject: 'Hi', read: false });
+  assert.deepEqual([mail.id, mail.sender, mail.recipients, mail.folder], [1, 'sam@ifruit.com', ['alex@ifruit.com'], 'mailbox:2']);
+  assert.deepEqual([ids.str(1), ids.str('mailbox:2'), ids.str('inbox')], ['mal_1', 'box_9', 'inbox']);
+  assert.equal(matchesMail(mail, 'alex@ifruit.com', 'hi', { read: 'unread', address: 'to-me' }), true);
+  assert.equal(matchesMail(mail, 'alex@ifruit.com', 'bye'), false);
+});
+
+await test('picstagram: replies hang under their comment, and reports keep the app reasons', async () => {
+  const names = new Map<string, string>();
+  const post = await toSocialPost({ citizenId: 'C1' }, names, { id: 'p2', author: { id: 'acc_1', username: 'sam' }, text: 'hi', replyToId: 'p1', isViewed: true });
+  assert.deepEqual([post.parent_id, post.profile_id, post.handle, post.seen, post.verified], ['p1', 'acc_1', 'sam', true, false]);
+  assert.equal(names.get('acc_1'), 'sam');
+  const report = toSocialReport({ id: 'r', app: 'citymarkt', targetType: 'listing', reason: 'prohibited', target: { title: 'Gun' } });
+  assert.deepEqual([report.target_type, report.reason, report.details], ['post', 'illegal', 'citymarkt · Gun']);
 });
 
 console.log(`panel behaviour: ${passed} passed`);
